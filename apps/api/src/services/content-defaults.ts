@@ -142,6 +142,64 @@ export const DEFAULT_HOME = {
     hireLabel: 'Hire a developer',
     listLabel: 'List your bench',
   },
+  heroPreview: {
+    caption: 'What a search looks like',
+    query: 'Hire Angular developer, 4 years',
+    companiesLabel: 'Companies listing their bench right now',
+  },
+  skillsBench: {
+    title: 'Skills on the bench right now',
+    subtitle: 'Live counts of available developers per skill. Pick one to see who is free this week.',
+    unit: 'developers',
+  },
+  hireByRole: {
+    title: 'Hire by role',
+    subtitle: 'Browse by the kind of work you need done rather than by a single technology.',
+    roles: [
+      { slug: 'frontend', title: 'Frontend developers', body: 'Angular, React, Vue and the web interfaces your users touch.' },
+      { slug: 'backend', title: 'Backend developers', body: 'Java, .NET, Node.js, Python and PHP services, APIs and databases.' },
+      { slug: 'full-stack', title: 'Full-stack developers', body: 'One person across the interface, the API and the database.' },
+      { slug: 'mobile', title: 'Mobile developers', body: 'Flutter, React Native and native apps for Android and iOS.' },
+      { slug: 'qa', title: 'QA and automation engineers', body: 'Test plans, automation suites and release confidence.' },
+      { slug: 'devops', title: 'DevOps and cloud engineers', body: 'AWS, Docker, Kubernetes, pipelines and uptime.' },
+      { slug: 'data', title: 'Data engineers', body: 'Pipelines, warehouses, SQL and reporting.' },
+    ],
+  },
+  comparison: {
+    title: 'Bench hiring, compared',
+    subtitle: 'How hiring from a bench stacks up against the other ways to add a developer.',
+    columns: ['Bench developer', 'Freelancer', 'Recruitment agency', 'Direct hire'],
+    rows: [
+      { label: 'Time to start', values: ['Days', 'Days', 'Weeks', '1 to 3 months'] },
+      { label: 'Vetted by an employer', values: ['Yes', 'No', 'Partly', 'You do it'] },
+      { label: 'Replacement if it does not work out', values: ['From the same bench', 'Start over', 'Sometimes', 'Start over'] },
+      { label: 'Contract and payroll handled by', values: ['The IT company', 'You', 'You', 'You'] },
+      { label: 'Commitment', values: ['Monthly', 'Per project', 'Placement fee', 'Permanent'] },
+      { label: 'Work history you can check', values: ['Projects and employer', 'Portfolio', 'Resume', 'Resume'] },
+    ],
+  },
+  timeline: {
+    title: 'From search to start in one week',
+    subtitle: 'A typical path when the fit is right. Nothing on this page is a guarantee; it is how the platform is built to work.',
+    days: [
+      { day: 'Day 1', title: 'Search or upload a JD', body: 'See matching developers with a score, best fit first.' },
+      { day: 'Day 1', title: 'Sign in and shortlist', body: 'Open full profiles, projects and work history. Save the ones you like.' },
+      { day: 'Day 2', title: 'Chat with the company', body: 'Ask about availability, rates and recent work. Replies land in your inbox and email.' },
+      { day: 'Day 3', title: 'Interview', body: 'Pick a date, time and meeting link. The invite sits in the chat as a card.' },
+      { day: 'Day 4', title: 'Agree terms', body: 'Rate, duration and start date are agreed directly with the company.' },
+      { day: 'Day 7', title: 'Developer starts', body: 'The company marks them hired and they join your project.' },
+    ],
+  },
+  spotlight: {
+    eyebrow: 'Company spotlight',
+    title: 'Companies behind the bench',
+    subtitle: 'Every developer here is employed by an approved IT company you can read about, rate and talk to.',
+    cta: 'View company',
+  },
+  cities: {
+    title: 'Where the companies are',
+    subtitle: 'Approved IT companies and their available developers, by city.',
+  },
 };
 
 export const DEFAULT_FAQ = [

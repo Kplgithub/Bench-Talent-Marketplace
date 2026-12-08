@@ -6,7 +6,9 @@ import { BRAND, SITE_URL } from '@/lib/brand';
 import { formatINR } from '@/lib/format';
 import { SearchBox } from '@/components/search-box';
 import { DevCard, CompanyCard } from '@/components/cards';
-import { Icon, ImageSlot, JsonLd, SectionHead, Skeleton, SkeletonCards, Stars } from '@/components/ui';
+import { Icon, JsonLd, SectionHead, Skeleton, SkeletonCards, Stars } from '@/components/ui';
+import { JdDemo } from '@/components/jd-demo';
+import { Cities, CompaniesStrip, ComparisonTable, HeroPreview, RolesGrid, SkillsBench, Spotlight, Timeline } from '@/components/home-extras';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,10 @@ interface HomeData {
   popularSkills: { name: string; slug: string }[];
   landingSkills: { name: string; slug: string }[];
   levels: { slug: string; label: string }[];
+  skillCounts: { name: string; slug: string; count: number }[];
+  roleCounts: Record<string, number>;
+  cities: { location: string; companies: number; developers: number }[];
+  spotlight: any | null;
 }
 
 const getHome = () => api<HomeData>('/api/public/home', { revalidate: 60 });
@@ -62,8 +68,9 @@ export default async function HomePage() {
               {c.hero.trustPoints.map((t: string) => <li key={t}><Icon name="check" size={16} />{t}</li>)}
             </ul>
           </div>
-          <ImageSlot name="Hero illustration: hero-art.webp" shape="wide" />
+          <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
         </div>
+        <div className="container"><CompaniesStrip companies={home.topCompanies} label={c.heroPreview.companiesLabel} /></div>
       </section>
 
       {/* 2. Live numbers strip */}
@@ -86,13 +93,29 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 4. How hiring works */}
+      {/* 3b. Skills on the bench (live counts) */}
       <section className="section alt">
+        <div className="container">
+          <SectionHead title={c.skillsBench.title} text={c.skillsBench.subtitle} />
+          <SkillsBench skills={home.skillCounts} unit={c.skillsBench.unit} />
+        </div>
+      </section>
+
+      {/* 4. How hiring works */}
+      <section className="section pattern">
         <div className="container">
           <SectionHead eyebrow="For clients" title={c.howHiring.title} text={c.howHiring.subtitle} />
           <div className="steps">
             {c.howHiring.steps.map((s: any) => <div className="step" key={s.title}><h3>{s.title}</h3><p>{s.body}</p></div>)}
           </div>
+        </div>
+      </section>
+
+      {/* 4b. Seven-day timeline */}
+      <section className="section alt">
+        <div className="container">
+          <SectionHead title={c.timeline.title} text={c.timeline.subtitle} />
+          <Timeline days={c.timeline.days} />
         </div>
       </section>
 
@@ -109,6 +132,14 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {/* 5b. Hire by role */}
+      <section className="section pattern">
+        <div className="container">
+          <SectionHead title={c.hireByRole.title} text={c.hireByRole.subtitle} />
+          <RolesGrid roles={c.hireByRole.roles} counts={home.roleCounts} />
+        </div>
+      </section>
+
       {/* 6. Top-rated companies */}
       <section className="section alt">
         <div className="container">
@@ -122,8 +153,16 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 7. JD matching */}
+      {/* 6b. Company spotlight */}
       <section className="section">
+        <div className="container">
+          <SectionHead eyebrow={c.spotlight.eyebrow} title={c.spotlight.title} text={c.spotlight.subtitle} />
+          <Spotlight c={home.spotlight} cta={c.spotlight.cta} />
+        </div>
+      </section>
+
+      {/* 7. JD matching */}
+      <section className="section alt">
         <div className="container split reverse">
           <div>
             <SectionHead eyebrow="Job description matching" title={c.jdMatching.title} text={c.jdMatching.subtitle} />
@@ -134,7 +173,7 @@ export default async function HomePage() {
             </div>
             <div style={{ marginTop: 22 }}><Link href="/search?jd=1" className="btn btn-primary"><Icon name="upload" size={16} /> Upload a job description</Link></div>
           </div>
-          <ImageSlot name="Illustration: jd-matching.webp" shape="wide" />
+          <JdDemo />
         </div>
       </section>
 
@@ -150,8 +189,16 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {/* 8b. Comparison */}
+      <section className="section alt">
+        <div className="container">
+          <SectionHead title={c.comparison.title} text={c.comparison.subtitle} />
+          <ComparisonTable columns={c.comparison.columns} rows={c.comparison.rows} />
+        </div>
+      </section>
+
       {/* 9. Benefits for clients */}
-      <section className="section">
+      <section className="section pattern">
         <div className="container">
           <SectionHead eyebrow="Clients" title={c.clientBenefits.title} text={c.clientBenefits.subtitle} />
           <div className="grid grid-4">
@@ -209,8 +256,8 @@ export default async function HomePage() {
           <SectionHead title={c.hireByTech.title} text={c.hireByTech.subtitle} />
           <div className="grid grid-4" style={{ gap: 12 }}>
             {home.landingSkills.map((s) => (
-              <Link key={s.slug} href={`/hire/${s.slug}`} className="card flat" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px' }}>
-                <ImageSlot name={`${s.name} icon`} shape="icon" />
+              <Link key={s.slug} href={`/hire/${s.slug}`} className="card flat tech-card">
+                <span className="tech-mark" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>
                 <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Hire {s.name} developers</span>
               </Link>
             ))}
@@ -264,8 +311,16 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 17. Reviews and ratings */}
+      {/* 16b. Where the companies are */}
       <section className="section">
+        <div className="container">
+          <SectionHead title={c.cities.title} text={c.cities.subtitle} />
+          <Cities cities={home.cities} />
+        </div>
+      </section>
+
+      {/* 17. Reviews and ratings */}
+      <section className="section alt">
         <div className="container">
           <SectionHead title={c.reviews.title} text={c.reviews.subtitle} />
           <Suspense fallback={<div className="grid grid-3"><SkeletonCards n={3} height={140} /></div>}>

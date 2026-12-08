@@ -42,7 +42,7 @@ publicRouter.get('/content/:key', async (req, res) => {
 });
 
 publicRouter.get('/home', async (_req, res) => {
-  const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills] = await Promise.all([
+  const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills, skillCounts, roleCounts, cities, spotlight] = await Promise.all([
     getContent('home'),
     getContent('faq'),
     getContent('testimonials'),
@@ -59,6 +59,15 @@ publicRouter.get('/home', async (_req, res) => {
          FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
         WHERE r.status='approved' ORDER BY r.created_at DESC LIMIT 6`),
     allSkills(),
+    q(`SELECT s.id, s.name, s.slug, COUNT(*) AS n FROM skills s JOIN developers d ON s.id = ANY(d.skill_ids) JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL} GROUP BY s.id ORDER BY n DESC, s.name LIMIT 16`),
+    q(`SELECT k.slug, COUNT(d.id) AS n
+         FROM (VALUES ('frontend', 'front|angular|react|vue|ui '), ('backend', 'back|java|\\.net|dotnet|node|python|php|laravel|spring|api'), ('full-stack', 'full.?stack|mern|mean'),
+                      ('mobile', 'mobile|flutter|android|ios|react native'), ('qa', 'qa|test|automation|sdet'), ('devops', 'devops|cloud|sre|platform|infra'), ('data', 'data|etl|analytics|bi ')) AS k(slug, pattern)
+         LEFT JOIN (developers d JOIN companies c ON c.id=d.company_id AND ${VISIBLE_DEV_SQL}) ON d.role_title ~* k.pattern
+         GROUP BY k.slug`),
+    q(`SELECT c.location, COUNT(DISTINCT c.id) AS companies, COUNT(d.id) FILTER (WHERE d.status='listed') AS developers
+         FROM companies c LEFT JOIN developers d ON d.company_id=c.id WHERE c.status='approved' AND c.location IS NOT NULL AND c.location<>'' GROUP BY c.location ORDER BY developers DESC, companies DESC, c.location LIMIT 12`),
+    one(`SELECT c.*, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count FROM companies c WHERE c.status='approved' ORDER BY c.strength DESC, c.name LIMIT 1`),
   ]);
   res.json({
     content: home,
@@ -71,7 +80,18 @@ publicRouter.get('/home', async (_req, res) => {
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
     levels: EXPERIENCE_LEVELS,
+    skillCounts: skillCounts.map((r) => ({ name: r.name, slug: r.slug, count: Number(r.n) })),
+    roleCounts: Object.fromEntries(roleCounts.map((r) => [r.slug, Number(r.n)])),
+    cities: cities.map((r) => ({ location: r.location, companies: Number(r.companies), developers: Number(r.developers) })),
+    spotlight: spotlight ? { ...publicCompany(spotlight), about: spotlight.about, location: spotlight.location, teamSize: spotlight.team_size, yearsInBusiness: spotlight.years_in_business, hasLogo: !!spotlight.logo_key } : null,
   });
+});
+
+/** Light parse of a search phrase or pasted JD: skills, role and years, without running the search. Used by the homepage demo. */
+publicRouter.post('/search/parse', async (req, res) => {
+  const { text } = z.object({ text: z.string().max(20000) }).parse(req.body);
+  const parsed = await parseQuery(text);
+  res.json({ parsed: { skills: parsed.skills.map((s) => ({ name: s.name, slug: s.slug })), role: parsed.role, minYears: parsed.minYears, maxYears: parsed.maxYears } });
 });
 
 function firstNameInitial(name: string) {
