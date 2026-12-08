@@ -1,0 +1,28 @@
+import type { MetadataRoute } from 'next';
+import { api } from '@/lib/api';
+import { SITE_URL } from '@/lib/brand';
+
+export const revalidate = 3600;
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const data = await api<{ skills: string[]; companies: string[]; excluded: string[] }>('/api/public/seo/sitemap', { revalidate: 3600 }).catch(() => ({ skills: [], companies: [], excluded: [] }));
+  const excluded = new Set(data.excluded);
+  const now = new Date();
+  const entries: MetadataRoute.Sitemap = [
+    { url: `${SITE_URL}/`, lastModified: now, changeFrequency: 'daily', priority: 1 },
+    { url: `${SITE_URL}/search`, lastModified: now, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${SITE_URL}/companies`, lastModified: now, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${SITE_URL}/for-companies`, lastModified: now, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${SITE_URL}/pricing`, lastModified: now, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${SITE_URL}/how-it-works`, lastModified: now, changeFrequency: 'monthly', priority: 0.7 },
+    { url: `${SITE_URL}/about`, lastModified: now, changeFrequency: 'yearly', priority: 0.4 },
+    { url: `${SITE_URL}/contact`, lastModified: now, changeFrequency: 'yearly', priority: 0.4 },
+    { url: `${SITE_URL}/privacy`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
+    { url: `${SITE_URL}/terms`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
+    { url: `${SITE_URL}/cookies`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
+    ...['junior', 'mid-level', 'senior'].map((l) => ({ url: `${SITE_URL}/hire/level/${l}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.7 })),
+    ...data.skills.map((s) => ({ url: `${SITE_URL}/hire/${s}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.8 })),
+    ...data.companies.map((c) => ({ url: `${SITE_URL}/companies/${c}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.6 })),
+  ];
+  return entries.filter((e) => !excluded.has(e.url.replace(SITE_URL, '') || '/'));
+}

@@ -1,0 +1,22 @@
+import { expect, type Page } from '@playwright/test';
+
+export const USERS = {
+  client: { email: 'rahul@client.example.com', password: 'Demo@12345' },
+  company: { email: 'priya@nimbus.example.com', password: 'Demo@12345' },
+  admin: { email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com', password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345' },
+};
+
+export async function login(page: Page, who: keyof typeof USERS, next?: string) {
+  await page.goto(`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+  await page.fill('input[name=email]', USERS[who].email);
+  await page.fill('input[name=password]', USERS[who].password);
+  await page.press('input[name=password]', 'Enter');
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+}
+
+export async function expectNoAiWord(page: Page) {
+  const text = await page.locator('body').innerText();
+  expect(text).not.toMatch(/\bAI\b/);
+  expect(text).not.toMatch(/AI-powered/i);
+  expect(text).not.toMatch(/[\u{1F300}-\u{1FAFF}✨]/u);
+}
