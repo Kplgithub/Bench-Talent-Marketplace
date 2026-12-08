@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { api, seoFor } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
-import { Icon, ImageSlot, SectionHead } from '@/components/ui';
+import { Icon, Illustration, SectionHead } from '@/components/ui';
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await seoFor('/how-it-works');
@@ -28,7 +28,7 @@ export default async function HowItWorksPage() {
       </section>
       <section className="section">
         <div className="container split">
-          <ImageSlot name="Illustration: match-score.webp" shape="wide" />
+          <Illustration src="/images/match-score.svg" alt="A job description being matched to a developer profile with a score out of 100" />
           <div>
             <SectionHead title="How the match score works" text="Every developer in a result gets a score out of 100. It is built from three parts." />
             <div className="grid" style={{ gap: 14 }}>

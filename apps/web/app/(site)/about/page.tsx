@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { api, getSiteInfo, seoFor } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
-import { ImageSlot } from '@/components/ui';
+import { Illustration } from '@/components/ui';
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await seoFor('/about');
@@ -20,7 +20,7 @@ export default async function AboutPage() {
           {about.body.split(/\n{2,}/).map((p: string, i: number) => <p key={i} style={{ fontSize: '1.08rem' }}>{p}</p>)}
           <p>Questions, feedback or a partnership idea? <Link href="/contact">Get in touch</Link> or write to <a href={`mailto:${info.site.contactEmail}`}>{info.site.contactEmail}</a>.</p>
         </div>
-        <ImageSlot name="Illustration: about-team.webp" shape="tall" />
+        <Illustration src="/images/about-team.svg" shape="tall" alt="An office building with a bench outside" priority />
       </div>
     </section>
   );

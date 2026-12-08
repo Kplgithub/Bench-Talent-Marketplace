@@ -68,7 +68,10 @@ export default async function HomePage() {
               {c.hero.trustPoints.map((t: string) => <li key={t}><Icon name="check" size={16} />{t}</li>)}
             </ul>
           </div>
-          <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
+          <div className="hero-visual">
+            <img className="hero-art" src="/images/hero-art.svg" alt="" width={800} height={560} loading="eager" decoding="async" />
+            <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
+          </div>
         </div>
         <div className="container"><CompaniesStrip companies={home.topCompanies} label={c.heroPreview.companiesLabel} /></div>
       </section>
@@ -257,7 +260,7 @@ export default async function HomePage() {
           <div className="grid grid-4" style={{ gap: 12 }}>
             {home.landingSkills.map((s) => (
               <Link key={s.slug} href={`/hire/${s.slug}`} className="card flat tech-card">
-                <span className="tech-mark" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>
+                <img className="tech-icon" src={`/icons/tech/${s.slug}.svg`} alt="" width={48} height={48} loading="lazy" />
                 <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Hire {s.name} developers</span>
               </Link>
             ))}
@@ -302,11 +305,16 @@ export default async function HomePage() {
       {/* 16. Privacy and trust */}
       <section className="section alt">
         <div className="container">
-          <SectionHead eyebrow="Privacy and trust" title={c.privacy.title} />
-          <div className="grid grid-3">
-            {c.privacy.points.map((p: any, i: number) => (
-              <div className="point" key={p.title}><span className="icon"><Icon name={(['lock', 'shield', 'star'] as const)[i % 3]} /></span><h3>{p.title}</h3><p>{p.body}</p></div>
-            ))}
+          <div className="split privacy-split">
+            <img className="privacy-art" src="/images/privacy.svg" alt="" width={400} height={400} loading="lazy" />
+            <div>
+              <SectionHead eyebrow="Privacy and trust" title={c.privacy.title} />
+              <div className="grid" style={{ gap: 14 }}>
+                {c.privacy.points.map((p: any, i: number) => (
+                  <div className="point" key={p.title}><span className="icon"><Icon name={(['lock', 'shield', 'star'] as const)[i % 3]} /></span><h3>{p.title}</h3><p>{p.body}</p></div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </section>

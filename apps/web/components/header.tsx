@@ -17,8 +17,8 @@ const NAV = [
 export function Wordmark({ name, logoUrl }: { name: string; logoUrl?: string | null }) {
   return (
     <Link href="/" className="wordmark" aria-label={`${name} home`}>
-      {/* Logo slot: replace the mark with the final logo once it is supplied. */}
-      {logoUrl ? <img src={logoUrl} alt="" style={{ height: 30, width: 'auto' }} /> : <span className="mark" aria-hidden="true">{name.charAt(0)}</span>}
+      {/* Admin can upload a custom logo; otherwise the brand mark from /public is used. */}
+      <img src={logoUrl || '/logo-mark.svg'} alt="" width={30} height={30} className="mark-img" style={logoUrl ? { height: 30, width: 'auto' } : undefined} />
       <span>{name}</span>
     </Link>
   );

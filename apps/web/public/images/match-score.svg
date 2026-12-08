@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-labelledby="t">
+  <title id="t">A job description on the left, with an arrow to three developer cards ranked by match score</title>
+  <rect x="30" y="20" width="740" height="460" rx="44" fill="#f1ebe0"/>
+  <!-- document -->
+  <g transform="translate(80 70)">
+    <rect x="12" y="12" width="240" height="340" rx="14" fill="#e6ded0"/>
+    <rect x="0" y="0" width="240" height="340" rx="14" fill="#fff" stroke="#e6ded0"/>
+    <rect x="24" y="28" width="120" height="12" rx="6" fill="#14213d"/>
+    <g fill="#d8cfbf">
+      <rect x="24" y="60" width="192" height="8" rx="4"/><rect x="24" y="78" width="170" height="8" rx="4"/><rect x="24" y="96" width="186" height="8" rx="4"/>
+      <rect x="24" y="132" width="150" height="8" rx="4"/><rect x="24" y="150" width="192" height="8" rx="4"/><rect x="24" y="168" width="120" height="8" rx="4"/>
+      <rect x="24" y="222" width="192" height="8" rx="4"/><rect x="24" y="240" width="160" height="8" rx="4"/>
+    </g>
+    <g fill="#f3e4da" stroke="#b0643a" stroke-width="1.5"><rect x="22" y="192" width="54" height="18" rx="9"/><rect x="84" y="192" width="72" height="18" rx="9"/><rect x="164" y="192" width="46" height="18" rx="9"/><rect x="22" y="264" width="90" height="18" rx="9"/></g>
+    <g fill="#b0643a"><rect x="30" y="199" width="38" height="4" rx="2"/><rect x="92" y="199" width="56" height="4" rx="2"/><rect x="172" y="199" width="30" height="4" rx="2"/><rect x="30" y="271" width="74" height="4" rx="2"/></g>
+    <circle cx="212" cy="36" r="14" fill="#f7f3ec" stroke="#14213d" stroke-width="2"/><path d="M206 36 h12 M212 30 v12" stroke="#14213d" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <!-- arrow -->
+  <path d="M345 240 C 400 240 400 240 445 240" fill="none" stroke="#14213d" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
+  <path d="M436 230 l14 10 l-14 10" fill="none" stroke="#14213d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- cards -->
+  <g id="c1" transform="translate(470 80)">
+    <rect x="0" y="0" width="260" height="92" rx="14" fill="#fff" stroke="#e6ded0"/>
+    <rect x="-8" y="-10" width="62" height="20" rx="10" fill="#b0643a"/><rect x="6" y="-3" width="34" height="6" rx="3" fill="#fff"/>
+    <rect x="18" y="22" width="120" height="10" rx="5" fill="#14213d"/><rect x="18" y="40" width="80" height="7" rx="3.5" fill="#c8c2b5"/>
+    <rect x="18" y="60" width="44" height="14" rx="7" fill="#f1ebe0"/><rect x="68" y="60" width="54" height="14" rx="7" fill="#f1ebe0"/><rect x="128" y="60" width="40" height="14" rx="7" fill="#f1ebe0"/>
+    <circle cx="214" cy="46" r="26" fill="#e3f1e8"/><circle cx="214" cy="46" r="26" fill="none" stroke="#2f7a4f" stroke-width="4" stroke-dasharray="163 0" transform="rotate(-90 214 46)"/><rect x="200" y="42" width="28" height="8" rx="4" fill="#2f7a4f"/>
+  </g>
+  <g transform="translate(470 200)">
+    <rect x="0" y="0" width="260" height="92" rx="14" fill="#fff" stroke="#e6ded0"/>
+    <rect x="-8" y="-10" width="62" height="20" rx="10" fill="#b0643a"/><rect x="6" y="-3" width="34" height="6" rx="3" fill="#fff"/>
+    <rect x="18" y="22" width="100" height="10" rx="5" fill="#14213d"/><rect x="18" y="40" width="90" height="7" rx="3.5" fill="#c8c2b5"/>
+    <rect x="18" y="60" width="54" height="14" rx="7" fill="#f1ebe0"/><rect x="78" y="60" width="44" height="14" rx="7" fill="#f1ebe0"/>
+    <circle cx="214" cy="46" r="26" fill="#e3f1e8"/><circle cx="214" cy="46" r="26" fill="none" stroke="#2f7a4f" stroke-width="4" stroke-dasharray="150 163" transform="rotate(-90 214 46)"/><rect x="202" y="42" width="24" height="8" rx="4" fill="#2f7a4f"/>
+  </g>
+  <g transform="translate(470 320)">
+    <rect x="0" y="0" width="260" height="92" rx="14" fill="#fff" stroke="#e6ded0"/>
+    <rect x="18" y="22" width="130" height="10" rx="5" fill="#14213d"/><rect x="18" y="40" width="70" height="7" rx="3.5" fill="#c8c2b5"/>
+    <rect x="18" y="60" width="40" height="14" rx="7" fill="#f1ebe0"/><rect x="64" y="60" width="60" height="14" rx="7" fill="#f1ebe0"/>
+    <circle cx="214" cy="46" r="26" fill="#f3e4da"/><circle cx="214" cy="46" r="26" fill="none" stroke="#b0643a" stroke-width="4" stroke-dasharray="116 163" transform="rotate(-90 214 46)"/><rect x="204" y="42" width="20" height="8" rx="4" fill="#b0643a"/>
+  </g>
+</svg>

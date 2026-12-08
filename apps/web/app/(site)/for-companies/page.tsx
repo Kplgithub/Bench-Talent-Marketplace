@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { api, getSiteInfo, seoFor } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
 import { formatINR } from '@/lib/format';
-import { Icon, ImageSlot, SectionHead } from '@/components/ui';
+import { Icon, Illustration, SectionHead } from '@/components/ui';
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await seoFor('/for-companies');
@@ -30,7 +30,7 @@ export default async function ForCompaniesPage() {
               <li><Icon name="check" size={16} />{p.refundPercent}% back if the developer is not hired</li>
             </ul>
           </div>
-          <ImageSlot name="Illustration: for-companies.webp" shape="wide" />
+          <Illustration src="/images/for-companies.svg" alt="Developers on a bench being listed for a client project" priority />
         </div>
       </section>
 
@@ -54,7 +54,7 @@ export default async function ForCompaniesPage() {
 
       <section className="section alt">
         <div className="container split">
-          <ImageSlot name="Illustration: company-dashboard.webp" shape="wide" />
+          <Illustration src="/images/company-dashboard.svg" alt="The company area with developers, chats, interviews and billing" />
           <div>
             <SectionHead title="Everything in one company area" />
             <ul className="check-list">

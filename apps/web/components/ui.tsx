@@ -31,6 +31,15 @@ export function Icon({ name, size = 18 }: { name: 'check' | 'search' | 'upload' 
   }
 }
 
+/** Brand illustration from /public/images (flat SVG in the site palette). */
+export function Illustration({ src, alt = '', shape = 'wide', className = '', style, priority }: { src: string; alt?: string; shape?: 'wide' | 'square' | 'tall'; className?: string; style?: React.CSSProperties; priority?: boolean }) {
+  return (
+    <div className={`illustration ${shape} ${className}`} style={style}>
+      <img src={src} alt={alt} loading={priority ? 'eager' : 'lazy'} decoding="async" />
+    </div>
+  );
+}
+
 /** Placeholder frame for artwork that will be produced in Adobe and exported as WebP or SVG. */
 export function ImageSlot({ name, shape = 'wide', className = '', style }: { name: string; shape?: 'wide' | 'square' | 'tall' | 'icon'; className?: string; style?: React.CSSProperties }) {
   return (
