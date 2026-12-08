@@ -15,11 +15,14 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 
 /* ---------------- Site, content, stats ---------------- */
 
-publicRouter.get('/site', async (_req, res) => {
-  const [site, footer, skills, billing] = await Promise.all([getSiteSettings(), getContent('footer'), allSkills(), getBilling()]);
+publicRouter.get('/site', async (req, res) => {
+  const hi = req.query.lang === 'hi';
+  const [site, footer, skills, billing, ui] = await Promise.all([getSiteSettings(), getContent('footer'), allSkills(), getBilling(), hi ? getContent('ui_hi') : null]);
   res.json({
     site,
-    footer,
+    footer: hi && ui?.footer ? { ...footer, description: ui.footer.description, columns: ui.footer.columns } : footer,
+    ui: hi ? ui : null,
+    lang: hi ? 'hi' : 'en',
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
     pricing: { pricePerDeveloperPaise: billing.pricePerDeveloperPaise, refundPercent: billing.refundPercent, listingDays: billing.listingDays, gstPercent: billing.gstPercent, maxSlotsPerPurchase: billing.maxSlotsPerPurchase },
@@ -37,14 +40,15 @@ publicRouter.get('/stats', async (_req, res) => {
 
 publicRouter.get('/content/:key', async (req, res) => {
   const key = req.params.key;
-  if (!['home', 'faq', 'footer', 'testimonials', 'legal'].includes(key)) throw notFound();
+  if (!['home', 'faq', 'footer', 'testimonials', 'legal', 'home_hi', 'faq_hi', 'ui_hi'].includes(key)) throw notFound();
   res.json(await getContent(key));
 });
 
-publicRouter.get('/home', async (_req, res) => {
+publicRouter.get('/home', async (req, res) => {
+  const hi = req.query.lang === 'hi';
   const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills, skillCounts, roleCounts, cities, spotlight] = await Promise.all([
-    getContent('home'),
-    getContent('faq'),
+    getContent(hi ? 'home_hi' : 'home'),
+    getContent(hi ? 'faq_hi' : 'faq'),
     getContent('testimonials'),
     one<{ developers: string; companies: string; skills: string }>(
       `SELECT (SELECT COUNT(*) FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL}) AS developers,
@@ -52,9 +56,9 @@ publicRouter.get('/home', async (_req, res) => {
               (SELECT COUNT(DISTINCT s) FROM developers d JOIN companies c ON c.id=d.company_id, unnest(d.skill_ids) s WHERE ${VISIBLE_DEV_SQL}) AS skills`,
     ),
     q(`SELECT d.* FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL} AND d.profile_complete ORDER BY c.strength DESC, d.updated_at DESC LIMIT 6`),
-    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies,
+    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.featured_until,
               (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
-         FROM companies c WHERE c.status='approved' ORDER BY c.strength DESC, c.name LIMIT 6`),
+         FROM companies c WHERE c.status='approved' ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 6`),
     q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, u.name AS client_name, cl.company_name AS client_company
          FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
         WHERE r.status='approved' ORDER BY r.created_at DESC LIMIT 6`),
@@ -104,6 +108,7 @@ export function publicCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, verified: c.verified,
     technologies: c.technologies ?? [], developerCount: Number(c.developer_count ?? 0),
     ...(c.logo_key ? { hasLogo: true } : {}), ...(c.location !== undefined ? { location: c.location } : {}),
+    featured: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()),
   };
 }
 
@@ -144,6 +149,9 @@ const searchQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional(),
   level: z.enum(['junior', 'mid-level', 'senior']).optional(),
   skill: z.string().max(100).optional(),
+  budget: z.coerce.number().int().min(0).optional(),          // max monthly rate, in rupees
+  available: z.coerce.number().int().min(0).max(365).optional(), // can start within N days
+  engagement: z.enum(['full-time', 'part-time']).optional(),
 });
 
 function shapeResults(viewer: 'visitor' | 'client' | 'admin' | 'company', results: { d: any; match: number }[]) {
@@ -154,7 +162,7 @@ function shapeResults(viewer: 'visitor' | 'client' | 'admin' | 'company', result
 publicRouter.get('/search', async (req, res) => {
   const p = searchQuery.parse(req.query);
   const parsed = await parseQuery(p.q ?? '');
-  const { results, total } = await searchDevelopers(parsed, { limit: p.limit ?? 20, level: p.level, skillSlug: p.skill });
+  const { results, total } = await searchDevelopers(parsed, { limit: p.limit ?? 20, level: p.level, skillSlug: p.skill, maxMonthlyPaise: p.budget ? p.budget * 100 : undefined, availableWithinDays: p.available, engagement: p.engagement });
   await logSearch('text', p.q ?? null, total);
   res.json({ parsed, total, ...shapeResults(req.user?.role ?? 'visitor', results) });
 });
@@ -199,12 +207,12 @@ publicRouter.get('/companies', async (req, res) => {
   if (p.q) { params.push(`%${p.q}%`); where.push(`(c.name ILIKE $${params.length} OR EXISTS (SELECT 1 FROM unnest(c.technologies) t WHERE t ILIKE $${params.length}))`); }
   if (p.tech) { params.push(p.tech); where.push(`EXISTS (SELECT 1 FROM unnest(c.technologies) t WHERE lower(t)=lower($${params.length}))`); }
   if (p.minRating) { params.push(p.minRating); where.push(`c.rating_avg >= $${params.length}`); }
-  const order = { best: 'c.strength DESC, c.name', rating: 'c.rating_avg DESC, c.review_count DESC, c.name', developers: 'developer_count DESC, c.name', name: 'c.name' }[p.sort ?? 'best'];
+  const order = { best: '(c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name', rating: 'c.rating_avg DESC, c.review_count DESC, c.name', developers: 'developer_count DESC, c.name', name: 'c.name' }[p.sort ?? 'best'];
   const pageSize = 20;
   const page = p.page ?? 1;
   const having = p.minDevelopers ? `HAVING COUNT(d.id) FILTER (WHERE d.status='listed') >= ${Number(p.minDevelopers)}` : '';
   const rows = await q(
-    `SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.location, c.logo_key,
+    `SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.location, c.logo_key, c.featured_until,
             COUNT(d.id) FILTER (WHERE d.status='listed') AS developer_count, COUNT(*) OVER() AS total
        FROM companies c LEFT JOIN developers d ON d.company_id=c.id
       WHERE ${where.join(' AND ')}

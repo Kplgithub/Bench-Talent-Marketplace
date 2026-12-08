@@ -13,9 +13,14 @@ import { invalidateSkills } from '../services/skills';
 import { refreshSearchVector, devForOwner } from '../services/developers';
 import { executeRefund, processDueSlots } from '../services/billing';
 import { shapeMessage } from '../services/chat';
+import { blogAdminRouter } from './blog-admin';
+import { getFile, MIME } from '../lib/storage';
+import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
+import { toCsv } from '../services/blog';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin());
+adminRouter.use('/blog', blogAdminRouter);
 
 const pageOf = (req: any) => ({ page: Math.max(1, Number(req.query.page) || 1), size: Math.min(100, Number(req.query.size) || 25) });
 
@@ -35,7 +40,12 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
             (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
-            (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds`,
+            (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds,
+            (SELECT COUNT(*) FROM companies WHERE verification_status='submitted') AS pending_verifications,
+            (SELECT COUNT(*) FROM blog_posts WHERE status='published') AS blog_posts,
+            (SELECT COUNT(*) FROM blog_views WHERE created_at > now() - interval '7 days') AS blog_views_7d,
+            (SELECT COUNT(*) FROM requirements WHERE status='open') AS open_requirements,
+            (SELECT COUNT(*) FROM offers WHERE status='accepted') AS offers_accepted`,
   );
   const recent = await q(`SELECT u.id, u.name, u.email, u.role, u.created_at, c.name AS company_name, c.status AS company_status FROM users u LEFT JOIN companies c ON c.owner_user_id=u.id WHERE u.role<>'admin' ORDER BY u.created_at DESC LIMIT 10`);
   const out: Record<string, number> = {};
@@ -67,6 +77,8 @@ function adminCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, phone: c.phone, linkedinUrl: c.linkedin_url, website: c.website, location: c.location,
     teamSize: c.team_size, technologies: c.technologies, yearsInBusiness: c.years_in_business, about: c.about, status: c.status, verified: c.verified, completeness: c.completeness,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, strength: Number(c.strength), developerCount: Number(c.developer_count ?? 0), createdAt: c.created_at, approvedAt: c.approved_at, ownerEmail: c.owner_email,
+    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key },
+    featuredUntil: c.featured_until,
   };
 }
 
@@ -92,10 +104,41 @@ adminRouter.post('/companies/:id/status', requireAdmin('companies'), async (req,
 });
 
 adminRouter.post('/companies/:id/verified', requireAdmin('companies'), async (req, res) => {
-  const { verified } = z.object({ verified: z.boolean() }).parse(req.body);
-  const c = await one('UPDATE companies SET verified=$2 WHERE id=$1 RETURNING *', [req.params.id, verified]);
+  const { verified, note } = z.object({ verified: z.boolean(), note: z.string().trim().max(500).optional() }).parse(req.body);
+  const c = await one(`UPDATE companies SET verified=$2, verification_status = CASE WHEN $2 THEN 'verified' WHEN verification_status='submitted' THEN 'rejected' ELSE verification_status END, verification_note = COALESCE($3, verification_note) WHERE id=$1 RETURNING *`, [req.params.id, verified, note ?? null]);
+  if (!c) throw notFound();
+  const owner = await one('SELECT name, email FROM users WHERE id=$1', [c.owner_user_id]);
+  if (owner && verified) sendLater('company_verified', owner.email, { name: owner.name, companyName: c.name });
+  res.json({ company: adminCompany(c) });
+});
+
+adminRouter.get('/companies/:id/verification-doc', requireAdmin('companies'), async (req, res) => {
+  const c = await one('SELECT verification_doc_key, verification_doc_name FROM companies WHERE id=$1', [req.params.id]);
+  if (!c?.verification_doc_key) throw notFound('No document uploaded.');
+  const f = await getFile(c.verification_doc_key);
+  const ext = c.verification_doc_key.slice(c.verification_doc_key.lastIndexOf('.'));
+  res.setHeader('content-type', MIME[ext] ?? 'application/octet-stream');
+  res.setHeader('content-disposition', `inline; filename="${String(c.verification_doc_name ?? 'document').replace(/[^\w .-]/g, '_')}"`);
+  res.send(f.body);
+});
+
+adminRouter.get('/verifications', requireAdmin('companies'), async (_req, res) => {
+  const rows = await q(`SELECT c.*, u.email AS owner_email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.verification_status IN ('submitted','rejected') OR c.verified ORDER BY (c.verification_status='submitted') DESC, c.verification_submitted_at DESC NULLS LAST LIMIT 200`);
+  res.json({ companies: rows.map(adminCompany) });
+});
+
+adminRouter.post('/companies/:id/featured', requireAdmin('companies'), async (req, res) => {
+  const { days } = z.object({ days: z.number().int().min(0).max(365) }).parse(req.body);
+  const c = await one(`UPDATE companies SET featured_until = CASE WHEN $2 = 0 THEN NULL ELSE now() + make_interval(days => $2) END WHERE id=$1 RETURNING *`, [req.params.id, days]);
   if (!c) throw notFound();
   res.json({ company: adminCompany(c) });
+});
+
+adminRouter.post('/developers/:id/verified', requireAdmin('developers'), async (req, res) => {
+  const { verified } = z.object({ verified: z.boolean() }).parse(req.body);
+  const d = await one('UPDATE developers SET verified=$2, updated_at=now() WHERE id=$1 RETURNING id', [req.params.id, verified]);
+  if (!d) throw notFound();
+  res.json({ ok: true });
 });
 
 /* ---------------- Developers ---------------- */
@@ -346,6 +389,76 @@ adminRouter.put('/settings', requireAdmin('settings'), async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------- Notification settings ---------------- */
+
+adminRouter.get('/notifications', requireAdmin('settings'), async (_req, res) => {
+  const log = await q('SELECT id, channel, provider, to_phone, kind, status, error, created_at FROM notification_log ORDER BY created_at DESC LIMIT 100');
+  res.json({ settings: await getNotificationSettings(), defaults: DEFAULT_NOTIFICATIONS, provider: notifyProvider, log: log.map((l) => ({ id: l.id, channel: l.channel, provider: l.provider, to: l.to_phone.replace(/\d(?=\d{4})/g, '•'), kind: l.kind, status: l.status, error: l.error, createdAt: l.created_at })) });
+});
+
+adminRouter.put('/notifications', requireAdmin('settings'), async (req, res) => {
+  const b = z.object({ whatsappEnabled: z.boolean(), smsEnabled: z.boolean(), notifyOnChat: z.boolean(), notifyOnOffer: z.boolean(), notifyOnProposal: z.boolean() }).parse(req.body);
+  await putSetting('notifications', b);
+  res.json({ ok: true });
+});
+
+/* ---------------- Reports ---------------- */
+
+function reportRange(req: any) {
+  const to = req.query.to ? new Date(String(req.query.to) + 'T23:59:59') : new Date();
+  const from = req.query.from ? new Date(String(req.query.from)) : new Date(to.getTime() - 90 * 86400000);
+  return { from: isNaN(from.getTime()) ? new Date(Date.now() - 90 * 86400000) : from, to: isNaN(to.getTime()) ? new Date() : to };
+}
+
+async function buildReports(from: Date, to: Date) {
+  const P = [from, to];
+  const n = (x: any) => Number(x ?? 0);
+  const [revenue, monthly, payments, refunds, hiring, offers, signups, searches] = await Promise.all([
+    one(`SELECT COALESCE(SUM(amount_paise) FILTER (WHERE kind='payment'),0) AS paid, COALESCE(SUM(-amount_paise) FILTER (WHERE kind='refund'),0) AS refunded, COUNT(*) FILTER (WHERE kind='payment') AS payments, COUNT(*) FILTER (WHERE kind='refund') AS refunds FROM ledger_entries WHERE created_at BETWEEN $1 AND $2`, P),
+    q(`SELECT to_char(date_trunc('month', l.created_at), 'YYYY-MM') AS month,
+              COALESCE(SUM(l.amount_paise) FILTER (WHERE l.kind='payment'),0) AS paid, COALESCE(SUM(-l.amount_paise) FILTER (WHERE l.kind='refund'),0) AS refunded,
+              COALESCE(SUM(l.amount_paise) FILTER (WHERE l.kind='payment' AND o.purpose='slots'),0) AS slots_paise,
+              COALESCE(SUM(l.amount_paise) FILTER (WHERE l.kind='payment' AND o.purpose='featured'),0) AS featured_paise,
+              COALESCE(SUM(l.amount_paise) FILTER (WHERE l.kind='payment' AND o.purpose='client_hire'),0) AS hire_paise
+         FROM ledger_entries l LEFT JOIN orders o ON o.id=l.order_id WHERE l.created_at BETWEEN $1 AND $2 GROUP BY 1 ORDER BY 1`, P),
+    q(`SELECT o.paid_at, o.purpose, o.slots, o.amount_paise, o.razorpay_payment_id, c.name AS company_name, u.name AS client_name, i.number AS invoice FROM orders o LEFT JOIN companies c ON c.id=o.company_id LEFT JOIN users u ON u.id=o.client_user_id LEFT JOIN invoices i ON i.order_id=o.id WHERE o.status='paid' AND o.paid_at BETWEEN $1 AND $2 ORDER BY o.paid_at DESC LIMIT 2000`, P),
+    q(`SELECT r.created_at, r.processed_at, r.status, r.amount_paise, r.percent, c.name AS company_name, d.name AS developer_name, r.razorpay_refund_id FROM refunds r JOIN companies c ON c.id=r.company_id JOIN slots s ON s.id=r.slot_id LEFT JOIN developers d ON d.id=s.developer_id WHERE r.created_at BETWEEN $1 AND $2 ORDER BY r.created_at DESC LIMIT 2000`, P),
+    q(`SELECT s.closed_at, s.outcome, s.starts_at, s.ends_at, s.price_paise, c.name AS company_name, d.name AS developer_name, d.role_title FROM slots s JOIN companies c ON c.id=s.company_id LEFT JOIN developers d ON d.id=s.developer_id WHERE s.status='closed' AND s.closed_at BETWEEN $1 AND $2 ORDER BY s.closed_at DESC LIMIT 2000`, P),
+    one(`SELECT COUNT(*) AS sent, COUNT(*) FILTER (WHERE status='accepted') AS accepted, COUNT(*) FILTER (WHERE status='rejected') AS rejected FROM offers WHERE created_at BETWEEN $1 AND $2`, P),
+    one(`SELECT COUNT(*) FILTER (WHERE role='client') AS clients, COUNT(*) FILTER (WHERE role='company') AS companies FROM users WHERE created_at BETWEEN $1 AND $2`, P),
+    one(`SELECT COUNT(*) AS searches, COUNT(*) FILTER (WHERE kind='jd') AS jd FROM search_log WHERE created_at BETWEEN $1 AND $2`, P),
+  ]);
+  const hired = hiring.filter((h) => h.outcome === 'hired').length;
+  return {
+    range: { from: from.toISOString(), to: to.toISOString() },
+    summary: { paidPaise: n(revenue?.paid), refundedPaise: n(revenue?.refunded), netPaise: n(revenue?.paid) - n(revenue?.refunded), payments: n(revenue?.payments), refunds: n(revenue?.refunds), slotsClosed: hiring.length, hired, hireRate: hiring.length ? Math.round((hired / hiring.length) * 100) : null, offersSent: n(offers?.sent), offersAccepted: n(offers?.accepted), newClients: n(signups?.clients), newCompanies: n(signups?.companies), searches: n(searches?.searches), jdSearches: n(searches?.jd) },
+    monthly: monthly.map((m) => ({ month: m.month, paidPaise: n(m.paid), refundedPaise: n(m.refunded), netPaise: n(m.paid) - n(m.refunded), slotsPaise: n(m.slots_paise), featuredPaise: n(m.featured_paise), hirePaise: n(m.hire_paise) })),
+    payments: payments.map((p) => ({ paidAt: p.paid_at, purpose: p.purpose, slots: p.slots, amountPaise: p.amount_paise, paymentId: p.razorpay_payment_id, companyName: p.company_name, clientName: p.client_name, invoice: p.invoice })),
+    refunds: refunds.map((r) => ({ createdAt: r.created_at, processedAt: r.processed_at, status: r.status, amountPaise: r.amount_paise, percent: r.percent, companyName: r.company_name, developerName: r.developer_name, refundId: r.razorpay_refund_id })),
+    hiring: hiring.map((h) => ({ closedAt: h.closed_at, outcome: h.outcome, startsAt: h.starts_at, endsAt: h.ends_at, pricePaise: h.price_paise, companyName: h.company_name, developerName: h.developer_name, roleTitle: h.role_title })),
+  };
+}
+
+adminRouter.get('/reports', requireAdmin('reports'), async (req, res) => {
+  const { from, to } = reportRange(req);
+  res.json(await buildReports(from, to));
+});
+
+adminRouter.get('/reports/export.csv', requireAdmin('reports'), async (req, res) => {
+  const { from, to } = reportRange(req);
+  const type = String(req.query.type ?? 'revenue');
+  const r = await buildReports(from, to);
+  const rupees = (rows: any[], keys: string[]) => rows.map((row) => { const out = { ...row }; for (const k of keys) out[k.replace('Paise', 'Inr')] = (row[k] / 100).toFixed(2); return out; });
+  let csv: string;
+  if (type === 'payments') csv = toCsv(rupees(r.payments, ['amountPaise']), ['paidAt', 'purpose', 'slots', 'amountInr', 'companyName', 'clientName', 'invoice', 'paymentId']);
+  else if (type === 'refunds') csv = toCsv(rupees(r.refunds, ['amountPaise']), ['createdAt', 'processedAt', 'status', 'amountInr', 'percent', 'companyName', 'developerName', 'refundId']);
+  else if (type === 'hiring') csv = toCsv(rupees(r.hiring, ['pricePaise']), ['closedAt', 'outcome', 'companyName', 'developerName', 'roleTitle', 'startsAt', 'endsAt', 'priceInr']);
+  else csv = toCsv(rupees(r.monthly, ['paidPaise', 'refundedPaise', 'netPaise', 'slotsPaise', 'featuredPaise', 'hirePaise']), ['month', 'paidInr', 'refundedInr', 'netInr', 'slotsInr', 'featuredInr', 'hireInr']);
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="report-${type}-${from.toISOString().slice(0, 10)}-to-${to.toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
 /* ---------------- Admin users ---------------- */
 
 adminRouter.get('/admins', requireAdmin('admins'), async (_req, res) => {
@@ -406,6 +519,8 @@ adminRouter.put('/billing/settings', requireAdmin('billing'), async (req, res) =
     clientHireChargeEnabled: z.boolean(),
     clientHireChargePaise: z.number().int().min(0).max(100000000),
     gstPercent: z.number().min(0).max(50),
+    featuredPricePaise: z.number().int().min(0).max(100000000).default(499900),
+    featuredDays: z.number().int().min(1).max(365).default(30),
   }).parse(req.body);
   await putSetting('billing', { ...b, currency: 'INR' });
   res.json({ ok: true });

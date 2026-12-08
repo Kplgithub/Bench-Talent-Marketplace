@@ -4,6 +4,7 @@ import { q } from '../lib/db';
 import { badRequest } from '../lib/errors';
 import { allSkills, findSkillsInText, SkillRow } from './skills';
 import { VISIBLE_DEV_SQL } from './developers';
+import { recordSearchAppearances } from './events';
 
 export interface ParsedQuery {
   skills: { id: number; name: string; slug: string }[];
@@ -147,6 +148,15 @@ export interface SearchOptions {
   limit?: number;
   level?: 'junior' | 'mid-level' | 'senior';
   skillSlug?: string;
+  /** Monthly budget cap in paise. Developers with no rate set are kept. */
+  maxMonthlyPaise?: number;
+  /** Only developers who can start within this many days (no date set = available now). */
+  availableWithinDays?: number;
+  engagement?: 'full-time' | 'part-time';
+  /** Only developers listed after this time (used by saved-search alerts). */
+  listedSince?: Date | string;
+  /** Record search appearances for company analytics. Default true. */
+  track?: boolean;
 }
 
 const LEVEL_RANGE: Record<string, [number, number]> = { junior: [0, 24], 'mid-level': [24, 60], senior: [60, 1200] };
@@ -178,22 +188,42 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     params.push(a, b);
     where.push(`d.exp_months >= $${params.length - 1} AND d.exp_months < $${params.length}`);
   }
+  if (opts.maxMonthlyPaise) {
+    params.push(opts.maxMonthlyPaise);
+    where.push(`(d.rate_monthly_paise IS NULL OR d.rate_monthly_paise <= $${params.length})`);
+  }
+  if (opts.availableWithinDays !== undefined) {
+    params.push(opts.availableWithinDays);
+    where.push(`(COALESCE(d.available_from, current_date) <= current_date + make_interval(days => $${params.length}) )`);
+  }
+  if (opts.engagement) {
+    params.push(opts.engagement);
+    where.push(`(d.engagement = 'both' OR d.engagement = $${params.length})`);
+  }
+  if (opts.listedSince) {
+    params.push(opts.listedSince);
+    where.push(`EXISTS (SELECT 1 FROM slots s WHERE s.developer_id=d.id AND s.status='active' AND s.starts_at > $${params.length})`);
+  }
   const rows = await q(
-    `SELECT d.*, c.strength AS company_strength
+    `SELECT d.*, c.strength AS company_strength, (c.featured_until IS NOT NULL AND c.featured_until > now()) AS featured
        FROM developers d JOIN companies c ON c.id = d.company_id
       WHERE ${where.join(' AND ')}
       LIMIT 1000`,
     params,
   );
-  const scored = rows.map((d) => ({ d, match: matchPercent(p, d), strength: Number(d.company_strength) }));
+  const scored = rows.map((d) => ({ d, match: matchPercent(p, d), strength: Number(d.company_strength), featured: !!d.featured }));
+  // Same 5-point band: featured companies first, then stronger companies.
   scored.sort((a, b) => {
     const band = Math.floor(b.match / 5) - Math.floor(a.match / 5);
     if (band !== 0) return band;
+    if (a.featured !== b.featured) return a.featured ? -1 : 1;
     if (b.strength !== a.strength) return b.strength - a.strength;
     if (b.match !== a.match) return b.match - a.match;
     return a.d.name.localeCompare(b.d.name);
   });
-  return { total: scored.length, results: scored.slice(0, limit) };
+  const results = scored.slice(0, limit);
+  if (opts.track !== false) recordSearchAppearances(results.map((r) => ({ company_id: r.d.company_id, id: r.d.id })));
+  return { total: scored.length, results };
 }
 
 export async function logSearch(kind: string, query: string | null, count: number) {

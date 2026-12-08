@@ -9,6 +9,8 @@ export interface BillingSettings {
   clientHireChargePaise: number;
   currency: 'INR';
   gstPercent: number;
+  featuredPricePaise: number;      // price of a featured listing (whole company moves up in search)
+  featuredDays: number;
 }
 
 export interface SiteSettings {
@@ -30,6 +32,8 @@ export const DEFAULT_BILLING: BillingSettings = {
   clientHireChargePaise: 0,
   currency: 'INR',
   gstPercent: 0,
+  featuredPricePaise: 499900,
+  featuredDays: 30,
 };
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

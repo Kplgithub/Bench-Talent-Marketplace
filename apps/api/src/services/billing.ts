@@ -45,6 +45,19 @@ export async function createClientHireOrder(clientUserId: string, developerId: s
   return o;
 }
 
+export async function createFeaturedOrder(companyId: string) {
+  const b = await getBilling();
+  if (b.featuredPricePaise <= 0) throw badRequest('Featured listing is not available at the moment.');
+  const amount = b.featuredPricePaise + Math.round((b.featuredPricePaise * b.gstPercent) / 100);
+  const rp = await razorpay.createOrder(amount, `feat-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, purpose: 'featured', days: String(b.featuredDays) });
+  const o = await one(
+    `INSERT INTO orders(company_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id, featured_days)
+     VALUES ($1,'featured',0,$2,$3,$4,$5) RETURNING *`,
+    [companyId, b.featuredPricePaise, amount, rp.id, b.featuredDays],
+  );
+  return o;
+}
+
 async function nextInvoiceNumber(c: PoolClient) {
   const r = await c.query(`SELECT nextval('invoice_seq') AS n`);
   const y = new Date().getFullYear();
@@ -69,6 +82,9 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
          SELECT $1, $2, $3 FROM generate_series(1, $4)`,
         [o.company_id, o.id, o.unit_price_paise, o.slots],
       );
+    } else if (o.purpose === 'featured') {
+      // Extends an existing featured period instead of overlapping it.
+      await c.query(`UPDATE companies SET featured_until = GREATEST(COALESCE(featured_until, now()), now()) + make_interval(days => $2) WHERE id=$1`, [o.company_id, o.featured_days ?? 30]);
     } else {
       await c.query(`UPDATE client_hires SET status='paid' WHERE order_id=$1`, [o.id]);
     }
@@ -85,7 +101,9 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     const lines =
       o.purpose === 'slots'
         ? [{ description: `Developer listing slot, 1 month`, quantity: o.slots, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise * o.slots }]
-        : [{ description: 'Developer hire charge', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }];
+        : o.purpose === 'featured'
+          ? [{ description: `Featured listing, ${o.featured_days ?? 30} days`, quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
+          : [{ description: 'Developer hire charge', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }];
     const subtotal = lines.reduce((a, l) => a + l.totalPaise, 0);
     const inv = (
       await c.query(
@@ -97,14 +115,15 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     await c.query(
       `INSERT INTO ledger_entries(company_id, client_user_id, kind, amount_paise, order_id, note)
        VALUES ($1,$2,'payment',$3,$4,$5) ON CONFLICT DO NOTHING`,
-      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : 'Hire charge'],
+      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : o.purpose === 'featured' ? 'Featured listing' : 'Hire charge'],
     );
     return { alreadyPaid: false, order: o, invoice: inv };
   });
 
   if (!result.alreadyPaid && result.order.company_id) {
     const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [result.order.company_id]);
-    if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number });
+    if (co && result.order.purpose === 'featured') sendLater('featured_activated', co.email, { name: co.owner_name, companyName: co.name, days: result.order.featured_days ?? 30, amount: formatINR(result.order.amount_paise), invoiceNumber: result.invoice.number });
+    else if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number });
   }
   return { alreadyPaid: result.alreadyPaid, orderId: result.order.id };
 }

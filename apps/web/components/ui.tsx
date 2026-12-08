@@ -52,7 +52,7 @@ export function ImageSlot({ name, shape = 'wide', className = '', style }: { nam
 export function Stars({ value, count }: { value: number; count?: number }) {
   const rounded = Math.round(value);
   return (
-    <span className="stars" aria-label={`${value.toFixed(1)} out of 5`}>
+    <span className="stars" role="img" aria-label={`${value.toFixed(1)} out of 5`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <span key={i} className={i <= rounded ? '' : 'off'}><Icon name="star" size={15} /></span>
       ))}

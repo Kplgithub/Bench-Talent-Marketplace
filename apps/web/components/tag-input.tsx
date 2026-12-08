@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 export function TagInput({ value, onChange, suggestions = [], placeholder }: { value: string[]; onChange: (v: string[]) => void; suggestions?: string[]; placeholder?: string }) {
   const [text, setText] = useState('');
-  const listId = `tags-${Math.random().toString(36).slice(2, 8)}`;
+  const listId = `tags-${useId()}`;
   function add(raw: string) {
     const t = raw.trim();
     if (!t || value.some((v) => v.toLowerCase() === t.toLowerCase())) return setText('');

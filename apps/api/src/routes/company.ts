@@ -15,6 +15,11 @@ import { developerComplete, recomputeCompany } from '../services/company';
 import { createSlotOrder, listDeveloper, markHired, slotSummary } from '../services/billing';
 import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
+import { companyAnalytics, recordEvent } from '../services/events';
+import { createFeaturedOrder } from '../services/billing';
+import { config } from '../config';
+import crypto from 'node:crypto';
+import { hashPassword } from '../lib/auth';
 
 export const companyRouter = Router();
 companyRouter.use(requireRole('company'));
@@ -34,6 +39,8 @@ function ownCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, phone: c.phone, linkedinUrl: c.linkedin_url,
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
     yearsInBusiness: c.years_in_business, status: c.status, verified: c.verified, completeness: c.completeness,
+    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
+    featuredUntil: c.featured_until && new Date(c.featured_until).getTime() > Date.now() ? c.featured_until : null,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, createdAt: c.created_at, approvedAt: c.approved_at,
   };
 }
@@ -46,7 +53,11 @@ companyRouter.get('/me', async (req, res) => {
     one(`SELECT COUNT(*) FILTER (WHERE status='listed') AS listed, COUNT(*) FILTER (WHERE status='hired') AS hired, COUNT(*) FILTER (WHERE status IN ('draft','hidden')) AS unlisted FROM developers WHERE company_id=$1 AND status<>'removed'`, [id]),
     one(`SELECT COUNT(*) AS n FROM threads t WHERE t.company_id=$1 AND t.last_message_at > COALESCE(t.company_last_read_at, 'epoch') AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.sender_side='client' AND m.created_at > COALESCE(t.company_last_read_at,'epoch'))`, [id]),
   ]);
-  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, unreadThreads: Number(unread?.n ?? 0) });
+  const [openOffers, openReqs] = await Promise.all([
+    one(`SELECT COUNT(*) AS n FROM offers WHERE company_id=$1 AND status='sent'`, [id]),
+    one(`SELECT COUNT(*) AS n FROM requirements r WHERE r.status='open' AND EXISTS (SELECT 1 FROM developers d WHERE d.company_id=$1 AND d.status='listed' AND d.skill_ids && r.skill_ids) AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.requirement_id=r.id AND p.company_id=$1)`, [id]),
+  ]);
+  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), memberRole: req.user!.companyRole ?? 'owner' });
 });
 
 const profileSchema = z.object({
@@ -105,6 +116,13 @@ const developerSchema = z.object({
   education: z.array(z.object({ degree: z.string().trim().min(1).max(150), institute: z.string().trim().max(200).default(''), year: z.string().trim().max(10).default('') })).max(10).default([]),
   workExperience: z.array(z.object({ employer: z.string().trim().min(1).max(150), role: z.string().trim().max(100).default(''), from: z.string().trim().max(20).default(''), to: z.string().trim().max(20).default('') })).max(20).default([]),
   projects: z.array(z.object({ name: z.string().trim().min(1).max(150), description: z.string().trim().max(2000).default(''), technologies: z.array(z.string().trim().max(50)).max(30).default([]) })).max(30).default([]),
+  availableFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  engagement: z.enum(['full-time', 'part-time', 'both']).default('full-time'),
+  noticeDays: z.number().int().min(0).max(180).default(0),
+  rateMonthlyPaise: z.number().int().min(0).max(100000000000).optional().nullable(),
+  rateHourlyPaise: z.number().int().min(0).max(100000000).optional().nullable(),
+  skillTestUrl: z.string().trim().max(500).optional().nullable(),
+  skillTestNote: z.string().trim().max(300).optional().nullable(),
 });
 
 async function normalizeSkills(input: { name: string; years: number }[]) {
@@ -125,19 +143,22 @@ async function saveDeveloper(companyId: string, id: string | null, b: z.infer<ty
     const clash = await one('SELECT id, company_id FROM developers WHERE peid=$1 AND status<>$2', [b.peid, 'removed']);
     if (clash && clash.id !== id) throw badRequest(clash.company_id === companyId ? 'A developer with this PEID is already in your list.' : 'This PEID is already listed by another company.', 'peid_taken');
   }
-  const params = [companyId, b.name, b.mobile ?? null, b.email ?? null, b.peid || null, b.roleTitle, expMonths, JSON.stringify(skills), ids, JSON.stringify(b.education), JSON.stringify(b.workExperience), JSON.stringify(b.projects)];
+  if (b.skillTestUrl && !/^https:\/\//i.test(b.skillTestUrl)) throw badRequest('The skill test link must start with https://');
+  const params = [companyId, b.name, b.mobile ?? null, b.email ?? null, b.peid || null, b.roleTitle, expMonths, JSON.stringify(skills), ids, JSON.stringify(b.education), JSON.stringify(b.workExperience), JSON.stringify(b.projects),
+    b.availableFrom || null, b.engagement, b.noticeDays, b.rateMonthlyPaise || null, b.rateHourlyPaise || null, b.skillTestUrl || null, b.skillTestNote || null];
   let row;
   if (id) {
     row = await one(
-      `UPDATE developers SET name=$2, mobile=$3, email=$4, peid=$5, role_title=$6, exp_months=$7, skills=$8, skill_ids=$9, education=$10, work_experience=$11, projects=$12, updated_at=now()
-        WHERE id=$13 AND company_id=$1 RETURNING *`,
+      `UPDATE developers SET name=$2, mobile=$3, email=$4, peid=$5, role_title=$6, exp_months=$7, skills=$8, skill_ids=$9, education=$10, work_experience=$11, projects=$12,
+              available_from=$13, engagement=$14, notice_days=$15, rate_monthly_paise=$16, rate_hourly_paise=$17, skill_test_url=$18, skill_test_note=$19, updated_at=now()
+        WHERE id=$20 AND company_id=$1 RETURNING *`,
       [...params, id],
     );
     if (!row) throw notFound('Developer not found.');
   } else {
     row = await one(
-      `INSERT INTO developers(company_id, name, mobile, email, peid, role_title, exp_months, skills, skill_ids, education, work_experience, projects)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      `INSERT INTO developers(company_id, name, mobile, email, peid, role_title, exp_months, skills, skill_ids, education, work_experience, projects, available_from, engagement, notice_days, rate_monthly_paise, rate_hourly_paise, skill_test_url, skill_test_note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       params,
     );
   }
@@ -391,11 +412,12 @@ companyRouter.get('/skills', async (_req, res) => {
 
 companyRouter.get('/billing', async (req, res) => {
   const id = companyIdOf(req);
-  const [b, slots, active, orders, invoices, refunds, ledger] = await Promise.all([
+  const [b, slots, c, active, orders, invoices, refunds, ledger] = await Promise.all([
     getBilling(),
     slotSummary(id),
+    loadCompany(id),
     q(`SELECT s.id, s.starts_at, s.ends_at, s.price_paise, d.name AS developer_name, d.id AS developer_id FROM slots s LEFT JOIN developers d ON d.id=s.developer_id WHERE s.company_id=$1 AND s.status='active' ORDER BY s.ends_at`, [id]),
-    q(`SELECT id, slots, unit_price_paise, amount_paise, status, razorpay_order_id, razorpay_payment_id, created_at, paid_at FROM orders WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100`, [id]),
+    q(`SELECT id, slots, purpose, featured_days, unit_price_paise, amount_paise, status, razorpay_order_id, razorpay_payment_id, created_at, paid_at FROM orders WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100`, [id]),
     q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, o.slots FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.company_id=$1 ORDER BY i.issued_at DESC LIMIT 100`, [id]),
     q(`SELECT r.id, r.amount_paise, r.percent, r.status, r.created_at, r.processed_at, d.name AS developer_name, s.starts_at, s.ends_at FROM refunds r JOIN slots s ON s.id=r.slot_id LEFT JOIN developers d ON d.id=s.developer_id WHERE r.company_id=$1 ORDER BY r.created_at DESC LIMIT 100`, [id]),
     q(`SELECT kind, amount_paise, note, created_at FROM ledger_entries WHERE company_id=$1 ORDER BY created_at DESC LIMIT 200`, [id]),
@@ -403,11 +425,12 @@ companyRouter.get('/billing', async (req, res) => {
   res.json({
     pricePerDeveloperPaise: b.pricePerDeveloperPaise, refundPercent: b.refundPercent, listingDays: b.listingDays, gstPercent: b.gstPercent, maxSlotsPerPurchase: b.maxSlotsPerPurchase,
     slots, activeListings: active.map((s) => ({ id: s.id, developerId: s.developer_id, developerName: s.developer_name, startsAt: s.starts_at, endsAt: s.ends_at, pricePaise: s.price_paise })),
-    orders: orders.map((o) => ({ id: o.id, slots: o.slots, unitPricePaise: o.unit_price_paise, amountPaise: o.amount_paise, status: o.status, razorpayOrderId: o.razorpay_order_id, paymentId: o.razorpay_payment_id, createdAt: o.created_at, paidAt: o.paid_at })),
+    orders: orders.map((o) => ({ id: o.id, slots: o.slots, purpose: o.purpose, featuredDays: o.featured_days, unitPricePaise: o.unit_price_paise, amountPaise: o.amount_paise, status: o.status, razorpayOrderId: o.razorpay_order_id, paymentId: o.razorpay_payment_id, createdAt: o.created_at, paidAt: o.paid_at })),
     invoices: invoices.map((i) => ({ id: i.id, number: i.number, amountPaise: i.amount_paise, issuedAt: i.issued_at, slots: i.slots })),
     refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
     ledger: ledger.map((l) => ({ kind: l.kind, amountPaise: l.amount_paise, note: l.note, createdAt: l.created_at })),
     paymentsMock: razorpay.mock,
+    featured: { pricePaise: b.featuredPricePaise, days: b.featuredDays, until: c.featured_until ?? null, active: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()) },
   });
 });
 
@@ -436,6 +459,121 @@ companyRouter.get('/reviews', async (req, res) => {
   const c = await loadCompany(id);
   const rows = await q(`SELECT r.id, r.rating, r.title, r.body, r.status, r.created_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 AND r.status<>'removed' ORDER BY r.created_at DESC`, [id]);
   res.json({ ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, clientName: r.client_name })) });
+});
+
+/* ---------------- Verification documents ---------------- */
+
+companyRouter.post('/verification', upload.single('file'), async (req, res) => {
+  const id = companyIdOf(req);
+  if (!req.file) throw badRequest('Attach your registration certificate, GST certificate or a similar document (PDF or image).');
+  const ext = sniff(req.file.buffer);
+  if (!ext || !['.pdf', '.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload a PDF, PNG, JPG or WebP file.');
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  const c = await loadCompany(id);
+  const key = newKey(`verification/${id}`, ext);
+  await putFile(key, req.file.buffer, MIME[ext]);
+  if (c.verification_doc_key) await deleteFile(c.verification_doc_key);
+  await q(`UPDATE companies SET verification_doc_key=$2, verification_doc_name=$3, verification_status='submitted', verification_note=$4, verification_submitted_at=now() WHERE id=$1`, [id, key, req.file.originalname.slice(0, 120), note || null]);
+  res.json({ ok: true });
+});
+
+/* ---------------- Analytics ---------------- */
+
+companyRouter.get('/analytics', async (req, res) => {
+  const id = companyIdOf(req);
+  const days = Math.min(365, Math.max(7, Number(req.query.days) || 30));
+  res.json(await companyAnalytics(id, days));
+});
+
+/* ---------------- Featured listing (paid) ---------------- */
+
+companyRouter.post('/billing/featured', async (req, res) => {
+  const id = companyIdOf(req);
+  const c = await loadCompany(id);
+  if (c.status !== 'approved') throw badRequest('Featured listing is available once your company is approved.');
+  const o = await createFeaturedOrder(id);
+  res.status(201).json({
+    order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency, featuredDays: o.featured_days },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email, contact: c.phone },
+  });
+});
+
+/* ---------------- Team members ---------------- */
+
+function requireOwner(req: any) {
+  if (req.user?.companyRole !== 'owner') throw badRequest('Only the account owner can manage team members.');
+}
+
+companyRouter.get('/team', async (req, res) => {
+  const id = companyIdOf(req);
+  const rows = await q(`SELECT u.id, u.name, u.email, u.status, u.last_login_at, cm.member_role, cm.created_at FROM company_members cm JOIN users u ON u.id=cm.user_id WHERE cm.company_id=$1 ORDER BY (cm.member_role='owner') DESC, cm.created_at`, [id]);
+  res.json({ members: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, status: m.status, role: m.member_role, lastLoginAt: m.last_login_at, joinedAt: m.created_at })), myRole: req.user!.companyRole ?? 'owner' });
+});
+
+companyRouter.post('/team', async (req, res) => {
+  const id = companyIdOf(req);
+  requireOwner(req);
+  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email().max(200) }).parse(req.body);
+  const count = await one('SELECT COUNT(*) AS n FROM company_members WHERE company_id=$1', [id]);
+  if (Number(count?.n ?? 0) >= 10) throw badRequest('A company can have up to 10 team members.');
+  const exists = await one('SELECT id FROM users WHERE email=$1', [b.email]);
+  if (exists) throw badRequest('An account with this email already exists. Ask them to use a different email, or contact support.');
+  const token = crypto.randomBytes(32).toString('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const c = await loadCompany(id);
+  const u = await tx(async (cx) => {
+    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name, phone, reset_token_hash, reset_expires_at) VALUES ($1,$2,'company',$3,$4,$5, now() + interval '7 days') RETURNING id, email, name`, [b.email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name, c.phone, hash]);
+    await cx.query(`INSERT INTO company_members(company_id, user_id, member_role, invited_by) VALUES ($1,$2,'member',$3)`, [id, r.rows[0].id, req.user!.id]);
+    return r.rows[0];
+  });
+  sendLater('team_invite', u.email, { name: u.name, inviterName: req.user!.name, companyName: c.name, setPasswordUrl: `${config.publicSiteUrl}/reset-password?token=${token}&welcome=1` });
+  res.status(201).json({ id: u.id });
+});
+
+companyRouter.delete('/team/:userId', async (req, res) => {
+  const id = companyIdOf(req);
+  requireOwner(req);
+  if (req.params.userId === req.user!.id) throw badRequest('You cannot remove yourself.');
+  const m = await one(`DELETE FROM company_members WHERE company_id=$1 AND user_id=$2 AND member_role='member' RETURNING user_id`, [id, req.params.userId]);
+  if (!m) throw notFound('Team member not found.');
+  await q(`DELETE FROM users WHERE id=$1 AND role='company'`, [m.user_id]);
+  res.json({ ok: true });
+});
+
+/* ---------------- Client requirements and proposals ---------------- */
+
+companyRouter.get('/requirements', async (req, res) => {
+  const id = companyIdOf(req);
+  const rows = await q(
+    `SELECT r.*, u.name AS client_name, cl.company_name AS client_company,
+            (SELECT COUNT(*) FROM proposals p WHERE p.requirement_id=r.id) AS proposal_count,
+            (SELECT json_agg(json_build_object('id', p.id, 'developerId', p.developer_id, 'developerName', d.name, 'status', p.status, 'createdAt', p.created_at)) FROM proposals p JOIN developers d ON d.id=p.developer_id WHERE p.requirement_id=r.id AND p.company_id=$1) AS mine,
+            (SELECT json_agg(json_build_object('id', d.id, 'name', d.name, 'roleTitle', d.role_title, 'overlap', (SELECT COUNT(*) FROM unnest(d.skill_ids) s WHERE s = ANY(r.skill_ids)))) FROM developers d WHERE d.company_id=$1 AND d.status='listed' AND d.skill_ids && r.skill_ids) AS matching
+       FROM requirements r JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
+      WHERE r.status='open' AND EXISTS (SELECT 1 FROM developers d WHERE d.company_id=$1 AND d.status='listed' AND d.skill_ids && r.skill_ids)
+      ORDER BY r.created_at DESC LIMIT 100`,
+    [id],
+  );
+  res.json({ requirements: rows.map((r) => ({ id: r.id, title: r.title, description: r.description, skills: r.skills, minYears: r.min_years, budgetPaise: r.budget_paise, budgetUnit: r.budget_unit, engagement: r.engagement, startDate: r.start_date, durationMonths: r.duration_months, createdAt: r.created_at, clientName: r.client_name, clientCompany: r.client_company, proposalCount: Number(r.proposal_count), mine: r.mine ?? [], matching: r.matching ?? [] })) });
+});
+
+companyRouter.post('/requirements/:id/proposals', async (req, res) => {
+  const id = companyIdOf(req);
+  const b = z.object({ developerId: z.uuid(), message: z.string().trim().min(10).max(2000), ratePaise: z.number().int().min(0).max(100000000000).optional().nullable(), rateUnit: z.enum(['month', 'hour']).default('month'), availableFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable() }).parse(req.body);
+  const c = await loadCompany(id);
+  if (c.status !== 'approved') throw badRequest('Proposals can be sent once your company is approved.');
+  const r = await one(`SELECT r.*, u.name AS client_name, u.email AS client_email, u.phone AS client_phone FROM requirements r JOIN users u ON u.id=r.client_user_id WHERE r.id=$1 AND r.status='open'`, [req.params.id]);
+  if (!r) throw notFound('This requirement is closed.');
+  const d = await one(`SELECT id, name FROM developers WHERE id=$1 AND company_id=$2 AND status='listed'`, [b.developerId, id]);
+  if (!d) throw badRequest('Choose one of your listed developers.');
+  const { maskContactDetails } = await import('@benchhire/shared');
+  const p = await one(`INSERT INTO proposals(requirement_id, company_id, developer_id, sent_by, message, rate_paise, rate_unit, available_from) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (requirement_id, developer_id) DO NOTHING RETURNING id`, [r.id, id, d.id, req.user!.id, maskContactDetails(b.message), b.ratePaise ?? null, b.rateUnit, b.availableFrom ?? null]);
+  if (!p) throw badRequest('You already proposed this developer for this requirement.');
+  recordEvent(id, 'proposal', d.id, req.user!.id);
+  sendLater('proposal_received', r.client_email, { name: r.client_name, companyName: c.name, developerName: d.name, title: r.title, url: `${config.publicSiteUrl}/client/requirements/${r.id}` });
+  const { getNotificationSettings, notifyLater } = await import('../services/notify');
+  if ((await getNotificationSettings()).notifyOnProposal) notifyLater('proposal_received', r.client_phone, `${c.name} proposed ${d.name} for "${r.title}". See it: ${config.publicSiteUrl}/client/requirements/${r.id}`);
+  res.status(201).json({ id: p.id });
 });
 
 export { invalidateSkills };

@@ -39,10 +39,11 @@ interface HomeData {
   spotlight: any | null;
 }
 
-const getHome = () => api<HomeData>('/api/public/home', { revalidate: 60 });
+const getHome = (lang: string) => api<HomeData>(`/api/public/home${lang === 'hi' ? '?lang=hi' : ''}`, { revalidate: 60 });
 
 export default async function HomePage() {
-  const [home, info] = await Promise.all([getHome(), getSiteInfo()]);
+  const info = await getSiteInfo();
+  const home = await getHome(info.lang);
   const c = home.content;
   const price = info.pricing;
 
@@ -171,7 +172,7 @@ export default async function HomePage() {
             <SectionHead eyebrow="Job description matching" title={c.jdMatching.title} text={c.jdMatching.subtitle} />
             <div className="grid" style={{ gap: 14 }}>
               {c.jdMatching.points.map((p: any, i: number) => (
-                <div className="feature" key={p.title}><span className="num">{i + 1}</span><div><h4>{p.title}</h4><p>{p.body}</p></div></div>
+                <div className="feature" key={p.title}><span className="num">{i + 1}</span><div><h3>{p.title}</h3><p>{p.body}</p></div></div>
               ))}
             </div>
             <div style={{ marginTop: 22 }}><Link href="/search?jd=1" className="btn btn-primary"><Icon name="upload" size={16} /> Upload a job description</Link></div>
@@ -389,19 +390,19 @@ async function Numbers({ labels }: { labels: any }) {
 }
 
 async function Featured() {
-  const home = await getHome();
+  const home = await getHome('en');
   if (home.featured.length === 0) return <p className="muted">Developers will appear here as companies list them.</p>;
   return <>{home.featured.map((d) => <DevCard key={d.id} d={d} />)}</>;
 }
 
 async function TopCompanies() {
-  const home = await getHome();
+  const home = await getHome('en');
   if (home.topCompanies.length === 0) return <p className="muted">Approved companies will appear here.</p>;
   return <>{home.topCompanies.map((c) => <CompanyCard key={c.id} c={c} />)}</>;
 }
 
 async function Reviews({ empty }: { empty: string }) {
-  const home = await getHome();
+  const home = await getHome('en');
   if (home.reviews.length === 0) return <p className="muted" style={{ textAlign: 'center' }}>{empty}</p>;
   return (
     <div className="grid grid-3">

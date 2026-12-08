@@ -13,10 +13,13 @@ export default async function CompanyLayout({ children }: { children: React.Reac
   const nav = [
     { href: '/company', label: 'Overview', exact: true },
     { href: '/company/developers', label: 'Developers', count: me.developers.listed },
-    { href: '/company/inbox', label: 'Inbox', count: me.unreadThreads },
+    { href: '/company/inbox', label: 'Inbox', count: me.unreadThreads + me.openOffers },
+    { href: '/company/requirements', label: 'Requirements', count: me.matchingRequirements },
+    { href: '/company/analytics', label: 'Analytics' },
     { href: '/company/billing', label: 'Billing', count: me.slots.available },
     { href: '/company/reviews', label: 'Reviews' },
     { href: '/company/profile', label: 'Company profile' },
+    ...(me.memberRole === 'owner' ? [{ href: '/company/team', label: 'Team' }] : []),
     { href: '/company/settings', label: 'Settings' },
   ];
   return (

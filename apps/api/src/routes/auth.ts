@@ -9,7 +9,20 @@ import { sendLater } from '../lib/email';
 import { config } from '../config';
 import { recomputeCompany } from '../services/company';
 
+import { oauthAvailability } from './oauth';
+
 export const authRouter = Router();
+
+/** Which social sign-in buttons to show. */
+authRouter.get('/providers', (_req, res) => res.json(oauthAvailability()));
+
+/** Language preference, stored on the account when logged in and always in a cookie. */
+authRouter.post('/lang', async (req, res) => {
+  const { lang } = z.object({ lang: z.enum(['en', 'hi']) }).parse(req.body);
+  if (req.user) await q('UPDATE users SET lang=$2 WHERE id=$1', [req.user.id, lang]);
+  res.cookie('bh_lang', lang, { path: '/', maxAge: 365 * 24 * 3600 * 1000, sameSite: 'lax', secure: config.isProd });
+  res.json({ ok: true });
+});
 
 const password = z.string().min(8, 'Use at least 8 characters').max(128);
 const phone = z.string().trim().min(8).max(20);
@@ -68,6 +81,7 @@ authRouter.post('/signup/company', async (req, res) => {
       `INSERT INTO companies(owner_user_id, name, slug, contact_person, work_email, phone) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, status`,
       [u.id, b.companyName, slug, b.contactPerson, b.email, b.phone],
     );
+    await c.query(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'owner')`, [co.rows[0].id, u.id]);
     return { u, co: co.rows[0] };
   });
   await recomputeCompany(result.co.id);
@@ -79,9 +93,10 @@ authRouter.post('/signup/company', async (req, res) => {
 authRouter.post('/login', async (req, res) => {
   const b = z.object({ email: z.email(), password: z.string().min(1) }).parse(req.body);
   const u = await one(
-    `SELECT u.*, c.id AS company_id, c.status AS company_status FROM users u LEFT JOIN companies c ON c.owner_user_id=u.id WHERE u.email=$1`,
+    `SELECT u.*, c.id AS company_id, c.status AS company_status FROM users u LEFT JOIN company_members cm ON cm.user_id=u.id LEFT JOIN companies c ON c.id=cm.company_id WHERE u.email=$1`,
     [b.email],
   );
+  if (u && !u.password_hash) throw unauthorized(`This account signs in with ${u.auth_provider === 'linkedin' ? 'LinkedIn' : 'Google'}. Use that button, or set a password with "Forgot your password?".`);
   if (!u || !(await checkPassword(b.password, u.password_hash))) throw unauthorized('Email or password is incorrect.');
   if (u.status !== 'active') throw unauthorized('This account has been suspended. Contact support for help.');
   await q('UPDATE users SET last_login_at=now() WHERE id=$1', [u.id]);
@@ -124,7 +139,7 @@ authRouter.post('/change-password', async (req, res) => {
   if (!req.user) throw unauthorized();
   const b = z.object({ currentPassword: z.string().min(1), newPassword: password }).parse(req.body);
   const u = await one('SELECT password_hash FROM users WHERE id=$1', [req.user.id]);
-  if (!u || !(await checkPassword(b.currentPassword, u.password_hash))) throw badRequest('Current password is incorrect.');
+  if (!u || !u.password_hash || !(await checkPassword(b.currentPassword, u.password_hash))) throw badRequest('Current password is incorrect.');
   await q('UPDATE users SET password_hash=$2 WHERE id=$1', [req.user.id, await hashPassword(b.newPassword)]);
   res.json({ ok: true });
 });

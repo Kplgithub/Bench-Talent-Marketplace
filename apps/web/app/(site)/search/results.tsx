@@ -9,7 +9,11 @@ import { errorMessage, req, post } from '@/lib/client';
 interface Parsed { skills: { name: string; slug: string }[]; role: string | null; minYears: number | null; maxYears: number | null }
 interface Results { parsed: Parsed; total: number; bestFit: DevSummary[]; top5: DevSummary[]; rest: DevSummary[]; all: DevSummary[] }
 
-export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role }: { initialQuery: string; initial: Results | null; jdMode: boolean; loggedIn: boolean; role: string | null }) {
+interface Filters { budget: string; available: string; engagement: string }
+
+export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, initialFilters }: { initialQuery: string; initial: Results | null; jdMode: boolean; loggedIn: boolean; role: string | null; initialFilters?: Partial<Filters> }) {
+  const [filters, setFilters] = useState<Filters>({ budget: initialFilters?.budget ?? '', available: initialFilters?.available ?? '', engagement: initialFilters?.engagement ?? '' });
+  const filterParams = (f: Filters) => ({ ...(f.budget ? { budget: f.budget } : {}), ...(f.available ? { available: f.available } : {}), ...(f.engagement ? { engagement: f.engagement } : {}) });
   const [tab, setTab] = useState<'text' | 'jd'>(jdMode ? 'jd' : 'text');
   const [q, setQ] = useState(initialQuery);
   const [jd, setJd] = useState('');
@@ -19,6 +23,7 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role }:
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState(20);
   const [saved, setSaved] = useState(false);
+  const [alertToo, setAlertToo] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingFile = useRef<File | null>(null);
 
@@ -39,14 +44,16 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function runText(e?: React.FormEvent, nextLimit = 20) {
+  async function runText(e?: React.FormEvent, nextLimit = 20, f: Filters = filters) {
     e?.preventDefault();
     setLoading(true); setError(null); setSaved(false);
     try {
-      const r = await req<Results>(`/api/public/search?${new URLSearchParams({ q: q.trim(), limit: String(nextLimit) })}`);
+      const fp = filterParams(f);
+      const r = await req<Results>(`/api/public/search?${new URLSearchParams({ q: q.trim(), limit: String(nextLimit), ...fp })}`);
       setResults(r);
       setLimit(nextLimit);
-      window.history.replaceState(null, '', `/search${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`);
+      const qs = new URLSearchParams({ ...(q.trim() ? { q: q.trim() } : {}), ...fp }).toString();
+      window.history.replaceState(null, '', `/search${qs ? `?${qs}` : ''}`);
     } catch (err) { setError(errorMessage(err)); } finally { setLoading(false); }
   }
 
@@ -84,7 +91,7 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role }:
 
   async function saveSearch() {
     try {
-      await post('/api/client/searches', { query: q.trim(), parsed: results?.parsed });
+      await post('/api/client/searches', { query: q.trim(), parsed: results?.parsed, alert: alertToo });
       setSaved(true);
     } catch (err) { setError(errorMessage(err)); }
   }
@@ -124,6 +131,15 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role }:
           </div>
         </form>
       )}
+      {tab === 'text' && (
+        <div className="filter-row" role="group" aria-label="Filters">
+          <label><span>Budget up to</span><div className="input-prefix"><span>₹</span><input className="input" type="number" min={0} step={5000} placeholder="per month" value={filters.budget} onChange={(e) => setFilters({ ...filters, budget: e.target.value })} aria-label="Maximum monthly rate in rupees" /></div></label>
+          <label><span>Can start</span><select className="select" value={filters.available} onChange={(e) => { const f = { ...filters, available: e.target.value }; setFilters(f); runText(undefined, limit, f); }}><option value="">Any time</option><option value="0">Now</option><option value="7">Within a week</option><option value="15">Within 15 days</option><option value="30">Within 30 days</option></select></label>
+          <label><span>Engagement</span><select className="select" value={filters.engagement} onChange={(e) => { const f = { ...filters, engagement: e.target.value }; setFilters(f); runText(undefined, limit, f); }}><option value="">Full or part-time</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option></select></label>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => runText(undefined, limit)} disabled={loading}>Apply</button>
+          {(filters.budget || filters.available || filters.engagement) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { const f = { budget: '', available: '', engagement: '' }; setFilters(f); runText(undefined, limit, f); }}>Clear</button>}
+        </div>
+      )}
 
       {error && <div className="form-error">{error}</div>}
 
@@ -134,7 +150,10 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role }:
           {p.skills.length > 0 && <span>Skills: {p.skills.map((s) => s.name).join(', ')}</span>}
           {p.minYears !== null && <span>Experience: {p.minYears}{p.maxYears ? `–${p.maxYears}` : '+'} years</span>}
           {role === 'client' && tab === 'text' && q.trim() && (
-            <button className="btn btn-sm btn-ghost" onClick={saveSearch} disabled={saved} style={{ marginLeft: 'auto' }}>{saved ? 'Saved' : 'Save this search'}</button>
+            <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              {!saved && <label className="checkbox small" style={{ margin: 0 }}><input type="checkbox" checked={alertToo} onChange={(e) => setAlertToo(e.target.checked)} /> Email me new matches</label>}
+              <button className="btn btn-sm btn-ghost" onClick={saveSearch} disabled={saved}>{saved ? (alertToo ? 'Saved with alert' : 'Saved') : 'Save this search'}</button>
+            </span>
           )}
         </div>
       )}

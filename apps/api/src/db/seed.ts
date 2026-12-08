@@ -15,6 +15,8 @@ import { developerComplete, recomputeCompany } from '../services/company';
 import { listDeveloper, markOrderPaid } from '../services/billing';
 import { createSlotOrder } from '../services/billing';
 import { putSetting, DEFAULT_BILLING } from '../lib/settings';
+import { BLOG_CATEGORIES, BLOG_POSTS } from './seed-blog';
+import { cleanHtml, htmlToText, readingMinutes, refreshBlogSearch } from '../services/blog';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@example.com';
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Admin@12345';
@@ -166,6 +168,7 @@ async function seedDemo() {
       [owner!.id, co.name, slugify(co.name), co.contact, co.email, co.phone, co.about, co.website, co.location, co.teamSize, co.technologies, co.years, co.status, co.verified],
     );
     const cid = company!.id;
+    await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'owner') ON CONFLICT DO NOTHING`, [cid, owner!.id]);
     for (const d of co.devs) {
       const skills: { skillId: number | null; name: string; years: number }[] = [];
       const ids: number[] = [];
@@ -179,6 +182,11 @@ async function seedDemo() {
         [cid, d.peid ?? null, d.name, d.mobile, d.email, d.role, d.months, JSON.stringify(skills), ids, JSON.stringify(d.education), JSON.stringify(d.work), JSON.stringify(d.projects), `resumes/demo/${slugify(d.name)}.pdf`],
       );
       await q('UPDATE developers SET profile_complete=$2 WHERE id=$1', [row!.id, developerComplete(row)]);
+      const di = Object.keys(devIds).length;
+      await q(
+        `UPDATE developers SET available_from=$2, engagement=$3, notice_days=$4, rate_monthly_paise=$5, rate_hourly_paise=$6, verified=$7 WHERE id=$1`,
+        [row!.id, new Date(Date.now() + (di % 4) * 7 * 86400000), di % 3 === 0 ? 'both' : 'full-time', (di % 3) * 15, (90000 + Math.round(d.months / 12) * 25000) * 100, (600 + Math.round(d.months / 12) * 150) * 100, co.verified && di % 2 === 0],
+      );
       await refreshSearchVector(row!.id);
       devIds[d.name] = row!.id;
     }
@@ -216,8 +224,59 @@ async function seedDemo() {
   await q(`INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2), ($1,$3)`, [clientIds[0], devIds['Rohit Verma'], devIds['Pooja Iyer']]);
   await q(`INSERT INTO saved_searches(client_user_id, kind, query, parsed) VALUES ($1,'text','Hire Angular developer 4 years','{"role":"Angular developer","minYears":4}')`, [clientIds[0]]);
 
+  // A requirement from Fatima with one proposal from Orbit.
+  const reqSkill = await resolveSkill('QA Automation');
+  const req = await one(
+    `INSERT INTO requirements(client_user_id, title, description, skills, skill_ids, min_years, budget_paise, engagement, start_date, duration_months)
+     VALUES ($1,'QA automation engineer for a 3-month regression project','We need one QA automation engineer to build a Playwright regression suite for a banking web app. Remote, IST hours, 3 months with possible extension.', $2, $3, 3, 15000000, 'full-time', now()::date + 14, 3) RETURNING id`,
+    [clientIds[1], ['QA Automation', 'Playwright'], reqSkill ? [reqSkill.id] : []],
+  );
+  await q(`INSERT INTO proposals(requirement_id, company_id, developer_id, sent_by, message, rate_paise, available_from) VALUES ($1,$2,$3,$4,'Neha has built two banking regression suites and can start in two weeks.', 14500000, now()::date + 14)`, [req!.id, orbit!.id, devIds['Neha Gupta'], orbit!.owner_user_id]);
+
+  await seedBlog();
   console.log(`[seed] demo companies: ${DEMO_COMPANIES.map((c) => `${c.email}`).join(', ')} (password ${DEMO_PASSWORD})`);
   console.log(`[seed] demo clients: ${clients.map((c) => c.email).join(', ')} (password ${DEMO_PASSWORD})`);
+}
+
+async function seedBlog() {
+  const admin = await one('SELECT id, name FROM users WHERE email=$1', [ADMIN_EMAIL]);
+  const catIds: Record<string, number> = {};
+  for (const c of BLOG_CATEGORIES) {
+    const r = await one(`INSERT INTO blog_categories(name, slug, description, sort_order) VALUES ($1,$2,$3,$4) ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name RETURNING id`, [c.name, c.slug, c.description, c.sort]);
+    catIds[c.slug] = r!.id;
+  }
+  const sources = ['google', 'google', 'google', 'direct', 'whatsapp', 'linkedin', 'direct', 'other'];
+  const devices = ['mobile', 'mobile', 'desktop', 'desktop', 'tablet'];
+  const cities: [string, string][] = [['IN', 'Pune'], ['IN', 'Bengaluru'], ['IN', 'Hyderabad'], ['IN', 'Jaipur'], ['IN', 'Mumbai'], ['AE', 'Dubai'], ['IN', 'Delhi']];
+  for (const [i, p] of BLOG_POSTS.entries()) {
+    const html = cleanHtml(p.body);
+    const text = htmlToText(html);
+    const row = await one(
+      `INSERT INTO blog_posts(title, slug, excerpt, body_html, body_text, category_id, tags, author_user_id, author_name, status, published_at, reading_minutes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'published', now() - ($10 || ' days')::interval, $11) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [p.title, slugify(p.title), p.excerpt, html, text, catIds[p.category], p.tags, admin?.id ?? null, p.author, String(p.daysAgo), readingMinutes(text)],
+    );
+    if (!row) continue;
+    await refreshBlogSearch(row.id);
+    // Views spread over the days since publishing, so the analytics graph has something to show.
+    let n = 0;
+    for (let d = p.daysAgo; d >= 0; d--) {
+      const perDay = 3 + ((i * 7 + d * 3) % 6);
+      for (let k = 0; k < perDay; k++) {
+        n++;
+        const idx = (d * 5 + k + i) % sources.length;
+        const [country, city] = cities[(d + k + i) % cities.length];
+        const read = 20 + ((d * 13 + k * 29) % 220);
+        const scroll = Math.min(100, 20 + ((d * 17 + k * 23) % 90));
+        await q(
+          `INSERT INTO blog_views(post_id, visitor_hash, is_unique_day, source, referrer_host, device, country, city, read_seconds, scroll_percent, completed, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() - ($12 || ' days')::interval - ($13 || ' minutes')::interval)`,
+          [row.id, `seed-${i}-${d}-${k}`, k % 4 !== 3, sources[idx], sources[idx] === 'google' ? 'www.google.com' : sources[idx] === 'linkedin' ? 'www.linkedin.com' : null, devices[(d + k) % devices.length], country, city, read, scroll, scroll >= 90, String(d), String(k * 37)],
+        );
+      }
+    }
+    await q('UPDATE blog_posts SET view_count=$2 WHERE id=$1', [row.id, n]);
+  }
 }
 
 export async function seedAll(demo = process.env.SEED_DEMO !== 'false') {

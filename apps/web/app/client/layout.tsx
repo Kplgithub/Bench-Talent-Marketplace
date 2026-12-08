@@ -14,6 +14,8 @@ export default async function ClientLayout({ children }: { children: React.React
     { href: '/client', label: 'Overview', exact: true },
     { href: '/client/shortlist', label: 'Shortlist', count: me.counts.shortlisted },
     { href: '/client/chats', label: 'Chats', count: me.counts.unread },
+    { href: '/client/requirements', label: 'Requirements', count: me.counts.newProposals },
+    { href: '/client/compare', label: 'Compare' },
     { href: '/client/searches', label: 'Saved searches' },
     { href: '/client/reviews', label: 'My reviews' },
     { href: '/client/settings', label: 'Settings' },

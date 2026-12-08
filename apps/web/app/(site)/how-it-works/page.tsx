@@ -32,9 +32,9 @@ export default async function HowItWorksPage() {
           <div>
             <SectionHead title="How the match score works" text="Every developer in a result gets a score out of 100. It is built from three parts." />
             <div className="grid" style={{ gap: 14 }}>
-              <div className="feature"><span className="num">1</span><div><h4>Skills covered (60%)</h4><p>How many of the skills in your query or JD the developer has, and whether their years in each skill reach what you asked for.</p></div></div>
-              <div className="feature"><span className="num">2</span><div><h4>Role fit (20%)</h4><p>How close the developer's role is to the one you need, for example front end against front end.</p></div></div>
-              <div className="feature"><span className="num">3</span><div><h4>Experience fit (20%)</h4><p>Whether total experience meets the years you asked for.</p></div></div>
+              <div className="feature"><span className="num">1</span><div><h3>Skills covered (60%)</h3><p>How many of the skills in your query or JD the developer has, and whether their years in each skill reach what you asked for.</p></div></div>
+              <div className="feature"><span className="num">2</span><div><h3>Role fit (20%)</h3><p>How close the developer's role is to the one you need, for example front end against front end.</p></div></div>
+              <div className="feature"><span className="num">3</span><div><h3>Experience fit (20%)</h3><p>Whether total experience meets the years you asked for.</p></div></div>
             </div>
             <p className="small muted" style={{ marginTop: 14 }}>Among similar scores, developers from stronger companies come first: profile completeness, review rating, number of reviews and complete developer profiles all count.</p>
           </div>

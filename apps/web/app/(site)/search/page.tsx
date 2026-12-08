@@ -21,10 +21,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const level = sp.level as 'junior' | 'mid-level' | 'senior' | undefined;
   const skill = sp.skill;
   const user = await currentUser();
-  const initial = sp.jd ? null : await api(`/api/public/search?${new URLSearchParams({ q, limit: '20', ...(level ? { level } : {}), ...(skill ? { skill } : {}) })}`);
+  const filters = { ...(sp.budget ? { budget: sp.budget } : {}), ...(sp.available ? { available: sp.available } : {}), ...(sp.engagement ? { engagement: sp.engagement } : {}) };
+  const initial = sp.jd ? null : await api(`/api/public/search?${new URLSearchParams({ q, limit: '20', ...(level ? { level } : {}), ...(skill ? { skill } : {}), ...filters })}`);
   return (
     <div className="container" style={{ padding: '32px 20px 60px' }}>
-      <SearchResults initialQuery={q} initial={initial} jdMode={!!sp.jd} loggedIn={!!user} role={user?.role ?? null} />
+      <SearchResults initialQuery={q} initial={initial} jdMode={!!sp.jd} loggedIn={!!user} role={user?.role ?? null} initialFilters={filters} />
     </div>
   );
 }
