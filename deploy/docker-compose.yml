@@ -1,0 +1,40 @@
+# docker compose -f deploy/docker-compose.yml up -d   (run from the repo root; reads ../.env)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bench}
+      POSTGRES_DB: benchhire
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    healthcheck: { test: ['CMD-SHELL', 'pg_isready -U bench'], interval: 5s, retries: 10 }
+
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile.api }
+    env_file: ../.env
+    environment:
+      DATABASE_URL: postgres://bench:${POSTGRES_PASSWORD:-bench}@db:5432/benchhire
+      LOCAL_STORAGE_DIR: /data/storage
+    volumes: ['storage:/data/storage']
+    depends_on: { db: { condition: service_healthy } }
+    ports: ['127.0.0.1:4000:4000']
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        NEXT_PUBLIC_BRAND_NAME: ${NEXT_PUBLIC_BRAND_NAME:-BenchHire}
+        NEXT_PUBLIC_RAZORPAY_KEY_ID: ${NEXT_PUBLIC_RAZORPAY_KEY_ID:-}
+    env_file: ../.env
+    environment:
+      API_URL: http://api:4000
+    depends_on: [api]
+    ports: ['127.0.0.1:3000:3000']
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  storage:

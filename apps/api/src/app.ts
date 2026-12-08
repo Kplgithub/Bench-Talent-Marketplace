@@ -28,11 +28,13 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
   app.use(sessionMiddleware);
 
-  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Please wait a few minutes and try again.' } });
+  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: Number(process.env.AUTH_RATE_LIMIT) || 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Please wait a few minutes and try again.' } });
   const searchLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many searches. Please slow down.' } });
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, name: config.brandName }));
-  app.use('/api/auth', authLimiter, authRouter);
+  // Only credential endpoints are rate-limited; /me and /logout are called on every page render.
+  app.use(['/api/auth/login', '/api/auth/signup', '/api/auth/forgot-password', '/api/auth/reset-password'], authLimiter);
+  app.use('/api/auth', authRouter);
   app.use('/api/public/search', searchLimiter);
   app.use('/api/public/contact', authLimiter);
   app.use('/api/public', publicRouter);

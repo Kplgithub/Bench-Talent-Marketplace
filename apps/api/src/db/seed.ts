@@ -233,5 +233,6 @@ export async function resetAndSeed() {
 }
 
 if (require.main === module) {
-  seedAll().then(() => { console.log('[seed] done'); return pool.end(); }).catch((e) => { console.error(e); process.exit(1); });
+  const run = process.argv.includes('--reset') ? resetAndSeed() : seedAll();
+  run.then(() => { console.log('[seed] done'); return pool.end(); }).catch((e) => { console.error(e); process.exit(1); });
 }
