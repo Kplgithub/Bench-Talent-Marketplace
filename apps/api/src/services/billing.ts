@@ -1,0 +1,282 @@
+import type { PoolClient } from 'pg';
+import { formatINR } from '@benchhire/shared';
+import { one, pool, q, tx } from '../lib/db';
+import { badRequest, forbidden, HttpError, notFound } from '../lib/errors';
+import { getBilling } from '../lib/settings';
+import { sendLater } from '../lib/email';
+import { razorpay } from './razorpay';
+import { recomputeCompany } from './company';
+
+/* ------------------------------------------------------------------------ */
+/* Orders                                                                    */
+/* ------------------------------------------------------------------------ */
+
+export async function createSlotOrder(companyId: string, slots: number) {
+  const b = await getBilling();
+  if (!Number.isInteger(slots) || slots < 1) throw badRequest('Choose at least one developer slot.');
+  if (slots > b.maxSlotsPerPurchase) throw badRequest(`You can buy up to ${b.maxSlotsPerPurchase} slots at a time.`);
+  const unit = b.pricePerDeveloperPaise;
+  const subtotal = unit * slots;
+  const amount = subtotal + Math.round((subtotal * b.gstPercent) / 100);
+  const rp = await razorpay.createOrder(amount, `slots-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, slots: String(slots), purpose: 'slots' });
+  const o = await one(
+    `INSERT INTO orders(company_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id)
+     VALUES ($1,'slots',$2,$3,$4,$5) RETURNING *`,
+    [companyId, slots, unit, amount, rp.id],
+  );
+  return o;
+}
+
+export async function createClientHireOrder(clientUserId: string, developerId: string) {
+  const b = await getBilling();
+  if (!b.clientHireChargeEnabled) throw forbidden('Hiring through the platform is not charged at the moment.');
+  if (b.clientHireChargePaise <= 0) throw badRequest('The hire charge has not been set up yet.');
+  const rp = await razorpay.createOrder(b.clientHireChargePaise, `hire-${clientUserId.slice(0, 8)}-${Date.now()}`, { clientUserId, developerId, purpose: 'client_hire' });
+  const o = await one(
+    `INSERT INTO orders(client_user_id, developer_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id)
+     VALUES ($1,$2,'client_hire',0,$3,$3,$4) RETURNING *`,
+    [clientUserId, developerId, b.clientHireChargePaise, rp.id],
+  );
+  await q(
+    `INSERT INTO client_hires(client_user_id, developer_id, order_id) VALUES ($1,$2,$3)
+     ON CONFLICT (client_user_id, developer_id) DO UPDATE SET order_id = EXCLUDED.order_id`,
+    [clientUserId, developerId, o.id],
+  );
+  return o;
+}
+
+async function nextInvoiceNumber(c: PoolClient) {
+  const r = await c.query(`SELECT nextval('invoice_seq') AS n`);
+  const y = new Date().getFullYear();
+  return `INV-${y}-${String(r.rows[0].n).padStart(5, '0')}`;
+}
+
+/**
+ * Marks an order paid exactly once. Safe to call from the checkout callback, the webhook
+ * and retries: the row lock plus the status check make every later call a no-op.
+ */
+export async function markOrderPaid(razorpayOrderId: string, paymentId: string): Promise<{ alreadyPaid: boolean; orderId: string }> {
+  const result = await tx(async (c) => {
+    const r = await c.query('SELECT * FROM orders WHERE razorpay_order_id = $1 FOR UPDATE', [razorpayOrderId]);
+    const o = r.rows[0];
+    if (!o) throw notFound('Order not found.');
+    if (o.status === 'paid') return { alreadyPaid: true, order: o, invoice: null as any };
+    await c.query(`UPDATE orders SET status='paid', razorpay_payment_id=$2, paid_at=now() WHERE id=$1`, [o.id, paymentId]);
+
+    if (o.purpose === 'slots') {
+      await c.query(
+        `INSERT INTO slots(company_id, order_id, price_paise)
+         SELECT $1, $2, $3 FROM generate_series(1, $4)`,
+        [o.company_id, o.id, o.unit_price_paise, o.slots],
+      );
+    } else {
+      await c.query(`UPDATE client_hires SET status='paid' WHERE order_id=$1`, [o.id]);
+    }
+
+    let billedTo: any;
+    if (o.company_id) {
+      const co = (await c.query('SELECT name, contact_person, work_email, location FROM companies WHERE id=$1', [o.company_id])).rows[0];
+      billedTo = { name: co.name, contact: co.contact_person, email: co.work_email, address: co.location };
+    } else {
+      const u = (await c.query('SELECT u.name, u.email, cl.company_name FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE u.id=$1', [o.client_user_id])).rows[0];
+      billedTo = { name: u.company_name || u.name, contact: u.name, email: u.email };
+    }
+    const number = await nextInvoiceNumber(c);
+    const lines =
+      o.purpose === 'slots'
+        ? [{ description: `Developer listing slot, 1 month`, quantity: o.slots, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise * o.slots }]
+        : [{ description: 'Developer hire charge', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }];
+    const subtotal = lines.reduce((a, l) => a + l.totalPaise, 0);
+    const inv = (
+      await c.query(
+        `INSERT INTO invoices(number, order_id, company_id, client_user_id, amount_paise, data)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [number, o.id, o.company_id, o.client_user_id, o.amount_paise, JSON.stringify({ billedTo, lines, subtotalPaise: subtotal, taxPaise: o.amount_paise - subtotal, paymentId })],
+      )
+    ).rows[0];
+    await c.query(
+      `INSERT INTO ledger_entries(company_id, client_user_id, kind, amount_paise, order_id, note)
+       VALUES ($1,$2,'payment',$3,$4,$5) ON CONFLICT DO NOTHING`,
+      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : 'Hire charge'],
+    );
+    return { alreadyPaid: false, order: o, invoice: inv };
+  });
+
+  if (!result.alreadyPaid && result.order.company_id) {
+    const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [result.order.company_id]);
+    if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number });
+  }
+  return { alreadyPaid: result.alreadyPaid, orderId: result.order.id };
+}
+
+export async function markOrderFailed(razorpayOrderId: string) {
+  await q(`UPDATE orders SET status='failed' WHERE razorpay_order_id=$1 AND status='created'`, [razorpayOrderId]);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Slots and listings                                                        */
+/* ------------------------------------------------------------------------ */
+
+export async function slotSummary(companyId: string) {
+  const r = await one<{ available: string; active: string; total: string }>(
+    `SELECT COUNT(*) FILTER (WHERE status='available') AS available,
+            COUNT(*) FILTER (WHERE status='active') AS active,
+            COUNT(*) AS total
+       FROM slots WHERE company_id=$1`,
+    [companyId],
+  );
+  return { available: Number(r?.available ?? 0), active: Number(r?.active ?? 0), total: Number(r?.total ?? 0) };
+}
+
+/**
+ * Lists a developer by using one available slot. The month starts now.
+ * Blocked when the company has no free slot left.
+ */
+export async function listDeveloper(companyId: string, developerId: string) {
+  const b = await getBilling();
+  await tx(async (c) => {
+    const dev = (await c.query('SELECT * FROM developers WHERE id=$1 AND company_id=$2 FOR UPDATE', [developerId, companyId])).rows[0];
+    if (!dev) throw notFound('Developer not found.');
+    if (dev.status === 'removed') throw badRequest('This developer was removed.');
+    if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
+    const active = (await c.query(`SELECT id FROM slots WHERE developer_id=$1 AND status='active'`, [developerId])).rows[0];
+    if (active) {
+      await c.query(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
+      return;
+    }
+    const slot = (
+      await c.query(`SELECT id FROM slots WHERE company_id=$1 AND status='available' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, [companyId])
+    ).rows[0];
+    if (!slot) throw new HttpError(402, 'You have used all your developer slots. Buy more slots in the Billing tab to list this developer.', 'no_slots');
+    await c.query(
+      `UPDATE slots SET status='active', developer_id=$2, starts_at=now(), ends_at=now() + make_interval(days => $3) WHERE id=$1`,
+      [slot.id, developerId, b.listingDays],
+    );
+    await c.query(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
+  });
+  await recomputeCompany(companyId);
+}
+
+/** A developer counts as hired when the company marks them hired. Closes the slot with no refund. */
+export async function markHired(companyId: string, developerId: string) {
+  await tx(async (c) => {
+    const dev = (await c.query('SELECT id, status FROM developers WHERE id=$1 AND company_id=$2 FOR UPDATE', [developerId, companyId])).rows[0];
+    if (!dev) throw notFound('Developer not found.');
+    await c.query(`UPDATE developers SET status='hired', hired_at=now(), updated_at=now() WHERE id=$1`, [developerId]);
+    await c.query(
+      `UPDATE slots SET status='closed', outcome='hired', closed_at=now() WHERE developer_id=$1 AND status='active'`,
+      [developerId],
+    );
+  });
+  await recomputeCompany(companyId);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Automatic refunds                                                         */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * Runs on a schedule. For every slot whose month has ended without the developer being
+ * marked hired: unlist the developer, create a refund record (once per slot), call the
+ * Razorpay Refunds API and email the company. Every step can be retried safely.
+ */
+export async function processDueSlots(now = new Date()) {
+  const b = await getBilling();
+  const due = await q(`SELECT s.*, d.status AS dev_status FROM slots s LEFT JOIN developers d ON d.id = s.developer_id WHERE s.status='active' AND s.ends_at <= $1 ORDER BY s.ends_at LIMIT 200`, [now]);
+  for (const s of due) {
+    await tx(async (c) => {
+      const locked = (await c.query(`SELECT * FROM slots WHERE id=$1 AND status='active' FOR UPDATE`, [s.id])).rows[0];
+      if (!locked) return;
+      if (s.dev_status === 'hired') {
+        await c.query(`UPDATE slots SET status='closed', outcome='hired', closed_at=now() WHERE id=$1`, [s.id]);
+        return;
+      }
+      const amount = Math.floor((locked.price_paise * b.refundPercent) / 100);
+      await c.query(`UPDATE slots SET status='closed', closed_at=now(), outcome=$2 WHERE id=$1`, [s.id, amount > 0 ? null : 'no_refund']);
+      if (locked.developer_id) {
+        await c.query(`UPDATE developers SET status='hidden', updated_at=now() WHERE id=$1 AND status='listed'`, [locked.developer_id]);
+      }
+      if (amount > 0) {
+        await c.query(
+          `INSERT INTO refunds(slot_id, order_id, company_id, amount_paise, percent) VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (slot_id) DO NOTHING`,
+          [s.id, locked.order_id, locked.company_id, amount, b.refundPercent],
+        );
+      }
+    });
+    await recomputeCompany(s.company_id).catch(() => undefined);
+  }
+  const pending = await q(`SELECT id FROM refunds WHERE status='pending' AND attempts < 8 ORDER BY created_at LIMIT 100`);
+  for (const r of pending) await executeRefund(r.id);
+  return { closed: due.length, refundsTried: pending.length };
+}
+
+export async function executeRefund(refundId: string) {
+  // Claim the refund row so two workers never call Razorpay for the same slot at the same time.
+  const c = await pool.connect();
+  try {
+    const lock = await c.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [refundId]);
+    if (!lock.rows[0].ok) return;
+    const r = (await c.query(
+      `SELECT r.*, o.razorpay_payment_id FROM refunds r JOIN orders o ON o.id = r.order_id WHERE r.id=$1`, [refundId],
+    )).rows[0];
+    if (!r || r.status !== 'pending') return;
+    try {
+      // If an earlier attempt reached Razorpay but crashed before saving, adopt that refund.
+      const existing = (await razorpay.listRefunds(r.razorpay_payment_id)).find((x) => x.notes?.slotId === r.slot_id);
+      const refund = existing ?? (await razorpay.refund(r.razorpay_payment_id, r.amount_paise, { slotId: r.slot_id, refundId: r.id }, `rf-${r.id.slice(0, 30)}`));
+      await c.query('BEGIN');
+      await c.query(
+        `UPDATE refunds SET status='processed', razorpay_refund_id=$2, attempts=attempts+1, processed_at=now(), last_error=NULL WHERE id=$1`,
+        [r.id, refund.id],
+      );
+      await c.query(`UPDATE slots SET outcome='refunded' WHERE id=$1`, [r.slot_id]);
+      await c.query(
+        `INSERT INTO ledger_entries(company_id, kind, amount_paise, order_id, refund_id, note)
+         VALUES ($1,'refund',$2,$3,$4,'Developer not hired within the month') ON CONFLICT DO NOTHING`,
+        [r.company_id, -r.amount_paise, r.order_id, r.id],
+      );
+      await c.query('COMMIT');
+      await emailRefund(r.id);
+    } catch (e: any) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      await c.query(`UPDATE refunds SET attempts=attempts+1, last_error=$2, status = CASE WHEN attempts+1 >= 8 THEN 'failed' ELSE status END WHERE id=$1`, [r.id, String(e?.message ?? e).slice(0, 500)]);
+    }
+  } finally {
+    await c.query('SELECT pg_advisory_unlock(hashtext($1))', [refundId]).catch(() => undefined);
+    c.release();
+  }
+}
+
+async function emailRefund(refundId: string) {
+  const r = await one(
+    `UPDATE refunds SET emailed_at = now() WHERE id=$1 AND emailed_at IS NULL
+     RETURNING id, slot_id, company_id, amount_paise, percent`,
+    [refundId],
+  );
+  if (!r) return;
+  const info = await one(
+    `SELECT s.starts_at, s.ends_at, d.name AS dev_name, u.name AS owner_name, u.email
+       FROM slots s LEFT JOIN developers d ON d.id = s.developer_id
+       JOIN companies c ON c.id = s.company_id JOIN users u ON u.id = c.owner_user_id
+      WHERE s.id=$1`,
+    [r.slot_id],
+  );
+  if (!info) return;
+  const fmt = (d: Date) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  sendLater('refund_issued', info.email, {
+    name: info.owner_name, developerName: info.dev_name ?? 'Your developer', startDate: fmt(info.starts_at), endDate: fmt(info.ends_at),
+    percent: r.percent, amount: formatINR(r.amount_paise),
+  });
+}
+
+/** Webhook: refund status updates from Razorpay. */
+export async function applyRefundWebhook(refundEntity: { id: string; status: string; notes?: Record<string, string> }) {
+  if (!refundEntity?.notes?.refundId) return;
+  if (refundEntity.status === 'processed') {
+    await q(`UPDATE refunds SET razorpay_refund_id = COALESCE(razorpay_refund_id, $2) WHERE id=$1`, [refundEntity.notes.refundId, refundEntity.id]);
+  } else if (refundEntity.status === 'failed') {
+    await q(`UPDATE refunds SET status='failed', last_error='Razorpay reported the refund as failed' WHERE id=$1`, [refundEntity.notes.refundId]);
+    await q(`UPDATE slots SET outcome='refund_failed' WHERE id=(SELECT slot_id FROM refunds WHERE id=$1)`, [refundEntity.notes.refundId]);
+  }
+}

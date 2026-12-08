@@ -1,0 +1,259 @@
+import { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { EXPERIENCE_LEVELS } from '@benchhire/shared';
+import { one, q } from '../lib/db';
+import { badRequest, notFound } from '../lib/errors';
+import { getContent, getSiteSettings } from '../services/content';
+import { getBilling } from '../lib/settings';
+import { allSkills } from '../services/skills';
+import { jdFileToText, logSearch, parseQuery, searchDevelopers } from '../services/search';
+import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
+
+export const publicRouter = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+/* ---------------- Site, content, stats ---------------- */
+
+publicRouter.get('/site', async (_req, res) => {
+  const [site, footer, skills, billing] = await Promise.all([getSiteSettings(), getContent('footer'), allSkills(), getBilling()]);
+  res.json({
+    site,
+    footer,
+    landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
+    popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
+    pricing: { pricePerDeveloperPaise: billing.pricePerDeveloperPaise, refundPercent: billing.refundPercent, listingDays: billing.listingDays, gstPercent: billing.gstPercent, maxSlotsPerPurchase: billing.maxSlotsPerPurchase },
+  });
+});
+
+publicRouter.get('/stats', async (_req, res) => {
+  const r = await one<{ developers: string; companies: string; skills: string }>(
+    `SELECT (SELECT COUNT(*) FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL}) AS developers,
+            (SELECT COUNT(*) FROM companies WHERE status='approved') AS companies,
+            (SELECT COUNT(DISTINCT s) FROM developers d JOIN companies c ON c.id=d.company_id, unnest(d.skill_ids) s WHERE ${VISIBLE_DEV_SQL}) AS skills`,
+  );
+  res.json({ developers: Number(r?.developers ?? 0), companies: Number(r?.companies ?? 0), skills: Number(r?.skills ?? 0) });
+});
+
+publicRouter.get('/content/:key', async (req, res) => {
+  const key = req.params.key;
+  if (!['home', 'faq', 'footer', 'testimonials', 'legal'].includes(key)) throw notFound();
+  res.json(await getContent(key));
+});
+
+publicRouter.get('/home', async (_req, res) => {
+  const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills] = await Promise.all([
+    getContent('home'),
+    getContent('faq'),
+    getContent('testimonials'),
+    one<{ developers: string; companies: string; skills: string }>(
+      `SELECT (SELECT COUNT(*) FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL}) AS developers,
+              (SELECT COUNT(*) FROM companies WHERE status='approved') AS companies,
+              (SELECT COUNT(DISTINCT s) FROM developers d JOIN companies c ON c.id=d.company_id, unnest(d.skill_ids) s WHERE ${VISIBLE_DEV_SQL}) AS skills`,
+    ),
+    q(`SELECT d.* FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL} AND d.profile_complete ORDER BY c.strength DESC, d.updated_at DESC LIMIT 6`),
+    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies,
+              (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
+         FROM companies c WHERE c.status='approved' ORDER BY c.strength DESC, c.name LIMIT 6`),
+    q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, u.name AS client_name, cl.company_name AS client_company
+         FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
+        WHERE r.status='approved' ORDER BY r.created_at DESC LIMIT 6`),
+    allSkills(),
+  ]);
+  res.json({
+    content: home,
+    faq,
+    testimonials,
+    stats: { developers: Number(stats?.developers ?? 0), companies: Number(stats?.companies ?? 0), skills: Number(stats?.skills ?? 0) },
+    featured: featured.map((d) => serializeDeveloper('visitor', d, null, { isOwner: false })),
+    topCompanies: topCompanies.map(publicCompany),
+    reviews: reviews.map((r) => ({ rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, companyName: r.company_name, clientName: firstNameInitial(r.client_name), clientCompany: r.client_company })),
+    popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
+    landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
+    levels: EXPERIENCE_LEVELS,
+  });
+});
+
+function firstNameInitial(name: string) {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  return rest.length ? `${first} ${rest[rest.length - 1][0]}.` : first;
+}
+
+export function publicCompany(c: any) {
+  return {
+    id: c.id, name: c.name, slug: c.slug, ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, verified: c.verified,
+    technologies: c.technologies ?? [], developerCount: Number(c.developer_count ?? 0),
+    ...(c.logo_key ? { hasLogo: true } : {}), ...(c.location !== undefined ? { location: c.location } : {}),
+  };
+}
+
+/* ---------------- Skills and landing pages ---------------- */
+
+publicRouter.get('/skills', async (_req, res) => {
+  const skills = await allSkills();
+  res.json(skills.map((s) => ({ id: s.id, name: s.name, slug: s.slug, isPopular: s.is_popular, hasLanding: s.has_landing })));
+});
+
+publicRouter.get('/landing/skill/:slug', async (req, res) => {
+  const s = await one('SELECT * FROM skills WHERE slug=$1 AND has_landing', [req.params.slug]);
+  if (!s) throw notFound();
+  const parsed = await parseQuery(`${s.name} developer`);
+  const { results, total } = await searchDevelopers(parsed, { limit: 12, skillSlug: s.slug });
+  const related = (await allSkills()).filter((x) => x.has_landing && x.slug !== s.slug).slice(0, 12);
+  res.json({
+    skill: { name: s.name, slug: s.slug },
+    landing: s.landing,
+    total,
+    developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false, matchPercent: r.match })),
+    related: related.map((x) => ({ name: x.name, slug: x.slug })),
+  });
+});
+
+publicRouter.get('/landing/level/:slug', async (req, res) => {
+  const level = EXPERIENCE_LEVELS.find((l) => l.slug === req.params.slug);
+  if (!level) throw notFound();
+  const parsed = await parseQuery('');
+  const { results, total } = await searchDevelopers({ ...parsed, minYears: null }, { limit: 12, level: level.slug });
+  res.json({ level, total, developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })) });
+});
+
+/* ---------------- Search ---------------- */
+
+const searchQuery = z.object({
+  q: z.string().trim().max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  level: z.enum(['junior', 'mid-level', 'senior']).optional(),
+  skill: z.string().max(100).optional(),
+});
+
+function shapeResults(viewer: 'visitor' | 'client' | 'admin' | 'company', results: { d: any; match: number }[]) {
+  const all = results.map((r) => serializeDeveloper(viewer === 'company' ? 'visitor' : viewer, r.d, null, { isOwner: false, matchPercent: r.match }));
+  return { bestFit: all.slice(0, 2), top5: all.slice(2, 5), rest: all.slice(5), all };
+}
+
+publicRouter.get('/search', async (req, res) => {
+  const p = searchQuery.parse(req.query);
+  const parsed = await parseQuery(p.q ?? '');
+  const { results, total } = await searchDevelopers(parsed, { limit: p.limit ?? 20, level: p.level, skillSlug: p.skill });
+  await logSearch('text', p.q ?? null, total);
+  res.json({ parsed, total, ...shapeResults(req.user?.role ?? 'visitor', results) });
+});
+
+publicRouter.post('/search/jd', upload.single('file'), async (req, res) => {
+  let text = typeof req.body?.text === 'string' ? req.body.text : '';
+  let filename: string | null = null;
+  if (req.file) {
+    filename = req.file.originalname;
+    text = await jdFileToText(req.file.buffer, req.file.originalname);
+  }
+  text = text.trim();
+  if (text.length < 20) throw badRequest('Paste a job description with at least a few lines, or upload a file.');
+  const limit = Math.min(Number(req.body?.limit ?? 20) || 20, 50);
+  const parsed = await parseQuery(text);
+  const { results, total } = await searchDevelopers(parsed, { limit });
+  await logSearch('jd', parsed.role ?? filename, total);
+  if (req.user?.role === 'client') {
+    await q(
+      `INSERT INTO saved_searches(client_user_id, kind, jd_text, jd_filename, parsed) VALUES ($1,'jd',$2,$3,$4)`,
+      [req.user.id, text.slice(0, 20000), filename, JSON.stringify({ skills: parsed.skills, role: parsed.role, minYears: parsed.minYears, maxYears: parsed.maxYears })],
+    );
+  }
+  res.json({ parsed, total, ...shapeResults(req.user?.role ?? 'visitor', results) });
+});
+
+/* ---------------- Companies ---------------- */
+
+const companyQuery = z.object({
+  q: z.string().trim().max(200).optional(),
+  tech: z.string().trim().max(100).optional(),
+  minRating: z.coerce.number().min(0).max(5).optional(),
+  minDevelopers: z.coerce.number().int().min(0).optional(),
+  sort: z.enum(['best', 'rating', 'developers', 'name']).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+});
+
+publicRouter.get('/companies', async (req, res) => {
+  const p = companyQuery.parse(req.query);
+  const where = [`c.status='approved'`];
+  const params: unknown[] = [];
+  if (p.q) { params.push(`%${p.q}%`); where.push(`(c.name ILIKE $${params.length} OR EXISTS (SELECT 1 FROM unnest(c.technologies) t WHERE t ILIKE $${params.length}))`); }
+  if (p.tech) { params.push(p.tech); where.push(`EXISTS (SELECT 1 FROM unnest(c.technologies) t WHERE lower(t)=lower($${params.length}))`); }
+  if (p.minRating) { params.push(p.minRating); where.push(`c.rating_avg >= $${params.length}`); }
+  const order = { best: 'c.strength DESC, c.name', rating: 'c.rating_avg DESC, c.review_count DESC, c.name', developers: 'developer_count DESC, c.name', name: 'c.name' }[p.sort ?? 'best'];
+  const pageSize = 20;
+  const page = p.page ?? 1;
+  const having = p.minDevelopers ? `HAVING COUNT(d.id) FILTER (WHERE d.status='listed') >= ${Number(p.minDevelopers)}` : '';
+  const rows = await q(
+    `SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.location, c.logo_key,
+            COUNT(d.id) FILTER (WHERE d.status='listed') AS developer_count, COUNT(*) OVER() AS total
+       FROM companies c LEFT JOIN developers d ON d.company_id=c.id
+      WHERE ${where.join(' AND ')}
+      GROUP BY c.id ${having}
+      ORDER BY ${order}
+      LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+    params,
+  );
+  const techs = await q<{ t: string; n: string }>(`SELECT t, COUNT(*) n FROM companies c, unnest(c.technologies) t WHERE c.status='approved' GROUP BY t ORDER BY n DESC, t LIMIT 30`);
+  res.json({ total: Number(rows[0]?.total ?? 0), page, pageSize, companies: rows.map(publicCompany), technologies: techs.map((x) => x.t) });
+});
+
+publicRouter.get('/companies/:slug', async (req, res) => {
+  const c = await one(
+    `SELECT c.*, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
+       FROM companies c WHERE c.slug=$1 AND c.status='approved'`,
+    [req.params.slug],
+  );
+  if (!c) throw notFound('Company not found.');
+  const base = publicCompany(c);
+  // The public list shows the summary; the full company page needs a login.
+  if (!req.user) return res.json({ company: base, requiresLogin: true });
+  const [reviews, devs] = await Promise.all([
+    q(`SELECT r.id, r.rating, r.title, r.body, r.created_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 AND r.status='approved' ORDER BY r.created_at DESC LIMIT 50`, [c.id]),
+    q(`SELECT d.* FROM developers d WHERE d.company_id=$1 AND d.status='listed' ORDER BY d.profile_complete DESC, d.updated_at DESC LIMIT 50`, [c.id]),
+  ]);
+  res.json({
+    company: {
+      ...base, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business,
+      contactPerson: c.contact_person, completeness: c.completeness, createdAt: c.created_at,
+    },
+    reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, clientName: firstNameInitial(r.client_name) })),
+    developers: devs.map((d) => serializeDeveloper(req.user!.role, d, c, { isOwner: false })),
+  });
+});
+
+publicRouter.get('/companies/:slug/logo', async (req, res) => {
+  const c = await one('SELECT logo_key FROM companies WHERE slug=$1', [req.params.slug]);
+  if (!c?.logo_key) throw notFound();
+  const { getFile, MIME } = await import('../lib/storage');
+  const f = await getFile(c.logo_key);
+  res.setHeader('content-type', MIME[c.logo_key.slice(c.logo_key.lastIndexOf('.'))] ?? 'application/octet-stream');
+  res.setHeader('cache-control', 'public, max-age=3600');
+  res.send(f.body);
+});
+
+/* ---------------- Contact ---------------- */
+
+publicRouter.post('/contact', async (req, res) => {
+  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email(), subject: z.string().trim().max(150).optional(), message: z.string().trim().min(10).max(3000) }).parse(req.body);
+  await q('INSERT INTO contact_messages(name, email, subject, message) VALUES ($1,$2,$3,$4)', [b.name, b.email, b.subject ?? null, b.message]);
+  res.status(201).json({ ok: true });
+});
+
+/* ---------------- SEO helpers for the web app ---------------- */
+
+publicRouter.get('/seo/pages', async (_req, res) => {
+  res.json(await q('SELECT path, title, description, noindex, in_sitemap FROM seo_pages'));
+});
+
+publicRouter.get('/seo/redirects', async (_req, res) => {
+  res.json(await q('SELECT from_path, to_path, status_code FROM redirects'));
+});
+
+publicRouter.get('/seo/sitemap', async (_req, res) => {
+  const [skills, companies, pages] = await Promise.all([
+    q(`SELECT slug FROM skills WHERE has_landing`),
+    q(`SELECT slug, created_at FROM companies WHERE status='approved'`),
+    q(`SELECT path FROM seo_pages WHERE in_sitemap = false OR noindex = true`),
+  ]);
+  res.json({ skills: skills.map((s) => s.slug), companies: companies.map((c) => c.slug), excluded: pages.map((p) => p.path) });
+});

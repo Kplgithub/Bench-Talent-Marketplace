@@ -1,0 +1,332 @@
+/**
+ * Default website copy. Admins can edit every value from Admin > Website content;
+ * the edited version is stored in site_content and wins over these defaults.
+ * Numbers are never written here: live counts come from the database.
+ */
+
+export const DEFAULT_HOME = {
+  hero: {
+    eyebrow: 'Bench developers, ready to start',
+    title: 'Hire developers who are ready to start this week',
+    subtitle:
+      'IT companies list the developers they have on the bench. Search by skill or upload your job description, see who fits, and talk to the company directly.',
+    searchPlaceholder: 'Try "Hire Angular developer" or "Senior Java, 5 years"',
+    trustPoints: [
+      'Every company is checked by our team before it goes live',
+      'Developers are already employed and vetted by their company',
+      'You chat with the company, never with a recruiter',
+    ],
+  },
+  numbers: {
+    title: 'On the platform right now',
+    developersLabel: 'developers available on the bench',
+    companiesLabel: 'approved IT companies',
+    skillsLabel: 'skills covered',
+  },
+  technologies: {
+    title: 'Popular technologies',
+    subtitle: 'Start with a skill. Each one opens a search of developers who are free right now.',
+  },
+  howHiring: {
+    title: 'How hiring works',
+    subtitle: 'Four steps from a search to a developer in your team.',
+    steps: [
+      { title: 'Search', body: 'Type the skill you need or upload your job description. Matching developers appear with a match score.' },
+      { title: 'View profiles', body: 'Create a free account to see education, work history, projects and the company that employs the developer.' },
+      { title: 'Chat with the company', body: 'Message the company from the profile. Ask about availability, rates and the developer\'s recent work.' },
+      { title: 'Interview and hire', body: 'Send an interview time and meeting link inside the chat, meet the developer and agree terms with the company.' },
+    ],
+  },
+  featured: {
+    title: 'Developers available now',
+    subtitle: 'A few of the developers companies have listed recently. Sign in to see full profiles.',
+  },
+  topCompanies: {
+    title: 'Top-rated companies',
+    subtitle: 'Ranked by how complete their profile is and what clients say after working with them.',
+  },
+  jdMatching: {
+    title: 'Upload a job description, get a ranked shortlist',
+    subtitle:
+      'Paste your JD or upload it as PDF, DOCX or TXT. We pull out the skills, the role and the years of experience you asked for, then score every developer against them.',
+    points: [
+      { title: 'A match score on every developer', body: 'Based on how many of your required skills they cover, how close their role is, and whether their experience fits.' },
+      { title: 'Best fit first', body: 'The two strongest matches sit at the top, followed by the next three, so your first five profiles are the ones worth reading.' },
+      { title: 'Then the wider list', body: 'Open the top 10 or top 20 when you want more options to compare.' },
+    ],
+  },
+  whyBench: {
+    title: 'Why hire a bench developer',
+    subtitle: 'A bench developer is someone an IT company employs but has not yet placed on a project.',
+    points: [
+      { title: 'Ready to start', body: 'They are not serving a long notice period. Most can join your project within days.' },
+      { title: 'Already employed and checked', body: 'The company has hired them, verified their documents and seen their work on earlier projects.' },
+      { title: 'Faster than recruiting', body: 'Skip job posts, screening calls and offer drop-outs. You talk to people who can say yes today.' },
+      { title: 'Less hiring risk', body: 'If the fit is wrong, the company can usually offer a replacement from the same bench.' },
+    ],
+  },
+  clientBenefits: {
+    title: 'For clients',
+    subtitle: 'Everything you need to go from search to interview, in one place.',
+    points: [
+      { title: 'Direct chat', body: 'Talk to the company that employs the developer. No middlemen and no forwarded emails.' },
+      { title: 'Shortlist', body: 'Save developers you like and come back to compare them later. It is free.' },
+      { title: 'Interview links in the chat', body: 'Pick a date and time, add your meeting link, and it lands in the conversation as a clear card.' },
+      { title: 'No spam calls', body: 'Your phone number and email are never shown to companies. Conversations stay on the platform.' },
+    ],
+  },
+  companyBenefits: {
+    title: 'For IT companies',
+    subtitle: 'Turn idle bench time into billable work.',
+    points: [
+      { title: 'Fill your bench', body: 'List developers between projects and get them in front of clients who are hiring now.' },
+      { title: 'Reach more clients', body: 'Clients find you by skill, by experience and by uploading their job descriptions.' },
+      { title: 'One profile per developer', body: 'Each developer is tied to a PEID, so profiles stay accurate and are never duplicated.' },
+      { title: 'Build your rating', body: 'Clients review you after real conversations. A strong rating moves your developers up the results.' },
+    ],
+  },
+  companyOnboard: {
+    title: 'How companies get started',
+    steps: [
+      { title: 'Create your company', body: 'Sign up with your company details. Our team reviews and approves your profile.' },
+      { title: 'Add your developers', body: 'Enter a developer\'s PEID to fetch their saved details, or add them by hand. Upload the resume privately.' },
+      { title: 'Get found', body: 'Your developers appear in searches and JD matches. A complete profile ranks higher.' },
+      { title: 'Answer chats', body: 'Clients message you from developer profiles. You get an email for every new conversation.' },
+    ],
+  },
+  plans: {
+    title: 'Simple pricing for companies',
+    subtitle: 'One price per developer per month. Choose how many developers you want to list and pay at checkout.',
+    points: [
+      'Every developer costs the same, whatever their skill or experience',
+      'Each slot lists one developer for one month',
+      'If a listed developer is not hired within the month, half the fee for that developer comes back to you',
+      'Clients search, shortlist and chat for free',
+    ],
+  },
+  hireByTech: {
+    title: 'Hire by technology',
+    subtitle: 'Browse developers by the stack you work in.',
+  },
+  hireByLevel: {
+    title: 'Hire by experience level',
+    levels: [
+      { slug: 'junior', title: 'Junior developers', body: 'Up to 2 years of experience. Good for well-scoped tasks with a senior on the team.' },
+      { slug: 'mid-level', title: 'Mid-level developers', body: '2 to 5 years. Can own features end to end and work with little supervision.' },
+      { slug: 'senior', title: 'Senior developers', body: '5 years and more. Lead modules, review code and make architecture calls.' },
+    ],
+  },
+  chatPreview: {
+    title: 'Talk, schedule and interview in one thread',
+    subtitle: 'Every conversation is tied to one developer, so nothing gets mixed up. Interview invites appear as cards both sides can see.',
+  },
+  privacy: {
+    title: 'Privacy and trust',
+    points: [
+      { title: 'Contact details stay private', body: 'Developer phone numbers, emails and resumes are visible only to their own company.' },
+      { title: 'Every company is approved', body: 'Our team checks each company before its developers can appear in search.' },
+      { title: 'Reviews come from real chats', body: 'A client can review a company only after a real conversation with it.' },
+    ],
+  },
+  reviews: {
+    title: 'What clients say',
+    subtitle: 'Ratings come from clients who have chatted with a company on the platform. Each review is checked before it appears.',
+    empty: 'The first reviews will appear here once clients have worked with companies on the platform.',
+  },
+  faq: {
+    title: 'Frequently asked questions',
+  },
+  finalCta: {
+    title: 'Need a developer, or have one on the bench?',
+    subtitle: 'Search is free. Listing your bench takes a few minutes.',
+    hireLabel: 'Hire a developer',
+    listLabel: 'List your bench',
+  },
+};
+
+export const DEFAULT_FAQ = [
+  { q: 'What is a bench developer?', a: 'A bench developer is a full-time employee of an IT company who is between projects. They are paid by their company and ready to join a new project quickly.' },
+  { q: 'Do I need an account to search?', a: 'No. Anyone can search by skill or upload a job description and see names, experience, skills and match scores. You need a free client account to open a full profile and chat.' },
+  { q: 'Is it free for clients?', a: 'Yes. Searching, shortlisting, chatting and scheduling interviews cost nothing for clients.' },
+  { q: 'How does JD matching work?', a: 'We read your job description for the skills, role and years of experience it asks for, then give every developer a match score. The two best fits appear first, followed by the top 5 and a longer list.' },
+  { q: 'Why can I not see the company name before signing in?', a: 'Companies list their bench with us so clients contact them through the platform. The company name and contact person appear once you sign in as a client.' },
+  { q: 'Who do I sign the contract with?', a: 'You agree terms directly with the company that employs the developer. We help you find and talk to each other.' },
+  { q: 'How do companies get approved?', a: 'Our team checks every company that signs up before its developers appear in search. Approved companies can also earn a verified mark.' },
+  { q: 'How much does it cost to list a developer?', a: 'Companies pay one fixed price per developer per month. If a listed developer is not hired within that month, half of that developer\'s fee is refunded automatically.' },
+  { q: 'What is a PEID?', a: 'PEID is a permanent employee ID. When a company enters a developer\'s PEID, we fetch their saved education, experience, skills and projects so nothing needs to be typed twice.' },
+  { q: 'Can a client leave a review?', a: 'Yes, once you have had a real chat with a company. Reviews are checked by our team before they are published.' },
+];
+
+export const DEFAULT_FOOTER = {
+  description:
+    'A marketplace where IT companies list developers on their bench and clients hire them quickly, by skill or by job description.',
+  columns: [
+    { title: 'For clients', links: [
+      { label: 'Find developers', href: '/search' },
+      { label: 'Upload a job description', href: '/search?jd=1' },
+      { label: 'How it works', href: '/how-it-works' },
+      { label: 'Client sign up', href: '/signup/client' },
+    ] },
+    { title: 'For companies', links: [
+      { label: 'List your bench', href: '/for-companies' },
+      { label: 'Pricing', href: '/pricing' },
+      { label: 'Company search', href: '/companies' },
+      { label: 'Company sign up', href: '/signup/company' },
+    ] },
+    { title: 'Company', links: [
+      { label: 'About', href: '/about' },
+      { label: 'Contact', href: '/contact' },
+    ] },
+    { title: 'Legal', links: [
+      { label: 'Privacy Policy', href: '/privacy' },
+      { label: 'Terms of Service', href: '/terms' },
+      { label: 'Cookie notice', href: '/cookies' },
+    ] },
+  ],
+};
+
+export const DEFAULT_TESTIMONIALS: { name: string; role: string; quote: string }[] = [];
+
+export const DEFAULT_EMAIL_TEMPLATES: { key: string; name: string; subject: string; body: string; placeholders: string[] }[] = [
+  {
+    key: 'welcome_client',
+    name: 'Welcome (client)',
+    subject: 'Welcome to {{siteName}}',
+    body: 'Hi {{name}},\n\nThanks for joining {{siteName}}. You can now open full developer profiles, shortlist the ones you like and chat with their companies.\n\nStart here: {{siteUrl}}/search\n\nThe {{siteName}} team',
+    placeholders: ['name'],
+  },
+  {
+    key: 'welcome_company',
+    name: 'Welcome (company)',
+    subject: 'We have received your company profile',
+    body: 'Hi {{name}},\n\nThanks for signing up {{companyName}} on {{siteName}}. Our team will review your company shortly. You can already complete your profile and add developers in the meantime.\n\nYour dashboard: {{siteUrl}}/company\n\nThe {{siteName}} team',
+    placeholders: ['name', 'companyName'],
+  },
+  {
+    key: 'company_approved',
+    name: 'Company approved',
+    subject: '{{companyName}} is now live on {{siteName}}',
+    body: 'Hi {{name}},\n\nGood news: {{companyName}} has been approved. Developers you list will now show up in client searches.\n\nAdd developers: {{siteUrl}}/company/developers\n\nThe {{siteName}} team',
+    placeholders: ['name', 'companyName'],
+  },
+  {
+    key: 'company_rejected',
+    name: 'Company not approved',
+    subject: 'About your {{siteName}} application',
+    body: 'Hi {{name}},\n\nWe could not approve {{companyName}} at this time.\n\n{{reason}}\n\nIf you think this is a mistake, reply to this email and we will take another look.\n\nThe {{siteName}} team',
+    placeholders: ['name', 'companyName', 'reason'],
+  },
+  {
+    key: 'password_reset',
+    name: 'Password reset',
+    subject: 'Reset your {{siteName}} password',
+    body: 'Hi {{name}},\n\nSomeone asked to reset the password for your account. If it was you, open this link within one hour:\n\n{{resetUrl}}\n\nIf you did not ask for this, you can ignore this email.\n\nThe {{siteName}} team',
+    placeholders: ['name', 'resetUrl'],
+  },
+  {
+    key: 'chat_new_message',
+    name: 'New chat message',
+    subject: 'New message from {{senderName}} about {{developerName}}',
+    body: 'Hi {{name}},\n\n{{senderName}} sent you a message about {{developerName}}:\n\n"{{preview}}"\n\nReply here: {{threadUrl}}\n\nThe {{siteName}} team',
+    placeholders: ['name', 'senderName', 'developerName', 'preview', 'threadUrl'],
+  },
+  {
+    key: 'peid_invite',
+    name: 'PEID invite to developer',
+    subject: 'Your profile is now on {{siteName}}, please complete your PEID',
+    body: 'Hi {{developerName}},\n\nGood news! {{companyName}} has just listed you on {{siteName}}, so clients looking for developers like you can now find your profile.\n\nWe have created a PEID (Permanent Employee ID) for you: {{peid}}\n\nIt takes about five minutes to complete, and a complete PEID means your education, skills and projects show up correctly everywhere you apply. Please finish it here:\n\n{{completeUrl}}\n\nIf you have any questions, just reply to this email.\n\nAll the best,\nThe {{siteName}} team',
+    placeholders: ['developerName', 'companyName', 'peid', 'completeUrl'],
+  },
+  {
+    key: 'payment_received',
+    name: 'Payment received',
+    subject: 'Payment received: {{slots}} developer slot(s)',
+    body: 'Hi {{name}},\n\nWe have received your payment of {{amount}} for {{slots}} developer slot(s). Invoice {{invoiceNumber}} is available in your Billing tab.\n\nBilling: {{siteUrl}}/company/billing\n\nThe {{siteName}} team',
+    placeholders: ['name', 'amount', 'slots', 'invoiceNumber'],
+  },
+  {
+    key: 'refund_issued',
+    name: 'Refund issued (developer not hired)',
+    subject: 'Refund of {{amount}} for {{developerName}}',
+    body: 'Hi {{name}},\n\n{{developerName}} was listed from {{startDate}} to {{endDate}} and was not marked as hired in that time, so we have refunded {{percent}}% of the listing fee: {{amount}}.\n\nThe refund has been sent to your original payment method and usually reaches you in 5 to 7 working days. You can see it in your Billing tab: {{siteUrl}}/company/billing\n\nThe {{siteName}} team',
+    placeholders: ['name', 'developerName', 'startDate', 'endDate', 'percent', 'amount'],
+  },
+  {
+    key: 'review_received',
+    name: 'New review received',
+    subject: 'A client reviewed {{companyName}}',
+    body: 'Hi {{name}},\n\nA client left a {{rating}}-star review for {{companyName}}. It will appear on your company page once our team has checked it.\n\nThe {{siteName}} team',
+    placeholders: ['name', 'companyName', 'rating'],
+  },
+];
+
+export const DEFAULT_LEGAL = {
+  privacy: {
+    title: 'Privacy Policy',
+    body: `This policy explains what information we collect, why we collect it and how we keep it safe.
+
+What we collect
+When you create an account we store your name, email address, phone number and password (as a secure hash). Companies also give us company details and details of the developers they list, including education, work history, projects and resumes. When you use search we store the queries and job descriptions you submit so you can find them again.
+
+How we use it
+We use your information to run the marketplace: to show search results, to let clients and companies chat, to send the emails you need (such as new message alerts, password resets and payment receipts) and to keep the platform safe.
+
+Who can see what
+Visitors see only a developer's name, years of experience, skills and match score. Signed-in clients also see education, projects, work history, the company name and the contact person. Developer phone numbers, emails and resumes, and company phone numbers, emails and social profiles, are visible only to the company that owns them. Chats are visible only to the two people in them, and to our team only if a chat is reported.
+
+Payments
+Payments are handled by Razorpay. We never see or store your card or bank details.
+
+Keeping and deleting data
+We keep your data while your account is active. You can ask us to delete your account at any time by contacting us.
+
+Contact
+Questions about this policy can be sent to the contact email shown in the footer.`,
+  },
+  terms: {
+    title: 'Terms of Service',
+    body: `By using this website you agree to these terms.
+
+The service
+We provide a marketplace where IT companies list developers who are between projects, and clients search for, chat with and interview those developers through the companies that employ them. We are not a party to any agreement between a client and a company.
+
+Accounts
+You must give accurate information and keep your password safe. Companies must have the right to list each developer they add and must keep developer details accurate.
+
+Company listings and payments
+Companies pay a fixed price per developer per month to list developers. Each slot lists one developer for one month from the day the developer is listed. If a listed developer is not marked as hired within that month, a part of that developer's fee is refunded automatically as described on the pricing page. Prices can change; changes apply to new purchases only.
+
+Conduct
+Do not share contact details to move conversations off the platform, post false reviews, or use the service for anything unlawful. We may suspend accounts that break these rules.
+
+Reviews
+Clients may review a company only after a real conversation with it. We may remove reviews that are abusive or not genuine.
+
+Liability
+We do our best to keep the service accurate and available but cannot guarantee it. We are not responsible for the work of any developer or the conduct of any company or client.
+
+Changes
+We may update these terms. Continued use after an update means you accept the new terms.`,
+  },
+  cookies: {
+    title: 'Cookie notice',
+    body: `We use a small number of cookies to make the site work.
+
+Essential cookies
+A session cookie keeps you signed in. It is secure, cannot be read by scripts on the page and expires after seven days.
+
+Analytics
+If analytics are turned on, we use them to understand which pages are useful. They do not identify you personally.
+
+Managing cookies
+You can block or delete cookies in your browser settings. If you block the session cookie you will not be able to sign in.`,
+  },
+  about: {
+    title: 'About us',
+    body: `Every IT company has developers between projects. They are skilled, employed and ready to work, yet clients who need exactly those skills spend weeks searching for them.
+
+We built this marketplace to close that gap. Companies list the developers on their bench. Clients search by skill or upload a job description, see who fits, and talk to the company directly.
+
+We keep it fair for both sides. Developer contact details stay private, every company is checked before it goes live, and reviews come only from clients who have had a real conversation with a company.`,
+  },
+};

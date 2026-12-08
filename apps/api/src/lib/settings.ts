@@ -1,0 +1,48 @@
+import { one, q } from './db';
+
+export interface BillingSettings {
+  pricePerDeveloperPaise: number; // one price for every developer, per month
+  refundPercent: number;          // refunded when a developer is not hired within the month
+  listingDays: number;            // length of one slot
+  maxSlotsPerPurchase: number;
+  clientHireChargeEnabled: boolean; // feature flag, OFF by default
+  clientHireChargePaise: number;
+  currency: 'INR';
+  gstPercent: number;
+}
+
+export interface SiteSettings {
+  siteName: string;
+  tagline: string;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  social: { linkedin?: string; twitter?: string; facebook?: string; instagram?: string; youtube?: string };
+  logoUrl: string | null;
+}
+
+export const DEFAULT_BILLING: BillingSettings = {
+  pricePerDeveloperPaise: 99900,
+  refundPercent: 50,
+  listingDays: 30,
+  maxSlotsPerPurchase: 100,
+  clientHireChargeEnabled: false,
+  clientHireChargePaise: 0,
+  currency: 'INR',
+  gstPercent: 0,
+};
+
+export async function getSetting<T>(key: string, fallback: T): Promise<T> {
+  const r = await one<{ value: any }>('SELECT value FROM settings WHERE key = $1', [key]);
+  return r ? { ...fallback, ...r.value } : fallback;
+}
+
+export async function putSetting(key: string, value: unknown) {
+  await q(
+    `INSERT INTO settings(key, value) VALUES ($1, $2)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [key, JSON.stringify(value)],
+  );
+}
+
+export const getBilling = () => getSetting<BillingSettings>('billing', DEFAULT_BILLING);
