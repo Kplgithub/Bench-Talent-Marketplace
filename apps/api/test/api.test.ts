@@ -40,7 +40,7 @@ test('visitor search hides company and private fields', async () => {
   assert.equal(r.status, 200);
   assert.ok(r.body.total >= 2);
   for (const d of r.body.all) {
-    assert.deepEqual(Object.keys(d).sort(), ['expMonths', 'id', 'matchPercent', 'name', 'skills']);
+    assert.deepEqual(Object.keys(d).sort(), ['availability', 'expMonths', 'featured', 'id', 'matchPercent', 'name', 'rates', 'skills', 'verified']);
   }
   assert.equal(r.body.bestFit.length, 2);
 });

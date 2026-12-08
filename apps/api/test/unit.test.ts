@@ -39,7 +39,7 @@ test('role, experience and skill fit', () => {
 test('visitor payload never contains private or company fields', () => {
   const dev = { id: 'x', name: 'A', exp_months: 30, skills: [{ skillId: 1, name: 'Angular', years: 2 }], mobile: '9', email: 'e', resume_key: 'r', education: [{}], projects: [{}], role_title: 'Dev', company_id: 'c' };
   const v = devForVisitor(dev, 80);
-  assert.deepEqual(Object.keys(v).sort(), ['expMonths', 'id', 'matchPercent', 'name', 'skills']);
+  assert.deepEqual(Object.keys(v).sort(), ['availability', 'expMonths', 'featured', 'id', 'matchPercent', 'name', 'rates', 'skills', 'verified']);
   const c = devForClient(dev, { id: 'c', name: 'Co', slug: 'co', contact_person: 'P', rating_avg: 4, review_count: 1, verified: true, phone: '1', work_email: 'w', linkedin_url: 'l' });
   assert.equal((c as any).mobile, undefined);
   assert.equal((c as any).email, undefined);
