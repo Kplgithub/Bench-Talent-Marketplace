@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bench
+          POSTGRES_PASSWORD: bench
+          POSTGRES_DB: benchhire
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U bench" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://bench:bench@localhost:5432/benchhire
+      JWT_SECRET: ci-only-secret-change-me
+      PUBLIC_SITE_URL: http://localhost:3000
+      API_URL: http://localhost:4000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      RUN_JOBS: 'false'
+      AUTH_RATE_LIMIT: '1000'
+      SEED_DEMO: 'true'
+      SEED_ADMIN_EMAIL: admin@example.com
+      SEED_ADMIN_PASSWORD: Admin@12345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run build -w @benchhire/shared
+      - run: npm run typecheck
+      - name: API unit and integration tests
+        run: npm test
+      - name: Build
+        run: npm run build -w @benchhire/api && npm run build -w @benchhire/web
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Start API and web for end-to-end tests
+        run: |
+          npm run seed:reset
+          (npm run start -w @benchhire/api > api.log 2>&1 &)
+          (npm run start -w @benchhire/web > web.log 2>&1 &)
+          npx wait-on -t 60000 http://localhost:4000/api/public/stats http://localhost:3000/
+      - name: End-to-end tests (desktop and mobile)
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: |
+            e2e/screenshots
+            e2e/.results
+          if-no-files-found: ignore
+
+  deploy:
+    # Deploys main to the server over SSH after tests pass. Needs DEPLOY_HOST, DEPLOY_USER, DEPLOY_KEY and DEPLOY_PATH secrets.
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then echo "No DEPLOY_HOST secret set, skipping deploy."; exit 0; fi
+          mkdir -p ~/.ssh && echo "$DEPLOY_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && git pull --ff-only && bash deploy/deploy.sh"

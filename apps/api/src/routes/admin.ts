@@ -1,0 +1,436 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { ADMIN_PERMISSIONS, slugify } from '@benchhire/shared';
+import { hashPassword, requireAdmin } from '../lib/auth';
+import { one, q } from '../lib/db';
+import { badRequest, notFound } from '../lib/errors';
+import { DEFAULT_BILLING, getBilling, putSetting } from '../lib/settings';
+import { sendLater } from '../lib/email';
+import { CONTENT_DEFAULTS, DEFAULT_SITE, getContent, getSiteSettings, putContent } from '../services/content';
+import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
+import { recomputeCompany } from '../services/company';
+import { invalidateSkills } from '../services/skills';
+import { refreshSearchVector, devForOwner } from '../services/developers';
+import { executeRefund, processDueSlots } from '../services/billing';
+import { shapeMessage } from '../services/chat';
+
+export const adminRouter = Router();
+adminRouter.use(requireAdmin());
+
+const pageOf = (req: any) => ({ page: Math.max(1, Number(req.query.page) || 1), size: Math.min(100, Number(req.query.size) || 25) });
+
+/* ---------------- Dashboard ---------------- */
+
+adminRouter.get('/dashboard', async (_req, res) => {
+  const counts = await one(
+    `SELECT (SELECT COUNT(*) FROM companies) AS companies,
+            (SELECT COUNT(*) FROM companies WHERE status='pending') AS pending_companies,
+            (SELECT COUNT(*) FROM developers WHERE status<>'removed') AS developers,
+            (SELECT COUNT(*) FROM developers WHERE status='listed') AS listed_developers,
+            (SELECT COUNT(*) FROM users WHERE role='client') AS clients,
+            (SELECT COUNT(*) FROM threads) AS chats,
+            (SELECT COUNT(*) FROM search_log) AS searches,
+            (SELECT COUNT(*) FROM search_log WHERE created_at > now() - interval '7 days') AS searches_7d,
+            (SELECT COUNT(*) FROM reviews WHERE status='pending') AS pending_reviews,
+            (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
+            (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
+            (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
+            (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds`,
+  );
+  const recent = await q(`SELECT u.id, u.name, u.email, u.role, u.created_at, c.name AS company_name, c.status AS company_status FROM users u LEFT JOIN companies c ON c.owner_user_id=u.id WHERE u.role<>'admin' ORDER BY u.created_at DESC LIMIT 10`);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(counts ?? {})) out[k] = Number(v);
+  res.json({ counts: out, recentSignups: recent.map((r) => ({ id: r.id, name: r.name, email: r.email, role: r.role, createdAt: r.created_at, companyName: r.company_name, companyStatus: r.company_status })) });
+});
+
+/* ---------------- Companies ---------------- */
+
+adminRouter.get('/companies', requireAdmin('companies'), async (req, res) => {
+  const { page, size } = pageOf(req);
+  const status = typeof req.query.status === 'string' ? req.query.status : null;
+  const search = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
+  const params: unknown[] = [];
+  const where: string[] = [];
+  if (status) { params.push(status); where.push(`c.status=$${params.length}`); }
+  if (search) { params.push(search); where.push(`(c.name ILIKE $${params.length} OR c.work_email ILIKE $${params.length})`); }
+  const rows = await q(
+    `SELECT c.*, u.email AS owner_email, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status<>'removed') AS developer_count, COUNT(*) OVER() AS total
+       FROM companies c JOIN users u ON u.id=c.owner_user_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY (c.status='pending') DESC, c.created_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
+    params,
+  );
+  res.json({ total: Number(rows[0]?.total ?? 0), companies: rows.map(adminCompany) });
+});
+
+function adminCompany(c: any) {
+  return {
+    id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, phone: c.phone, linkedinUrl: c.linkedin_url, website: c.website, location: c.location,
+    teamSize: c.team_size, technologies: c.technologies, yearsInBusiness: c.years_in_business, about: c.about, status: c.status, verified: c.verified, completeness: c.completeness,
+    ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, strength: Number(c.strength), developerCount: Number(c.developer_count ?? 0), createdAt: c.created_at, approvedAt: c.approved_at, ownerEmail: c.owner_email,
+  };
+}
+
+adminRouter.get('/companies/:id', requireAdmin('companies'), async (req, res) => {
+  const c = await one(`SELECT c.*, u.email AS owner_email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1`, [req.params.id]);
+  if (!c) throw notFound();
+  const [devs, slots, payments] = await Promise.all([
+    q(`SELECT d.*, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at FROM developers d LEFT JOIN slots s ON s.developer_id=d.id AND s.status='active' WHERE d.company_id=$1 AND d.status<>'removed' ORDER BY d.updated_at DESC`, [c.id]),
+    one(`SELECT COUNT(*) FILTER (WHERE status='available') AS available, COUNT(*) FILTER (WHERE status='active') AS active, COUNT(*) AS total FROM slots WHERE company_id=$1`, [c.id]),
+    q(`SELECT o.id, o.slots, o.amount_paise, o.status, o.paid_at, o.created_at, i.number AS invoice_number FROM orders o LEFT JOIN invoices i ON i.order_id=o.id WHERE o.company_id=$1 ORDER BY o.created_at DESC LIMIT 50`, [c.id]),
+  ]);
+  res.json({ company: adminCompany(c), developers: devs.map(devForOwner), slots: { available: Number(slots?.available ?? 0), active: Number(slots?.active ?? 0), total: Number(slots?.total ?? 0) }, payments: payments.map((p) => ({ id: p.id, slots: p.slots, amountPaise: p.amount_paise, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNumber: p.invoice_number })) });
+});
+
+adminRouter.post('/companies/:id/status', requireAdmin('companies'), async (req, res) => {
+  const b = z.object({ status: z.enum(['approved', 'rejected', 'suspended', 'pending']), reason: z.string().trim().max(1000).optional() }).parse(req.body);
+  const c = await one(`UPDATE companies SET status=$2, approved_at = CASE WHEN $2='approved' THEN COALESCE(approved_at, now()) ELSE approved_at END WHERE id=$1 RETURNING *`, [req.params.id, b.status]);
+  if (!c) throw notFound();
+  const owner = await one('SELECT name, email FROM users WHERE id=$1', [c.owner_user_id]);
+  if (owner && b.status === 'approved') sendLater('company_approved', owner.email, { name: owner.name, companyName: c.name });
+  if (owner && b.status === 'rejected') sendLater('company_rejected', owner.email, { name: owner.name, companyName: c.name, reason: b.reason ?? '' });
+  res.json({ company: adminCompany(c) });
+});
+
+adminRouter.post('/companies/:id/verified', requireAdmin('companies'), async (req, res) => {
+  const { verified } = z.object({ verified: z.boolean() }).parse(req.body);
+  const c = await one('UPDATE companies SET verified=$2 WHERE id=$1 RETURNING *', [req.params.id, verified]);
+  if (!c) throw notFound();
+  res.json({ company: adminCompany(c) });
+});
+
+/* ---------------- Developers ---------------- */
+
+adminRouter.get('/developers', requireAdmin('developers'), async (req, res) => {
+  const { page, size } = pageOf(req);
+  const search = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
+  const dupes = req.query.duplicates === '1';
+  const params: unknown[] = [];
+  let where = `d.status<>'removed'`;
+  if (search) { params.push(search); where += ` AND (d.name ILIKE $${params.length} OR d.peid ILIKE $${params.length} OR d.platform_id ILIKE $${params.length} OR d.email ILIKE $${params.length} OR c.name ILIKE $${params.length})`; }
+  if (dupes) where += ` AND (d.email IN (SELECT email FROM developers WHERE email IS NOT NULL AND status<>'removed' GROUP BY email HAVING COUNT(*)>1) OR lower(d.name) IN (SELECT lower(name) FROM developers WHERE status<>'removed' GROUP BY lower(name) HAVING COUNT(*)>1))`;
+  const rows = await q(
+    `SELECT d.*, c.name AS company_name, c.slug AS company_slug, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at, COUNT(*) OVER() AS total
+       FROM developers d JOIN companies c ON c.id=d.company_id LEFT JOIN slots s ON s.developer_id=d.id AND s.status='active'
+      WHERE ${where} ORDER BY d.updated_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
+    params,
+  );
+  res.json({ total: Number(rows[0]?.total ?? 0), developers: rows.map((d) => ({ ...devForOwner(d), companyName: d.company_name, companySlug: d.company_slug, companyId: d.company_id })) });
+});
+
+adminRouter.post('/developers/:id/status', requireAdmin('developers'), async (req, res) => {
+  const { status } = z.object({ status: z.enum(['hidden', 'removed', 'listed']) }).parse(req.body);
+  if (status === 'listed') {
+    const active = await one(`SELECT 1 FROM slots WHERE developer_id=$1 AND status='active'`, [req.params.id]);
+    if (!active) throw badRequest('This developer has no active slot. The company must list them from its own account.');
+  }
+  const d = await one(`UPDATE developers SET status=$2, updated_at=now() WHERE id=$1 RETURNING company_id`, [req.params.id, status]);
+  if (!d) throw notFound();
+  await recomputeCompany(d.company_id);
+  res.json({ ok: true });
+});
+
+adminRouter.put('/developers/:id', requireAdmin('developers'), async (req, res) => {
+  const b = z.object({ name: z.string().trim().min(2).max(100).optional(), roleTitle: z.string().trim().min(2).max(100).optional(), expMonths: z.number().int().min(0).max(600).optional(), peid: z.string().trim().max(40).nullable().optional() }).parse(req.body);
+  const sets: string[] = []; const params: unknown[] = [req.params.id];
+  if (b.name !== undefined) { params.push(b.name); sets.push(`name=$${params.length}`); }
+  if (b.roleTitle !== undefined) { params.push(b.roleTitle); sets.push(`role_title=$${params.length}`); }
+  if (b.expMonths !== undefined) { params.push(b.expMonths); sets.push(`exp_months=$${params.length}`); }
+  if (b.peid !== undefined) { params.push(b.peid || null); sets.push(`peid=$${params.length}`); }
+  if (!sets.length) throw badRequest('Nothing to update.');
+  const d = await one(`UPDATE developers SET ${sets.join(', ')}, updated_at=now() WHERE id=$1 RETURNING id, company_id`, params);
+  if (!d) throw notFound();
+  await refreshSearchVector(d.id);
+  await recomputeCompany(d.company_id);
+  res.json({ ok: true });
+});
+
+/* ---------------- Clients ---------------- */
+
+adminRouter.get('/clients', requireAdmin('clients'), async (req, res) => {
+  const { page, size } = pageOf(req);
+  const search = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
+  const params: unknown[] = [];
+  let where = `u.role='client'`;
+  if (search) { params.push(search); where += ` AND (u.name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR cl.company_name ILIKE $${params.length})`; }
+  const rows = await q(
+    `SELECT u.id, u.name, u.email, u.phone, u.status, u.created_at, u.last_login_at, cl.company_name,
+            (SELECT COUNT(*) FROM threads t WHERE t.client_user_id=u.id) AS threads, (SELECT COUNT(*) FROM shortlists s WHERE s.client_user_id=u.id) AS shortlisted, COUNT(*) OVER() AS total
+       FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE ${where} ORDER BY u.created_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
+    params,
+  );
+  res.json({ total: Number(rows[0]?.total ?? 0), clients: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, status: r.status, companyName: r.company_name, createdAt: r.created_at, lastLoginAt: r.last_login_at, threads: Number(r.threads), shortlisted: Number(r.shortlisted) })) });
+});
+
+adminRouter.post('/clients/:id/status', requireAdmin('clients'), async (req, res) => {
+  const { status } = z.object({ status: z.enum(['active', 'suspended']) }).parse(req.body);
+  const r = await one(`UPDATE users SET status=$2 WHERE id=$1 AND role='client' RETURNING id`, [req.params.id, status]);
+  if (!r) throw notFound();
+  res.json({ ok: true });
+});
+
+adminRouter.delete('/clients/:id', requireAdmin('clients'), async (req, res) => {
+  const r = await one(`DELETE FROM users WHERE id=$1 AND role='client' RETURNING id`, [req.params.id]);
+  if (!r) throw notFound();
+  res.json({ ok: true });
+});
+
+/* ---------------- Reviews ---------------- */
+
+adminRouter.get('/reviews', requireAdmin('reviews'), async (req, res) => {
+  const status = typeof req.query.status === 'string' ? req.query.status : null;
+  const params: unknown[] = [];
+  let where = '1=1';
+  if (status === 'reported') where = `EXISTS (SELECT 1 FROM review_reports rr WHERE rr.review_id=r.id AND NOT rr.resolved)`;
+  else if (status) { params.push(status); where = `r.status=$1`; }
+  const rows = await q(
+    `SELECT r.*, c.name AS company_name, u.name AS client_name, u.email AS client_email,
+            (SELECT json_agg(json_build_object('id', rr.id, 'reason', rr.reason, 'resolved', rr.resolved, 'createdAt', rr.created_at)) FROM review_reports rr WHERE rr.review_id=r.id) AS reports
+       FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id WHERE ${where} ORDER BY r.created_at DESC LIMIT 200`,
+    params,
+  );
+  res.json({ reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, companyName: r.company_name, companyId: r.company_id, clientName: r.client_name, clientEmail: r.client_email, reports: r.reports ?? [] })) });
+});
+
+adminRouter.post('/reviews/:id/status', requireAdmin('reviews'), async (req, res) => {
+  const { status } = z.object({ status: z.enum(['approved', 'removed', 'pending']) }).parse(req.body);
+  const r = await one('UPDATE reviews SET status=$2 WHERE id=$1 RETURNING company_id', [req.params.id, status]);
+  if (!r) throw notFound();
+  await q('UPDATE review_reports SET resolved=true WHERE review_id=$1', [req.params.id]);
+  await recomputeCompany(r.company_id);
+  res.json({ ok: true });
+});
+
+/* ---------------- Reported chats only ---------------- */
+
+adminRouter.get('/chats/reported', requireAdmin('chats'), async (_req, res) => {
+  const rows = await q(
+    `SELECT t.id, t.report_reason, t.reported_at, t.last_message_at, d.name AS developer_name, c.name AS company_name, u.name AS client_name, ru.name AS reported_by_name
+       FROM threads t JOIN developers d ON d.id=t.developer_id JOIN companies c ON c.id=t.company_id JOIN users u ON u.id=t.client_user_id LEFT JOIN users ru ON ru.id=t.reported_by
+      WHERE t.reported ORDER BY t.reported_at DESC LIMIT 200`,
+  );
+  res.json({ threads: rows.map((t) => ({ id: t.id, reason: t.report_reason, reportedAt: t.reported_at, lastMessageAt: t.last_message_at, developerName: t.developer_name, companyName: t.company_name, clientName: t.client_name, reportedBy: t.reported_by_name })) });
+});
+
+adminRouter.get('/chats/reported/:id', requireAdmin('chats'), async (req, res) => {
+  const t = await one('SELECT * FROM threads WHERE id=$1 AND reported', [req.params.id]);
+  if (!t) throw notFound('Only reported chats can be opened.');
+  const messages = await q(`SELECT m.*, u.name AS sender_name FROM messages m JOIN users u ON u.id=m.sender_user_id WHERE m.thread_id=$1 ORDER BY m.created_at`, [t.id]);
+  res.json({ thread: { id: t.id, reason: t.report_reason, reportedAt: t.reported_at }, messages: messages.map(shapeMessage) });
+});
+
+adminRouter.post('/chats/reported/:id/resolve', requireAdmin('chats'), async (req, res) => {
+  await q('UPDATE threads SET reported=false WHERE id=$1', [req.params.id]);
+  res.json({ ok: true });
+});
+
+/* ---------------- Skills and synonyms ---------------- */
+
+adminRouter.get('/skills', requireAdmin('skills'), async (_req, res) => {
+  const rows = await q(`SELECT s.*, (SELECT COUNT(*) FROM developers d WHERE s.id = ANY(d.skill_ids) AND d.status='listed') AS developer_count FROM skills s ORDER BY s.sort_order, s.name`);
+  res.json({ skills: rows.map((s) => ({ id: s.id, name: s.name, slug: s.slug, synonyms: s.synonyms, isPopular: s.is_popular, hasLanding: s.has_landing, sortOrder: s.sort_order, landing: s.landing, developerCount: Number(s.developer_count) })) });
+});
+
+const skillSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  synonyms: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  isPopular: z.boolean().default(false),
+  hasLanding: z.boolean().default(false),
+  sortOrder: z.number().int().min(0).max(10000).default(100),
+  landing: z.any().optional().nullable(),
+});
+
+adminRouter.post('/skills', requireAdmin('skills'), async (req, res) => {
+  const b = skillSchema.parse(req.body);
+  const r = await one(`INSERT INTO skills(name, slug, synonyms, is_popular, has_landing, sort_order, landing) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [b.name, slugify(b.name), b.synonyms, b.isPopular, b.hasLanding, b.sortOrder, b.landing ? JSON.stringify(b.landing) : null]).catch((e) => { if (e.code === '23505') throw badRequest('A skill with this name already exists.'); throw e; });
+  invalidateSkills();
+  res.status(201).json({ id: r!.id });
+});
+
+adminRouter.put('/skills/:id', requireAdmin('skills'), async (req, res) => {
+  const b = skillSchema.parse(req.body);
+  const r = await one(`UPDATE skills SET name=$2, slug=$3, synonyms=$4, is_popular=$5, has_landing=$6, sort_order=$7, landing=$8 WHERE id=$1 RETURNING id`, [Number(req.params.id), b.name, slugify(b.name), b.synonyms, b.isPopular, b.hasLanding, b.sortOrder, b.landing ? JSON.stringify(b.landing) : null]);
+  if (!r) throw notFound();
+  await q(`UPDATE developers d SET skills = (SELECT jsonb_agg(CASE WHEN (x->>'skillId')::int = $1 THEN jsonb_set(x, '{name}', to_jsonb($2::text)) ELSE x END) FROM jsonb_array_elements(d.skills) x) WHERE $1 = ANY(d.skill_ids)`, [Number(req.params.id), b.name]);
+  invalidateSkills();
+  res.json({ ok: true });
+});
+
+adminRouter.delete('/skills/:id', requireAdmin('skills'), async (req, res) => {
+  const used = await one(`SELECT 1 FROM developers WHERE $1 = ANY(skill_ids) LIMIT 1`, [Number(req.params.id)]);
+  if (used) throw badRequest('This skill is used by developers. Rename it or remove it from their profiles first.');
+  await q('DELETE FROM skills WHERE id=$1', [Number(req.params.id)]);
+  invalidateSkills();
+  res.json({ ok: true });
+});
+
+/* ---------------- Website content ---------------- */
+
+adminRouter.get('/content', requireAdmin('content'), async (_req, res) => {
+  const keys = Object.keys(CONTENT_DEFAULTS);
+  const out: Record<string, unknown> = {};
+  for (const k of keys) out[k] = await getContent(k);
+  res.json({ content: out, defaults: CONTENT_DEFAULTS });
+});
+
+adminRouter.put('/content/:key', requireAdmin('content'), async (req, res) => {
+  const key = String(req.params.key);
+  if (!(key in CONTENT_DEFAULTS)) throw notFound();
+  await putContent(key, req.body);
+  res.json({ ok: true });
+});
+
+adminRouter.delete('/content/:key', requireAdmin('content'), async (req, res) => {
+  await q('DELETE FROM site_content WHERE key=$1', [req.params.key]);
+  res.json({ ok: true });
+});
+
+/* ---------------- SEO ---------------- */
+
+adminRouter.get('/seo', requireAdmin('seo'), async (_req, res) => {
+  const [pages, redirects] = await Promise.all([q('SELECT * FROM seo_pages ORDER BY path'), q('SELECT * FROM redirects ORDER BY from_path')]);
+  res.json({ pages: pages.map((p) => ({ path: p.path, title: p.title, description: p.description, noindex: p.noindex, inSitemap: p.in_sitemap })), redirects: redirects.map((r) => ({ fromPath: r.from_path, toPath: r.to_path, statusCode: r.status_code })) });
+});
+
+adminRouter.put('/seo/pages', requireAdmin('seo'), async (req, res) => {
+  const b = z.object({ path: z.string().trim().regex(/^\/[^\s]*$/), title: z.string().trim().max(120).nullable().optional(), description: z.string().trim().max(320).nullable().optional(), noindex: z.boolean().default(false), inSitemap: z.boolean().default(true) }).parse(req.body);
+  await q(`INSERT INTO seo_pages(path, title, description, noindex, in_sitemap) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (path) DO UPDATE SET title=EXCLUDED.title, description=EXCLUDED.description, noindex=EXCLUDED.noindex, in_sitemap=EXCLUDED.in_sitemap, updated_at=now()`, [b.path, b.title ?? null, b.description ?? null, b.noindex, b.inSitemap]);
+  res.json({ ok: true });
+});
+
+adminRouter.delete('/seo/pages', requireAdmin('seo'), async (req, res) => {
+  const { path } = z.object({ path: z.string() }).parse(req.body);
+  await q('DELETE FROM seo_pages WHERE path=$1', [path]);
+  res.json({ ok: true });
+});
+
+adminRouter.put('/seo/redirects', requireAdmin('seo'), async (req, res) => {
+  const b = z.object({ fromPath: z.string().trim().regex(/^\/[^\s]*$/), toPath: z.string().trim().min(1).max(500), statusCode: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]).default(301) }).parse(req.body);
+  if (b.fromPath === b.toPath) throw badRequest('A redirect cannot point to itself.');
+  await q(`INSERT INTO redirects(from_path, to_path, status_code) VALUES ($1,$2,$3) ON CONFLICT (from_path) DO UPDATE SET to_path=EXCLUDED.to_path, status_code=EXCLUDED.status_code`, [b.fromPath, b.toPath, b.statusCode]);
+  res.json({ ok: true });
+});
+
+adminRouter.delete('/seo/redirects', requireAdmin('seo'), async (req, res) => {
+  const { fromPath } = z.object({ fromPath: z.string() }).parse(req.body);
+  await q('DELETE FROM redirects WHERE from_path=$1', [fromPath]);
+  res.json({ ok: true });
+});
+
+/* ---------------- Email templates ---------------- */
+
+adminRouter.get('/emails', requireAdmin('emails'), async (_req, res) => {
+  const [templates, log] = await Promise.all([q('SELECT * FROM email_templates ORDER BY name'), q('SELECT id, to_email, template_key, subject, status, error, created_at FROM email_log ORDER BY created_at DESC LIMIT 100')]);
+  res.json({ templates: templates.map((t) => ({ key: t.key, name: t.name, subject: t.subject, body: t.body, placeholders: t.placeholders, updatedAt: t.updated_at })), defaults: DEFAULT_EMAIL_TEMPLATES, log: log.map((l) => ({ id: l.id, to: l.to_email, templateKey: l.template_key, subject: l.subject, status: l.status, error: l.error, createdAt: l.created_at })) });
+});
+
+adminRouter.put('/emails/:key', requireAdmin('emails'), async (req, res) => {
+  const b = z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(10000) }).parse(req.body);
+  const r = await one('UPDATE email_templates SET subject=$2, body=$3, updated_at=now() WHERE key=$1 RETURNING key', [req.params.key, b.subject, b.body]);
+  if (!r) throw notFound();
+  res.json({ ok: true });
+});
+
+/* ---------------- Settings ---------------- */
+
+adminRouter.get('/settings', requireAdmin('settings'), async (_req, res) => {
+  res.json({ site: await getSiteSettings(), defaults: DEFAULT_SITE });
+});
+
+adminRouter.put('/settings', requireAdmin('settings'), async (req, res) => {
+  const b = z.object({
+    siteName: z.string().trim().min(1).max(60), tagline: z.string().trim().max(160), contactEmail: z.string().trim().max(200), contactPhone: z.string().trim().max(40), address: z.string().trim().max(300),
+    social: z.object({ linkedin: z.string().max(300).optional(), twitter: z.string().max(300).optional(), facebook: z.string().max(300).optional(), instagram: z.string().max(300).optional(), youtube: z.string().max(300).optional() }).default({}),
+    logoUrl: z.string().max(500).nullable().default(null),
+  }).parse(req.body);
+  await putSetting('site', b);
+  res.json({ ok: true });
+});
+
+/* ---------------- Admin users ---------------- */
+
+adminRouter.get('/admins', requireAdmin('admins'), async (_req, res) => {
+  const rows = await q(`SELECT id, name, email, permissions, status, created_at, last_login_at FROM users WHERE role='admin' ORDER BY created_at`);
+  res.json({ admins: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, permissions: r.permissions, status: r.status, createdAt: r.created_at, lastLoginAt: r.last_login_at })), allPermissions: ADMIN_PERMISSIONS });
+});
+
+adminRouter.post('/admins', requireAdmin('admins'), async (req, res) => {
+  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email(), password: z.string().min(8).max(128), permissions: z.array(z.string()).default(['*']) }).parse(req.body);
+  const perms = b.permissions.filter((p) => p === '*' || (ADMIN_PERMISSIONS as readonly string[]).includes(p));
+  const r = await one(`INSERT INTO users(email, password_hash, role, name, permissions) VALUES ($1,$2,'admin',$3,$4) RETURNING id`, [b.email, await hashPassword(b.password), b.name, perms]).catch((e) => { if (e.code === '23505') throw badRequest('An account with this email already exists.'); throw e; });
+  res.status(201).json({ id: r!.id });
+});
+
+adminRouter.put('/admins/:id', requireAdmin('admins'), async (req, res) => {
+  const b = z.object({ permissions: z.array(z.string()).optional(), status: z.enum(['active', 'suspended']).optional(), password: z.string().min(8).max(128).optional() }).parse(req.body);
+  if (req.params.id === req.user!.id && b.status === 'suspended') throw badRequest('You cannot suspend your own account.');
+  const sets: string[] = []; const params: unknown[] = [req.params.id];
+  if (b.permissions) { params.push(b.permissions.filter((p) => p === '*' || (ADMIN_PERMISSIONS as readonly string[]).includes(p))); sets.push(`permissions=$${params.length}`); }
+  if (b.status) { params.push(b.status); sets.push(`status=$${params.length}`); }
+  if (b.password) { params.push(await hashPassword(b.password)); sets.push(`password_hash=$${params.length}`); }
+  if (!sets.length) throw badRequest('Nothing to update.');
+  const r = await one(`UPDATE users SET ${sets.join(', ')} WHERE id=$1 AND role='admin' RETURNING id`, params);
+  if (!r) throw notFound();
+  res.json({ ok: true });
+});
+
+/* ---------------- Plans and payments ---------------- */
+
+adminRouter.get('/billing', requireAdmin('billing'), async (_req, res) => {
+  const [billing, companies, payments, refunds, invoices] = await Promise.all([
+    getBilling(),
+    q(`SELECT c.id, c.name, c.slug, c.status,
+              COUNT(s.id) FILTER (WHERE s.status='available') AS available, COUNT(s.id) FILTER (WHERE s.status='active') AS active, COUNT(s.id) AS total_slots,
+              COALESCE((SELECT SUM(amount_paise) FROM ledger_entries l WHERE l.company_id=c.id AND l.kind='payment'),0) AS paid_paise,
+              COALESCE((SELECT SUM(-amount_paise) FROM ledger_entries l WHERE l.company_id=c.id AND l.kind='refund'),0) AS refunded_paise
+         FROM companies c LEFT JOIN slots s ON s.company_id=c.id GROUP BY c.id HAVING COUNT(s.id) > 0 ORDER BY c.name`),
+    q(`SELECT o.id, o.purpose, o.slots, o.amount_paise, o.status, o.razorpay_order_id, o.razorpay_payment_id, o.created_at, o.paid_at, c.name AS company_name, u.name AS client_name, i.number AS invoice_number, i.id AS invoice_id
+         FROM orders o LEFT JOIN companies c ON c.id=o.company_id LEFT JOIN users u ON u.id=o.client_user_id LEFT JOIN invoices i ON i.order_id=o.id ORDER BY o.created_at DESC LIMIT 200`),
+    q(`SELECT r.*, c.name AS company_name, d.name AS developer_name FROM refunds r JOIN companies c ON c.id=r.company_id JOIN slots s ON s.id=r.slot_id LEFT JOIN developers d ON d.id=s.developer_id ORDER BY r.created_at DESC LIMIT 200`),
+    q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, c.name AS company_name FROM invoices i LEFT JOIN companies c ON c.id=i.company_id ORDER BY i.issued_at DESC LIMIT 200`),
+  ]);
+  res.json({
+    settings: billing, defaults: DEFAULT_BILLING,
+    companies: companies.map((c) => ({ id: c.id, name: c.name, slug: c.slug, status: c.status, available: Number(c.available), active: Number(c.active), totalSlots: Number(c.total_slots), paidPaise: Number(c.paid_paise), refundedPaise: Number(c.refunded_paise) })),
+    payments: payments.map((p) => ({ id: p.id, purpose: p.purpose, slots: p.slots, amountPaise: p.amount_paise, status: p.status, razorpayOrderId: p.razorpay_order_id, paymentId: p.razorpay_payment_id, createdAt: p.created_at, paidAt: p.paid_at, companyName: p.company_name, clientName: p.client_name, invoiceNumber: p.invoice_number, invoiceId: p.invoice_id })),
+    refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, attempts: r.attempts, lastError: r.last_error, razorpayRefundId: r.razorpay_refund_id, createdAt: r.created_at, processedAt: r.processed_at, companyName: r.company_name, developerName: r.developer_name })),
+    invoices: invoices.map((i) => ({ id: i.id, number: i.number, amountPaise: i.amount_paise, issuedAt: i.issued_at, companyName: i.company_name })),
+  });
+});
+
+adminRouter.put('/billing/settings', requireAdmin('billing'), async (req, res) => {
+  const b = z.object({
+    pricePerDeveloperPaise: z.number().int().min(100).max(100000000),
+    refundPercent: z.number().int().min(0).max(100),
+    listingDays: z.number().int().min(1).max(365),
+    maxSlotsPerPurchase: z.number().int().min(1).max(10000),
+    clientHireChargeEnabled: z.boolean(),
+    clientHireChargePaise: z.number().int().min(0).max(100000000),
+    gstPercent: z.number().min(0).max(50),
+  }).parse(req.body);
+  await putSetting('billing', { ...b, currency: 'INR' });
+  res.json({ ok: true });
+});
+
+adminRouter.get('/billing/invoices/:id', requireAdmin('billing'), async (req, res) => {
+  const inv = await one(`SELECT i.*, o.slots, o.razorpay_payment_id, o.paid_at FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1`, [req.params.id]);
+  if (!inv) throw notFound();
+  res.json({ invoice: { id: inv.id, number: inv.number, amountPaise: inv.amount_paise, issuedAt: inv.issued_at, paidAt: inv.paid_at, paymentId: inv.razorpay_payment_id, ...inv.data } });
+});
+
+adminRouter.post('/billing/refunds/:id/retry', requireAdmin('billing'), async (req, res) => {
+  await q(`UPDATE refunds SET status='pending', attempts=0 WHERE id=$1 AND status='failed'`, [req.params.id]);
+  await executeRefund(String(req.params.id));
+  const r = await one('SELECT status, last_error FROM refunds WHERE id=$1', [req.params.id]);
+  res.json({ status: r?.status, lastError: r?.last_error });
+});
+
+adminRouter.post('/billing/run-jobs', requireAdmin('billing'), async (_req, res) => {
+  res.json(await processDueSlots());
+});
+
+/* ---------------- Contact messages ---------------- */
+
+adminRouter.get('/contact-messages', requireAdmin('content'), async (_req, res) => {
+  const rows = await q('SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200');
+  res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, subject: m.subject, message: m.message, createdAt: m.created_at })) });
+});
