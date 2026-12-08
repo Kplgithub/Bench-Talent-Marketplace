@@ -46,7 +46,11 @@ test('technology landing page has 600+ words, FAQ and schema', async ({ page }) 
 test('company directory shows strength-ranked approved companies only', async ({ page }) => {
   await page.goto('/companies');
   await expect(page.locator('main')).toContainText('Nimbus Softworks');
-  await expect(page.locator('main')).not.toContainText('Sunrise Infotech');
+  // The page caches the list for 30 seconds, so check the live API for the pending company.
+  const api = await page.request.get('/api/public/companies');
+  const names = (await api.json()).companies.map((c: any) => c.name);
+  expect(names).toContain('Nimbus Softworks');
+  expect(names).not.toContain('Sunrise Infotech');
 });
 
 test('sitemap and robots are served', async ({ request }) => {

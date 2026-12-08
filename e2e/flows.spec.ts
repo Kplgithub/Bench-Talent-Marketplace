@@ -78,6 +78,10 @@ test.describe.serial('client, company and admin flows', () => {
     await expect(page.locator('.app-main')).toContainText('Sunrise Infotech');
     await page.locator('tr', { hasText: 'Sunrise Infotech' }).getByRole('button', { name: 'Approve' }).click();
     await expect(page.locator('tr', { hasText: 'Sunrise Infotech' })).toHaveCount(0);
+    // Put the company back to pending so the visitor directory test stays independent of test order.
+    const list = await page.request.get('/api/admin/companies?q=Sunrise');
+    const sunrise = (await list.json()).companies[0];
+    expect((await page.request.post(`/api/admin/companies/${sunrise.id}/status`, { data: { status: 'pending' } })).ok()).toBeTruthy();
 
     await page.goto('/admin/billing');
     await page.fill('#b-price', '1299');

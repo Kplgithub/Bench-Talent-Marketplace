@@ -2,7 +2,8 @@ import type { MetadataRoute } from 'next';
 import { api } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
 
-export const revalidate = 3600;
+// Rendered per request (the API caches the data for an hour) so a build without a running API never bakes an empty sitemap.
+export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const data = await api<{ skills: string[]; companies: string[]; excluded: string[] }>('/api/public/seo/sitemap', { revalidate: 3600 }).catch(() => ({ skills: [], companies: [], excluded: [] }));
