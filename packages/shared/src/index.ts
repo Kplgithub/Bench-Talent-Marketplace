@@ -2,3 +2,4 @@ export * from './brand';
 export * from './constants';
 export * from './format';
 export * from './contact-mask';
+export * from './email';

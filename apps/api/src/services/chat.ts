@@ -54,6 +54,7 @@ export async function listThreads(user: SessionUser) {
     lastPreview: t.last_kind === 'interview' ? 'Interview scheduled' : t.last_body,
     unread: Number(t.unread),
     reported: t.reported,
+    status: t.status as 'active' | 'closed',
   }));
 }
 
@@ -73,7 +74,7 @@ export async function getMessages(user: SessionUser, threadId: string) {
   io?.to(`thread:${threadId}`).emit('seen', { threadId, side: sideOf(user), at: new Date().toISOString() });
   return {
     thread: {
-      id: t.id, reported: t.reported,
+      id: t.id, reported: t.reported, status: t.status as 'active' | 'closed',
       developer: { id: t.developer_id, name: info?.developer_name, roleTitle: info?.role_title, status: info?.developer_status },
       company: { id: info?.company_id, name: info?.company_name, slug: info?.company_slug },
       client: { name: info?.client_name, companyName: info?.client_company },
@@ -93,7 +94,7 @@ export async function openThread(user: SessionUser, developerId: string) {
   const existing = await one('SELECT id FROM threads WHERE client_user_id=$1 AND developer_id=$2', [user.id, developerId]);
   const t = await one(
     `INSERT INTO threads(client_user_id, company_id, developer_id) VALUES ($1,$2,$3)
-     ON CONFLICT (client_user_id, developer_id) DO UPDATE SET developer_id=EXCLUDED.developer_id RETURNING *`,
+     ON CONFLICT (client_user_id, developer_id) DO UPDATE SET status='active', closed_at=NULL, closed_by=NULL RETURNING *`,
     [user.id, d.company_id, developerId],
   );
   if (!existing) recordEvent(d.company_id, 'chat_started', developerId, user.id);
@@ -104,6 +105,7 @@ const interviewSchema = z.object({ scheduledAt: z.string().datetime({ offset: tr
 
 export async function postMessage(user: SessionUser, threadId: string, input: { body?: string; interview?: unknown }) {
   const t = await threadFor(user, threadId);
+  if (t.status === 'closed') throw badRequest('This chat is closed.');
   const side = sideOf(user);
   let kind: 'text' | 'interview' = 'text';
   let body = (input.body ?? '').toString().trim();
@@ -171,6 +173,7 @@ async function postSystemMessage(t: any, user: SessionUser, kind: 'offer' | 'sys
 export async function sendOffer(user: SessionUser, threadId: string, input: unknown) {
   if (user.role !== 'client') throw forbidden('Only clients send offers.');
   const t = await threadFor(user, threadId);
+  if (t.status === 'closed') throw badRequest('This chat is closed.');
   const b = offerSchema.parse(input);
   const dev = await one(`SELECT d.name, d.status FROM developers d WHERE d.id=$1`, [t.developer_id]);
   if (!dev || dev.status !== 'listed') throw badRequest('This developer is not listed any more.');
@@ -182,11 +185,11 @@ export async function sendOffer(user: SessionUser, threadId: string, input: unkn
   );
   const shaped = await postSystemMessage(t, user, 'offer', 'Offer sent', o!.id);
   recordEvent(t.company_id, 'offer', t.developer_id, user.id);
-  const co = await one('SELECT c.name, c.phone, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [t.company_id]);
+  const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [t.company_id]);
   if (co) {
     sendLater('offer_received', co.email, { name: co.owner_name, clientName: user.name, developerName: dev.name, startDate: b.startDate, duration: b.durationMonths, threadUrl: `${config.publicSiteUrl}/company/inbox/${t.id}` });
     const ns = await getNotificationSettings();
-    if (ns.notifyOnOffer) notifyLater('offer_received', co.phone, `${co.name}: ${user.name} sent an offer for ${dev.name} (start ${b.startDate}, ${b.durationMonths} months). Reply in your inbox: ${config.publicSiteUrl}/company/inbox/${t.id}`);
+    if (ns.notifyOnOffer) notifyLater('offer_received', null, `${co.name}: ${user.name} sent an offer for ${dev.name} (start ${b.startDate}, ${b.durationMonths} months). Reply in your inbox: ${config.publicSiteUrl}/company/inbox/${t.id}`);
   }
   return shaped;
 }
@@ -208,11 +211,11 @@ export async function respondOffer(user: SessionUser, offerId: string, decision:
   const shaped = await postSystemMessage(t, user, 'offer', label, o.id);
   const dev = await one('SELECT name FROM developers WHERE id=$1', [o.developer_id]);
   if (decision !== 'withdrawn') {
-    const client = await one('SELECT name, email, phone FROM users WHERE id=$1', [o.client_user_id]);
+    const client = await one('SELECT name, email FROM users WHERE id=$1', [o.client_user_id]);
     if (client) {
       sendLater(decision === 'accepted' ? 'offer_accepted' : 'offer_rejected', client.email, { name: client.name, developerName: dev?.name ?? 'the developer', note: note ?? '', threadUrl: `${config.publicSiteUrl}/client/chats/${t.id}` });
       const ns = await getNotificationSettings();
-      if (ns.notifyOnOffer) notifyLater(`offer_${decision}`, client.phone, `Your offer for ${dev?.name ?? 'the developer'} was ${decision}. ${config.publicSiteUrl}/client/chats/${t.id}`);
+      if (ns.notifyOnOffer) notifyLater(`offer_${decision}`, null, `Your offer for ${dev?.name ?? 'the developer'} was ${decision}. ${config.publicSiteUrl}/client/chats/${t.id}`);
     }
   }
   return shaped;
@@ -251,6 +254,14 @@ async function notifyOtherSide(t: any, senderSide: 'client' | 'company', senderN
     const phone = senderSide === 'client' ? await phoneOfCompany(t.company_id) : await phoneOfUser(t.client_user_id);
     notifyLater('chat_new_message', phone, `New message from ${senderName} about ${dev?.name ?? 'a developer'}: "${preview.slice(0, 80)}" Reply: ${config.publicSiteUrl}${base}/${t.id}`);
   }
+}
+
+/** Either side can close a chat. It stays visible but no one can write in it until the client opens it again. */
+export async function closeThread(user: SessionUser, threadId: string) {
+  const t = await threadFor(user, threadId);
+  if (t.status === 'closed') return;
+  await q(`UPDATE threads SET status='closed', closed_at=now(), closed_by=$2 WHERE id=$1`, [threadId, user.id]);
+  io?.to(`thread:${threadId}`).emit('closed', { threadId });
 }
 
 export async function reportThread(user: SessionUser, threadId: string, reason: string) {

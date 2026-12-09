@@ -58,7 +58,6 @@ test('full profile needs a client login and then shows the company but no contac
   assert.ok(Array.isArray(r.body.developer.education));
   assert.equal(r.body.developer.mobile, undefined);
   assert.equal(r.body.developer.email, undefined);
-  assert.equal(r.body.developer.company.phone, undefined);
   assert.equal(r.body.developer.company.workEmail, undefined);
 });
 
@@ -66,7 +65,8 @@ test('company sees its own developers with private fields, and cannot see anothe
   const cookie = await login('priya@nimbus.example.com');
   const r = await call('/api/company/developers', { cookie });
   assert.equal(r.status, 200);
-  assert.ok(r.body.developers[0].mobile);
+  assert.ok(r.body.developers[0].email);
+  assert.equal(r.body.developers[0].mobile, undefined);
   const other = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='ravi@orbit.example.com' LIMIT 1`);
   const x = await call(`/api/company/developers/${other!.id}`, { cookie });
   assert.equal(x.status, 404);
@@ -78,7 +78,7 @@ test('a company cannot list beyond its slots, and gets a 402 with a clear messag
   const cookie = await login('amit@kestrel.example.com');
   const co = await one(`SELECT id FROM companies WHERE work_email='amit@kestrel.example.com'`);
   await q(`UPDATE slots SET status='closed', outcome='no_refund', closed_at=now() WHERE company_id=$1 AND status='available'`, [co!.id]);
-  const created = await call('/api/company/developers', { cookie, method: 'POST', body: JSON.stringify({ name: 'Test Dev', roleTitle: 'React Developer', expYears: 2, skills: [{ name: 'React', years: 2 }] }) });
+  const created = await call('/api/company/developers', { cookie, method: 'POST', body: JSON.stringify({ name: 'Test Dev', email: 'test.dev@kestrel.example.com', roleTitle: 'React Developer', expYears: 2, skills: [{ name: 'React', years: 2 }] }) });
   assert.equal(created.status, 201);
   const listed = await call(`/api/company/developers/${created.body.developer.id}/list`, { cookie, method: 'POST' });
   assert.equal(listed.status, 402);
@@ -173,4 +173,57 @@ test('admin routes need an admin, and pending companies are invisible in search'
   assert.ok(dash.body.counts.pending_companies >= 1);
   const s = await call('/api/public/search?q=React%20developer');
   assert.ok(!s.body.all.some((d: any) => d.name === 'Ankit Sharma'), 'developer of a pending company is hidden');
+});
+
+test('signup needs an official email that matches the company name, and has no phone field', async () => {
+  const company = (email: string, companyName: string) => call('/api/auth/signup/company', { method: 'POST', body: JSON.stringify({ companyName, contactPerson: 'Test Person', email, password: 'Secret@12345' }) });
+  assert.equal((await company('someone@gmail.com', 'My Career Solution')).status, 400);
+  assert.equal((await company('someone@randomsite.com', 'My Career Solution')).status, 400);
+  assert.equal((await company('not-an-email', 'My Career Solution')).status, 400);
+  assert.equal((await company('hr@mycareersolution.com', 'My Career Solution')).status, 201);
+  const client = (email: string, companyName?: string) => call('/api/auth/signup/client', { method: 'POST', body: JSON.stringify({ name: 'Test Client', companyName, email, password: 'Secret@12345' }) });
+  assert.equal((await client('a@mcs.io')).status, 400); // company name is required
+  assert.equal((await client('a@mcs.io', 'My Career Solution')).status, 201);
+});
+
+test('a developer needs the company email domain and several developers can share one email', async () => {
+  const cookie = await login('priya@nimbus.example.com');
+  const dev = (name: string, email: string) => call('/api/company/developers', { method: 'POST', cookie, body: JSON.stringify({ name, email, roleTitle: 'Developer', expYears: 3, skills: [{ name: 'Angular', years: 3 }] }) });
+  assert.equal((await dev('Shared One', 'bench@gmail.com')).status, 400);
+  assert.equal((await dev('Shared One', 'bench@other-firm.com')).status, 400);
+  assert.equal((await dev('Shared One', 'bench@nimbus.example.com')).status, 201);
+  assert.equal((await dev('Shared Two', 'bench@nimbus.example.com')).status, 201);
+});
+
+test('after a hire the company asks for a review; the client answers; only reviews of 3 stars or less can be sent for removal', async () => {
+  const company = await login('priya@nimbus.example.com');
+  const client = await login('fatima@client.example.com');
+  const dev = await one(`SELECT id FROM developers WHERE name='Sneha Kulkarni'`);
+  const fatima = await one(`SELECT id FROM users WHERE email='fatima@client.example.com'`);
+  const body = JSON.stringify({ developerId: dev!.id, clientUserId: fatima!.id });
+  await q(`DELETE FROM reviews WHERE client_user_id=$1`, [fatima!.id]); // start without an earlier review
+  // Not hired yet: no request.
+  await q(`UPDATE developers SET status='listed' WHERE id=$1`, [dev!.id]);
+  assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body })).status, 400);
+  await q(`UPDATE developers SET status='hired', hired_at=now() WHERE id=$1`, [dev!.id]);
+  const asked = await call('/api/company/review-requests', { cookie: company, method: 'POST', body });
+  assert.equal(asked.status, 201);
+  assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body })).status, 400); // only once
+  const mine = await call('/api/client/review-requests', { cookie: client });
+  assert.equal(mine.body.requests.length, 1);
+  const done = await call(`/api/client/review-requests/${mine.body.requests[0].id}/review`, { cookie: client, method: 'POST', body: JSON.stringify({ rating: 2, body: 'The developer did not start on the agreed date.' }) });
+  assert.equal(done.status, 201);
+  const list = await call('/api/company/reviews', { cookie: company });
+  const review = list.body.reviews.find((r: any) => r.rating === 2);
+  assert.ok(review, 'review is public straight away');
+  assert.equal(review.canRequestRemoval, true);
+  assert.equal((await call(`/api/company/reviews/${review.id}/request-removal`, { cookie: company, method: 'POST', body: JSON.stringify({ reason: 'The start date was agreed in writing.' }) })).status, 200);
+  const admin = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
+  const queue = await call('/api/admin/reviews?status=removal', { cookie: admin.cookie });
+  assert.equal(queue.body.reviews.length, 1);
+  // A 4 or 5 star review never offers removal.
+  await q(`UPDATE reviews SET rating=5 WHERE id=$1`, [review.id]);
+  const again = await call('/api/company/reviews', { cookie: company });
+  assert.equal(again.body.reviews.find((r: any) => r.id === review.id).canRequestRemoval, false);
+  assert.equal((await call(`/api/company/reviews/${review.id}/request-removal`, { cookie: company, method: 'POST', body: JSON.stringify({ reason: 'Please remove this one too.' }) })).status, 400);
 });

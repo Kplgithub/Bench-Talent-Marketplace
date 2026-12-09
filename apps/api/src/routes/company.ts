@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import { z } from 'zod';
+import { checkWorkEmail, domainMatchesCompany, emailDomain } from '@benchhire/shared';
 import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
 import { one, q, tx } from '../lib/db';
@@ -36,7 +37,7 @@ async function loadCompany(id: string) {
 
 function ownCompany(c: any) {
   return {
-    id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, phone: c.phone, linkedinUrl: c.linkedin_url,
+    id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url,
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
     yearsInBusiness: c.years_in_business, status: c.status, verified: c.verified, completeness: c.completeness,
     verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
@@ -63,7 +64,6 @@ companyRouter.get('/me', async (req, res) => {
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(150).optional(),
   contactPerson: z.string().trim().min(2).max(100).optional(),
-  phone: z.string().trim().min(8).max(20).optional(),
   linkedinUrl: z.string().trim().max(300).optional().nullable(),
   about: z.string().trim().max(3000).optional().nullable(),
   website: z.string().trim().max(300).optional().nullable(),
@@ -76,7 +76,7 @@ const profileSchema = z.object({
 companyRouter.put('/me', async (req, res) => {
   const id = companyIdOf(req);
   const b = profileSchema.parse(req.body);
-  const map: Record<string, string> = { name: 'name', contactPerson: 'contact_person', phone: 'phone', linkedinUrl: 'linkedin_url', about: 'about', website: 'website', location: 'location', teamSize: 'team_size', technologies: 'technologies', yearsInBusiness: 'years_in_business' };
+  const map: Record<string, string> = { name: 'name', contactPerson: 'contact_person', linkedinUrl: 'linkedin_url', about: 'about', website: 'website', location: 'location', teamSize: 'team_size', technologies: 'technologies', yearsInBusiness: 'years_in_business' };
   const sets: string[] = [];
   const params: unknown[] = [id];
   for (const [k, col] of Object.entries(map)) {
@@ -106,8 +106,7 @@ companyRouter.post('/me/logo', upload.single('file'), async (req, res) => {
 const skillInput = z.object({ name: z.string().trim().min(1).max(60), years: z.number().min(0).max(50) });
 const developerSchema = z.object({
   name: z.string().trim().min(2).max(100),
-  mobile: z.string().trim().min(8).max(20).optional().nullable(),
-  email: z.email().max(200).optional().nullable(),
+  email: z.string().trim().min(3, 'Enter the developer’s official email').max(200),
   peid: z.string().trim().max(40).optional().nullable(),
   roleTitle: z.string().trim().min(2).max(100),
   expYears: z.number().int().min(0).max(50),
@@ -118,7 +117,6 @@ const developerSchema = z.object({
   projects: z.array(z.object({ name: z.string().trim().min(1).max(150), description: z.string().trim().max(2000).default(''), technologies: z.array(z.string().trim().max(50)).max(30).default([]) })).max(30).default([]),
   availableFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   engagement: z.enum(['full-time', 'part-time', 'both']).default('full-time'),
-  noticeDays: z.number().int().min(0).max(180).default(0),
   rateMonthlyPaise: z.number().int().min(0).max(100000000000).optional().nullable(),
   rateHourlyPaise: z.number().int().min(0).max(100000000).optional().nullable(),
   skillTestUrl: z.string().trim().max(500).optional().nullable(),
@@ -136,7 +134,19 @@ async function normalizeSkills(input: { name: string; years: number }[]) {
   return { skills: out, ids };
 }
 
+/** A developer's email must be official: the company's own domain, or one that looks like the company name. Several developers can share one email. */
+async function assertOfficialEmail(companyId: string, email: string) {
+  const shape = checkWorkEmail(email);
+  if (!shape.ok) throw badRequest(shape.message, 'email_invalid');
+  const co = await one('SELECT name, work_email FROM companies WHERE id=$1', [companyId]);
+  const domain = emailDomain(email);
+  if (co && domain !== emailDomain(co.work_email) && !domainMatchesCompany(domain, co.name)) {
+    throw badRequest(`Use an official ${co.name} email (for example name@${emailDomain(co.work_email)}). ${domain} does not look like your company.`, 'email_domain');
+  }
+}
+
 async function saveDeveloper(companyId: string, id: string | null, b: z.infer<typeof developerSchema>) {
+  await assertOfficialEmail(companyId, b.email);
   const { skills, ids } = await normalizeSkills(b.skills);
   const expMonths = b.expYears * 12 + b.expMonthsPart;
   if (b.peid) {
@@ -144,21 +154,21 @@ async function saveDeveloper(companyId: string, id: string | null, b: z.infer<ty
     if (clash && clash.id !== id) throw badRequest(clash.company_id === companyId ? 'A developer with this PEID is already in your list.' : 'This PEID is already listed by another company.', 'peid_taken');
   }
   if (b.skillTestUrl && !/^https:\/\//i.test(b.skillTestUrl)) throw badRequest('The skill test link must start with https://');
-  const params = [companyId, b.name, b.mobile ?? null, b.email ?? null, b.peid || null, b.roleTitle, expMonths, JSON.stringify(skills), ids, JSON.stringify(b.education), JSON.stringify(b.workExperience), JSON.stringify(b.projects),
-    b.availableFrom || null, b.engagement, b.noticeDays, b.rateMonthlyPaise || null, b.rateHourlyPaise || null, b.skillTestUrl || null, b.skillTestNote || null];
+  const params = [companyId, b.name, b.email.toLowerCase(), b.peid || null, b.roleTitle, expMonths, JSON.stringify(skills), ids, JSON.stringify(b.education), JSON.stringify(b.workExperience), JSON.stringify(b.projects),
+    b.availableFrom || null, b.engagement, b.rateMonthlyPaise || null, b.rateHourlyPaise || null, b.skillTestUrl || null, b.skillTestNote || null];
   let row;
   if (id) {
     row = await one(
-      `UPDATE developers SET name=$2, mobile=$3, email=$4, peid=$5, role_title=$6, exp_months=$7, skills=$8, skill_ids=$9, education=$10, work_experience=$11, projects=$12,
-              available_from=$13, engagement=$14, notice_days=$15, rate_monthly_paise=$16, rate_hourly_paise=$17, skill_test_url=$18, skill_test_note=$19, updated_at=now()
-        WHERE id=$20 AND company_id=$1 RETURNING *`,
+      `UPDATE developers SET name=$2, email=$3, peid=$4, role_title=$5, exp_months=$6, skills=$7, skill_ids=$8, education=$9, work_experience=$10, projects=$11,
+              available_from=$12, engagement=$13, rate_monthly_paise=$14, rate_hourly_paise=$15, skill_test_url=$16, skill_test_note=$17, updated_at=now()
+        WHERE id=$18 AND company_id=$1 RETURNING *`,
       [...params, id],
     );
     if (!row) throw notFound('Developer not found.');
   } else {
     row = await one(
-      `INSERT INTO developers(company_id, name, mobile, email, peid, role_title, exp_months, skills, skill_ids, education, work_experience, projects, available_from, engagement, notice_days, rate_monthly_paise, rate_hourly_paise, skill_test_url, skill_test_note)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+      `INSERT INTO developers(company_id, name, email, peid, role_title, exp_months, skills, skill_ids, education, work_experience, projects, available_from, engagement, rate_monthly_paise, rate_hourly_paise, skill_test_url, skill_test_note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       params,
     );
   }
@@ -228,7 +238,7 @@ companyRouter.post('/developers/:id/create-peid', async (req, res) => {
   if (!d) throw notFound('Developer not found.');
   if (d.peid) return res.json({ developer: devForOwner(d), created: false });
   if (!d.email) throw badRequest('Add the developer\'s email first so we can send them the PEID link.');
-  const created = await peid.createPeid({ name: d.name, email: d.email, mobile: d.mobile, roleTitle: d.role_title });
+  const created = await peid.createPeid({ name: d.name, email: d.email, roleTitle: d.role_title });
   await q('UPDATE developers SET peid=$2, peid_invited_at=now(), updated_at=now() WHERE id=$1', [d.id, created.peid]);
   sendLater('peid_invite', d.email, { developerName: d.name, companyName: d.company_name, peid: created.peid, completeUrl: created.completeUrl });
   const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
@@ -305,7 +315,7 @@ companyRouter.get('/developers-template.csv', (_req, res) => {
   res.setHeader('content-type', 'text/csv');
   res.setHeader('content-disposition', 'attachment; filename="developers-template.csv"');
   res.send(
-    'name,email,mobile,peid,role_title,experience_years,skills,education,projects\n' +
+    'name,email,peid,role_title,experience_years,skills,education,projects\n' +
     'Asha Patel,asha@example.com,9876543210,,React Developer,3,"React:3; TypeScript:2; Node.js:1","B.Tech Computer Science | Gujarat University | 2021","Retail dashboard: React admin for stock and orders [React; Node.js]"\n',
   );
 });
@@ -388,7 +398,7 @@ companyRouter.post('/developers/bulk', upload.single('file'), async (req, res) =
         return { name: (m?.[1] ?? p).trim(), description: (m?.[2] ?? '').trim(), technologies: (m?.[3] ?? '').split(/[;,]/).map((t) => t.trim()).filter(Boolean) };
       });
       const b = developerSchema.parse({
-        name: rowName, email: col(r, 'email') || null, mobile: col(r, 'mobile') || null, peid: col(r, 'peid') || null,
+        name: rowName, email: col(r, 'email'), peid: col(r, 'peid') || null,
         roleTitle: col(r, 'role_title'), expYears: Math.floor(Number(col(r, 'experience_years')) || 0),
         expMonthsPart: Math.round(((Number(col(r, 'experience_years')) || 0) % 1) * 12),
         skills, education, workExperience: [], projects,
@@ -441,7 +451,7 @@ companyRouter.post('/billing/orders', async (req, res) => {
   const o = await createSlotOrder(id, slots);
   res.status(201).json({
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, slots: o.slots, currency: o.currency },
-    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email, contact: c.phone },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email },
   });
 });
 
@@ -457,8 +467,60 @@ companyRouter.get('/billing/invoices/:id', async (req, res) => {
 companyRouter.get('/reviews', async (req, res) => {
   const id = companyIdOf(req);
   const c = await loadCompany(id);
-  const rows = await q(`SELECT r.id, r.rating, r.title, r.body, r.status, r.created_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 AND r.status<>'removed' ORDER BY r.created_at DESC`, [id]);
-  res.json({ ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, clientName: r.client_name })) });
+  const rows = await q(`SELECT r.id, r.rating, r.title, r.body, r.status, r.created_at, r.removal_requested_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 AND r.status<>'removed' ORDER BY r.created_at DESC`, [id]);
+  res.json({ ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, clientName: r.client_name, canRequestRemoval: r.status === 'approved' && r.rating <= 3 && !r.removal_requested_at, removalRequested: !!r.removal_requested_at })) });
+});
+
+/* ---------------- Review requests (after a hire) and removal of low reviews ---------------- */
+
+/** Hired developers and the clients who talked to the company about them, with the state of each review request. */
+companyRouter.get('/review-requests', async (req, res) => {
+  const id = companyIdOf(req);
+  const rows = await q(
+    `SELECT d.id AS developer_id, d.name AS developer_name, d.hired_at, t.client_user_id, u.name AS client_name, u.email AS client_email,
+            rr.status AS request_status, rr.created_at AS requested_at,
+            EXISTS (SELECT 1 FROM reviews r WHERE r.company_id=$1 AND r.client_user_id=t.client_user_id AND r.status<>'removed') AS reviewed
+       FROM developers d
+       JOIN threads t ON t.company_id=d.company_id AND t.developer_id=d.id
+       JOIN users u ON u.id=t.client_user_id
+       LEFT JOIN review_requests rr ON rr.company_id=d.company_id AND rr.client_user_id=t.client_user_id AND rr.developer_id=d.id
+      WHERE d.company_id=$1 AND d.status='hired'
+      ORDER BY d.hired_at DESC NULLS LAST, u.name`,
+    [id],
+  );
+  res.json({ items: rows.map((r) => ({ developerId: r.developer_id, developerName: r.developer_name, hiredAt: r.hired_at, clientUserId: r.client_user_id, clientName: r.client_name, requestStatus: r.request_status, requestedAt: r.requested_at, reviewed: r.reviewed })) });
+});
+
+companyRouter.post('/review-requests', async (req, res) => {
+  const id = companyIdOf(req);
+  const b = z.object({ developerId: z.uuid(), clientUserId: z.uuid() }).parse(req.body);
+  const dev = await one(`SELECT id, name FROM developers WHERE id=$1 AND company_id=$2 AND status='hired'`, [b.developerId, id]);
+  if (!dev) throw badRequest('You can ask for a review only after the developer is marked hired.');
+  const thread = await one('SELECT id FROM threads WHERE company_id=$1 AND client_user_id=$2 AND developer_id=$3 ORDER BY last_message_at DESC LIMIT 1', [id, b.clientUserId, b.developerId]);
+  if (!thread) throw badRequest('This client has not chatted with you about this developer.');
+  if (await one(`SELECT 1 FROM reviews WHERE company_id=$1 AND client_user_id=$2 AND status<>'removed'`, [id, b.clientUserId])) throw badRequest('This client has already reviewed your company.');
+  const r = await one(
+    `INSERT INTO review_requests(company_id, client_user_id, developer_id, thread_id) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (company_id, client_user_id, developer_id) DO NOTHING RETURNING id`,
+    [id, b.clientUserId, b.developerId, thread.id],
+  );
+  if (!r) throw badRequest('You have already asked this client for a review.');
+  const client = await one('SELECT name, email FROM users WHERE id=$1', [b.clientUserId]);
+  const co = await loadCompany(id);
+  if (client) sendLater('review_request', client.email, { name: client.name, companyName: co.name, developerName: dev.name, reviewUrl: `${config.publicSiteUrl}/client/reviews` });
+  res.status(201).json({ ok: true });
+});
+
+/** Only reviews of 3 stars or less can be sent to our team for removal. */
+companyRouter.post('/reviews/:id/request-removal', async (req, res) => {
+  const id = companyIdOf(req);
+  const b = z.object({ reason: z.string().trim().min(5, 'Tell us briefly why this review is wrong').max(500) }).parse(req.body);
+  const r = await one(`SELECT id, rating, removal_requested_at FROM reviews WHERE id=$1 AND company_id=$2 AND status='approved'`, [req.params.id, id]);
+  if (!r) throw notFound('Review not found.');
+  if (r.rating > 3) throw badRequest('Only reviews of 3 stars or less can be sent for removal.');
+  if (r.removal_requested_at) throw badRequest('You have already asked our team to check this review.');
+  await q('UPDATE reviews SET removal_requested_at=now(), removal_reason=$2 WHERE id=$1', [r.id, b.reason]);
+  res.json({ ok: true });
 });
 
 /* ---------------- Verification documents ---------------- */
@@ -494,7 +556,7 @@ companyRouter.post('/billing/featured', async (req, res) => {
   const o = await createFeaturedOrder(id);
   res.status(201).json({
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency, featuredDays: o.featured_days },
-    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email, contact: c.phone },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email },
   });
 });
 
@@ -522,7 +584,7 @@ companyRouter.post('/team', async (req, res) => {
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   const c = await loadCompany(id);
   const u = await tx(async (cx) => {
-    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name, phone, reset_token_hash, reset_expires_at) VALUES ($1,$2,'company',$3,$4,$5, now() + interval '7 days') RETURNING id, email, name`, [b.email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name, c.phone, hash]);
+    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name, reset_token_hash, reset_expires_at) VALUES ($1,$2,'company',$3,$4, now() + interval '7 days') RETURNING id, email, name`, [b.email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name, hash]);
     await cx.query(`INSERT INTO company_members(company_id, user_id, member_role, invited_by) VALUES ($1,$2,'member',$3)`, [id, r.rows[0].id, req.user!.id]);
     return r.rows[0];
   });
@@ -562,7 +624,7 @@ companyRouter.post('/requirements/:id/proposals', async (req, res) => {
   const b = z.object({ developerId: z.uuid(), message: z.string().trim().min(10).max(2000), ratePaise: z.number().int().min(0).max(100000000000).optional().nullable(), rateUnit: z.enum(['month', 'hour']).default('month'), availableFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable() }).parse(req.body);
   const c = await loadCompany(id);
   if (c.status !== 'approved') throw badRequest('Proposals can be sent once your company is approved.');
-  const r = await one(`SELECT r.*, u.name AS client_name, u.email AS client_email, u.phone AS client_phone FROM requirements r JOIN users u ON u.id=r.client_user_id WHERE r.id=$1 AND r.status='open'`, [req.params.id]);
+  const r = await one(`SELECT r.*, u.name AS client_name, u.email AS client_email FROM requirements r JOIN users u ON u.id=r.client_user_id WHERE r.id=$1 AND r.status='open'`, [req.params.id]);
   if (!r) throw notFound('This requirement is closed.');
   const d = await one(`SELECT id, name FROM developers WHERE id=$1 AND company_id=$2 AND status='listed'`, [b.developerId, id]);
   if (!d) throw badRequest('Choose one of your listed developers.');
@@ -572,7 +634,7 @@ companyRouter.post('/requirements/:id/proposals', async (req, res) => {
   recordEvent(id, 'proposal', d.id, req.user!.id);
   sendLater('proposal_received', r.client_email, { name: r.client_name, companyName: c.name, developerName: d.name, title: r.title, url: `${config.publicSiteUrl}/client/requirements/${r.id}` });
   const { getNotificationSettings, notifyLater } = await import('../services/notify');
-  if ((await getNotificationSettings()).notifyOnProposal) notifyLater('proposal_received', r.client_phone, `${c.name} proposed ${d.name} for "${r.title}". See it: ${config.publicSiteUrl}/client/requirements/${r.id}`);
+  if ((await getNotificationSettings()).notifyOnProposal) notifyLater('proposal_received', null, `${c.name} proposed ${d.name} for "${r.title}". See it: ${config.publicSiteUrl}/client/requirements/${r.id}`);
   res.status(201).json({ id: p.id });
 });
 

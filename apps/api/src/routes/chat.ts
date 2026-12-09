@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../lib/auth';
-import { getMessages, listOffers, listThreads, openThread, postMessage, reportThread, respondOffer, sendOffer } from '../services/chat';
+import { closeThread, getMessages, listOffers, listThreads, openThread, postMessage, reportThread, respondOffer, sendOffer } from '../services/chat';
 
 export const chatRouter = Router();
 chatRouter.use(requireRole('client', 'company'));
@@ -23,6 +23,11 @@ chatRouter.get('/threads/:id', async (req, res) => {
 chatRouter.post('/threads/:id/messages', async (req, res) => {
   const b = z.object({ body: z.string().optional(), interview: z.any().optional() }).parse(req.body);
   res.status(201).json({ message: await postMessage(requireAuth(req), req.params.id, b) });
+});
+
+chatRouter.post('/threads/:id/close', async (req, res) => {
+  await closeThread(requireAuth(req), req.params.id);
+  res.json({ ok: true });
 });
 
 chatRouter.post('/threads/:id/report', async (req, res) => {

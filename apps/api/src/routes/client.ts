@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../lib/auth';
-import { one, q } from '../lib/db';
+import { one, q, tx } from '../lib/db';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { getBilling } from '../lib/settings';
 import { sendLater } from '../lib/email';
@@ -49,26 +49,27 @@ clientRouter.use(requireRole('client'));
 clientRouter.get('/me', async (req, res) => {
   const u = req.user!;
   const [profile, counts] = await Promise.all([
-    one('SELECT u.name, u.email, u.phone, cl.company_name FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE u.id=$1', [u.id]),
+    one('SELECT u.name, u.email, cl.company_name FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE u.id=$1', [u.id]),
     one(
       `SELECT (SELECT COUNT(*) FROM shortlists WHERE client_user_id=$1) AS shortlisted,
               (SELECT COUNT(*) FROM threads WHERE client_user_id=$1) AS threads,
               (SELECT COUNT(*) FROM threads t WHERE t.client_user_id=$1 AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.sender_side='company' AND m.created_at > COALESCE(t.client_last_read_at,'epoch'))) AS unread,
               (SELECT COUNT(*) FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.client_user_id=$1 AND m.kind='interview' AND (m.interview->>'scheduledAt')::timestamptz > now()) AS upcoming_interviews,
               (SELECT COUNT(*) FROM reviews WHERE client_user_id=$1 AND status<>'removed') AS reviews,
+              (SELECT COUNT(*) FROM review_requests WHERE client_user_id=$1 AND status='open') AS review_requests,
               (SELECT COUNT(*) FROM proposals p JOIN requirements r ON r.id=p.requirement_id WHERE r.client_user_id=$1 AND p.status='sent') AS new_proposals`,
       [u.id],
     ),
   ]);
   res.json({
-    profile: { name: profile?.name, email: profile?.email, phone: profile?.phone, companyName: profile?.company_name },
-    counts: { shortlisted: Number(counts?.shortlisted ?? 0), threads: Number(counts?.threads ?? 0), unread: Number(counts?.unread ?? 0), upcomingInterviews: Number(counts?.upcoming_interviews ?? 0), reviews: Number(counts?.reviews ?? 0), newProposals: Number(counts?.new_proposals ?? 0) },
+    profile: { name: profile?.name, email: profile?.email, companyName: profile?.company_name },
+    counts: { shortlisted: Number(counts?.shortlisted ?? 0), threads: Number(counts?.threads ?? 0), unread: Number(counts?.unread ?? 0), upcomingInterviews: Number(counts?.upcoming_interviews ?? 0), reviews: Number(counts?.reviews ?? 0), reviewRequests: Number(counts?.review_requests ?? 0), newProposals: Number(counts?.new_proposals ?? 0) },
   });
 });
 
 clientRouter.put('/me', async (req, res) => {
-  const b = z.object({ name: z.string().trim().min(2).max(100), phone: z.string().trim().min(8).max(20), companyName: z.string().trim().max(150).optional().nullable() }).parse(req.body);
-  await q('UPDATE users SET name=$2, phone=$3 WHERE id=$1', [req.user!.id, b.name, b.phone]);
+  const b = z.object({ name: z.string().trim().min(2).max(100), companyName: z.string().trim().min(2).max(150) }).parse(req.body);
+  await q('UPDATE users SET name=$2 WHERE id=$1', [req.user!.id, b.name]);
   await q('INSERT INTO clients(user_id, company_name) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET company_name=EXCLUDED.company_name', [req.user!.id, b.companyName || null]);
   res.json({ ok: true });
 });
@@ -257,6 +258,37 @@ clientRouter.post('/reviews', async (req, res) => {
   res.status(201).json({ ok: true, status: 'pending' });
 });
 
+/* ---------------- Review requests from companies ---------------- */
+
+clientRouter.get('/review-requests', async (req, res) => {
+  const rows = await q(
+    `SELECT rr.id, rr.company_id, rr.created_at, c.name AS company_name, c.slug, d.name AS developer_name
+       FROM review_requests rr JOIN companies c ON c.id=rr.company_id JOIN developers d ON d.id=rr.developer_id
+      WHERE rr.client_user_id=$1 AND rr.status='open' ORDER BY rr.created_at DESC`,
+    [req.user!.id],
+  );
+  res.json({ requests: rows.map((r) => ({ id: r.id, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, createdAt: r.created_at })) });
+});
+
+/** Answering a request publishes the review straight away: the company asked for it and the client was hired through them. */
+clientRouter.post('/review-requests/:id/review', async (req, res) => {
+  const b = z.object({ rating: z.number().int().min(1).max(5), title: z.string().trim().max(120).optional(), body: z.string().trim().min(10, 'Write at least a few words').max(2000) }).parse(req.body);
+  const rr = await one(`SELECT * FROM review_requests WHERE id=$1 AND client_user_id=$2 AND status='open'`, [req.params.id, req.user!.id]);
+  if (!rr) throw notFound('This review request is no longer open.');
+  if (await one(`SELECT 1 FROM reviews WHERE company_id=$1 AND client_user_id=$2`, [rr.company_id, req.user!.id])) throw badRequest('You have already reviewed this company.');
+  await tx(async (c) => {
+    await c.query(
+      `INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body, status, request_id) VALUES ($1,$2,$3,$4,$5,$6,'approved',$7)`,
+      [rr.company_id, req.user!.id, rr.thread_id, b.rating, b.title ? maskContactDetails(b.title) : null, maskContactDetails(b.body), rr.id],
+    );
+    await c.query(`UPDATE review_requests SET status='done', completed_at=now() WHERE id=$1`, [rr.id]);
+  });
+  const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [rr.company_id]);
+  if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  await recomputeCompany(rr.company_id);
+  res.status(201).json({ ok: true });
+});
+
 clientRouter.post('/reviews/:id/report', async (req, res) => {
   const { reason } = z.object({ reason: z.string().trim().min(5).max(500) }).parse(req.body);
   const r = await one(`SELECT id FROM reviews WHERE id=$1 AND status='approved'`, [req.params.id]);
@@ -272,10 +304,10 @@ clientRouter.post('/hire/:developerId/order', async (req, res) => {
   if (!b.clientHireChargeEnabled) throw forbidden('Hiring is arranged directly with the company. There is no charge for clients.');
   const d = await one(`SELECT id FROM developers WHERE id=$1 AND status='listed'`, [req.params.developerId]);
   if (!d) throw notFound('This developer is not available.');
-  const u = await one('SELECT name, email, phone FROM users WHERE id=$1', [req.user!.id]);
+  const u = await one('SELECT name, email FROM users WHERE id=$1', [req.user!.id]);
   const o = await createClientHireOrder(req.user!.id, d.id);
   res.status(201).json({
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
-    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email, contact: u?.phone },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email },
   });
 });

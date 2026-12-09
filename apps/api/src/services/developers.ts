@@ -6,7 +6,6 @@ export function availabilityOf(d: any) {
   return {
     availableFrom: d.available_from ?? null,
     engagement: d.engagement ?? 'full-time',
-    noticeDays: d.notice_days ?? 0,
     availableNow: !d.available_from || new Date(d.available_from).getTime() <= Date.now(),
   };
 }
@@ -52,7 +51,6 @@ export function devForOwner(d: any) {
     platformId: d.platform_id,
     peid: d.peid,
     name: d.name,
-    mobile: d.mobile,
     email: d.email,
     roleTitle: d.role_title,
     expMonths: d.exp_months,

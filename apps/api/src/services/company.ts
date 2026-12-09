@@ -8,7 +8,7 @@ export function companyCompleteness(c: any): number {
   for (const f of PROFILE_FIELDS) if (c[f] !== null && c[f] !== undefined && String(c[f]).trim() !== '') filled++;
   if (c.about && String(c.about).length >= 120) filled++;
   if (Array.isArray(c.technologies) && c.technologies.length >= 2) filled++;
-  if (c.name && c.contact_person && c.phone && c.work_email) filled++;
+  if (c.name && c.contact_person && c.work_email) filled++;
   return Math.round((filled / total) * 100);
 }
 

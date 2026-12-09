@@ -33,7 +33,6 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <dt>Contact person</dt><dd>{c.contactPerson}</dd>
             <dt>Work email</dt><dd>{c.workEmail}</dd>
             <dt>Login email</dt><dd>{c.ownerEmail}</dd>
-            <dt>Phone</dt><dd>{c.phone}</dd>
             <dt>LinkedIn</dt><dd>{c.linkedinUrl ?? '—'}</dd>
             <dt>Team size</dt><dd>{c.teamSize ?? '—'}</dd>
             <dt>Years in business</dt><dd>{c.yearsInBusiness ?? '—'}</dd>
@@ -68,7 +67,7 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <tbody>
               {d.developers.map((x: any) => (
                 <tr key={x.id}>
-                  <td>{x.name}<br /><span className="small muted">{x.email ?? ''}{x.mobile ? ` · ${x.mobile}` : ''}</span></td>
+                  <td>{x.name}<br /><span className="small muted">{x.email ?? ''}</span></td>
                   <td>{x.peid ?? <span className="muted">none</span>}</td><td>{x.roleTitle}</td><td>{formatExperience(x.expMonths)}</td>
                   <td><StatusBadge status={x.status} /></td><td>{x.listing ? formatDate(x.listing.endsAt) : '—'}</td>
                   <td><div className="actions">

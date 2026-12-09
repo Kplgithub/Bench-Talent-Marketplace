@@ -12,7 +12,6 @@ export interface PeidProfile {
 export interface CreatePeidInput {
   name: string;
   email: string;
-  mobile?: string | null;
   roleTitle?: string;
 }
 

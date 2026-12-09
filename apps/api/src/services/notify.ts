@@ -97,12 +97,10 @@ export function notifyLater(kind: string, phone: string | null | undefined, body
   sendNotification(kind, phone, body).catch((e) => console.error('[notify]', kind, e));
 }
 
-export async function phoneOfUser(userId: string): Promise<string | null> {
-  const u = await one('SELECT phone FROM users WHERE id=$1', [userId]);
-  return u?.phone ?? null;
+export async function phoneOfUser(_userId: string): Promise<string | null> {
+  return null; // phone numbers are no longer collected
 }
 
-export async function phoneOfCompany(companyId: string): Promise<string | null> {
-  const c = await one('SELECT phone FROM companies WHERE id=$1', [companyId]);
-  return c?.phone ?? null;
+export async function phoneOfCompany(_companyId: string): Promise<string | null> {
+  return null;
 }

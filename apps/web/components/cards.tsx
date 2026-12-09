@@ -13,7 +13,7 @@ export interface DevSummary {
   available?: boolean;
   verified?: boolean;
   featured?: boolean;
-  availability?: { availableFrom: string | null; engagement: 'full-time' | 'part-time' | 'both'; noticeDays: number; availableNow: boolean } | null;
+  availability?: { availableFrom: string | null; engagement: 'full-time' | 'part-time' | 'both'; availableNow: boolean } | null;
   rates?: { monthlyPaise: number | null; hourlyPaise: number | null } | null;
 }
 
@@ -21,7 +21,7 @@ export function availabilityText(a: DevSummary['availability']): string {
   if (!a) return '';
   const when = a.availableNow ? 'Available now' : `From ${formatDate(a.availableFrom)}`;
   const eng = a.engagement === 'both' ? 'full or part-time' : a.engagement;
-  return `${when} · ${eng}${a.noticeDays ? ` · ${a.noticeDays}-day notice` : ''}`;
+  return `${when} · ${eng}`;
 }
 
 /** Developer card. Visitors see name, experience, skills and match score only. Clicking opens the profile (login required). */

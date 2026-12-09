@@ -8,10 +8,10 @@ import { Icon } from './ui';
 import { errorMessage, post } from '@/lib/client';
 import { formatDate, formatINR, timeAgo } from '@/lib/format';
 
-export interface ThreadSummary { id: string; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; lastMessageAt: string | null; lastPreview: string | null; unread: number; reported: boolean }
+export interface ThreadSummary { id: string; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; lastMessageAt: string | null; lastPreview: string | null; unread: number; reported: boolean; status: 'active' | 'closed' }
 export interface Offer { id: string; status: 'sent' | 'accepted' | 'rejected' | 'withdrawn'; startDate: string; durationMonths: number; engagement: 'full-time' | 'part-time'; ratePaise: number; rateUnit: 'month' | 'hour'; note: string | null; responseNote: string | null; createdAt: string; respondedAt: string | null }
 export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: { scheduledAt: string; meetingLink: string; note?: string } | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
-export interface ThreadDetail { thread: { id: string; reported: boolean; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
+export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
 
 let socket: Socket | null = null;
 function getSocket() {
@@ -28,7 +28,7 @@ export function ThreadList({ threads, active, base, side }: { threads: ThreadSum
     <div className="thread-list">
       {threads.map((t) => (
         <Link key={t.id} href={`${base}/${t.id}`} className={t.id === active ? 'active' : ''}>
-          <div className="t"><span>{side === 'client' ? `${t.developer.name} · ${t.company.name}` : `${t.client.name}${t.client.companyName ? `, ${t.client.companyName}` : ''} · ${t.developer.name}`}</span>{t.unread > 0 && <span className="count" style={{ background: 'var(--copper)', color: '#fff', fontSize: '0.72rem', padding: '2px 7px', borderRadius: 999, height: 'fit-content' }}>{t.unread}</span>}</div>
+          <div className="t"><span>{side === 'client' ? `${t.developer.name} · ${t.company.name}` : `${t.client.name}${t.client.companyName ? `, ${t.client.companyName}` : ''} · ${t.developer.name}`}</span>{t.status === 'closed' && <span className="badge badge-grey">Closed</span>}{t.unread > 0 && <span className="count" style={{ background: 'var(--copper)', color: '#fff', fontSize: '0.72rem', padding: '2px 7px', borderRadius: 999, height: 'fit-content' }}>{t.unread}</span>}</div>
           <div className="p">{t.lastPreview || 'No messages yet'}{t.lastMessageAt ? ` · ${timeAgo(t.lastMessageAt)}` : ''}</div>
         </Link>
       ))}
@@ -48,6 +48,8 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
   const [showOffer, setShowOffer] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [reported, setReported] = useState(t.reported);
+  const [closed, setClosed] = useState(t.status === 'closed');
+  const [confirmClose, setConfirmClose] = useState(false);
   const [connected, setConnected] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,9 +60,11 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
     const onMessage = (m: Message) => { if (m.threadId === t.id) { setMessages((prev) => applyOffer(prev.some((x) => x.id === m.id) ? prev : [...prev, m], m)); s.emit('seen', t.id); } };
     const onTyping = (p: { threadId: string; side: string; typing: boolean }) => { if (p.threadId === t.id && p.side !== side) setTyping(p.typing); };
     const onSeen = (p: { threadId: string; side: string; at: string }) => { if (p.threadId === t.id && p.side !== side) setSeenAt(p.at); };
+    const onClosed = (p: { threadId: string }) => { if (p.threadId === t.id) setClosed(true); };
+    s.on('closed', onClosed);
     s.on('connect', onConnect); s.on('message', onMessage); s.on('typing', onTyping); s.on('seen', onSeen);
     if (s.connected) onConnect();
-    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); };
+    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); s.off('closed', onClosed); };
   }, [t.id, side]);
 
   useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [messages.length, typing]);
@@ -103,6 +107,15 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
     await send({ body }).catch(() => setText(body));
   }
 
+  async function closeChat() {
+    setError(null);
+    try { await post(`/api/chat/threads/${t.id}/close`); setClosed(true); setConfirmClose(false); router.refresh(); } catch (err) { setError(errorMessage(err)); }
+  }
+  async function reopen() {
+    setError(null);
+    try { await post('/api/chat/threads', { developerId: t.developer.id }); setClosed(false); router.refresh(); } catch (err) { setError(errorMessage(err)); }
+  }
+
   const other = side === 'client' ? t.company.name : `${t.client.name}${t.client.companyName ? `, ${t.client.companyName}` : ''}`;
   const lastMine = [...messages].reverse().find((m) => m.senderSide === side);
   const seen = lastMine && seenAt && new Date(seenAt) >= new Date(lastMine.createdAt);
@@ -116,8 +129,14 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
           <div className="small muted">About <Link href={`/developers/${t.developer.id}`}>{t.developer.name}</Link>, {t.developer.roleTitle}{t.developer.status !== 'listed' ? ' (no longer listed)' : ''}</div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {side === 'client' && <button className="btn btn-outline btn-sm" onClick={() => setShowInterview(true)}><Icon name="calendar" size={14} /> Schedule interview</button>}
-          {side === 'client' && t.developer.status === 'listed' && <button className="btn btn-copper btn-sm" onClick={() => setShowOffer(true)}><Icon name="briefcase" size={14} /> Send offer</button>}
+          {!closed && side === 'client' && <button className="btn btn-outline btn-sm" onClick={() => setShowInterview(true)}><Icon name="calendar" size={14} /> Schedule interview</button>}
+          {!closed && side === 'client' && t.developer.status === 'listed' && <button className="btn btn-copper btn-sm" onClick={() => setShowOffer(true)}><Icon name="briefcase" size={14} /> Send offer</button>}
+          {closed ? <span className="badge badge-grey">Closed</span> : confirmClose ? (
+            <>
+              <button className="btn btn-danger btn-sm" onClick={closeChat}>Yes, close chat</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClose(false)}>Keep open</button>
+            </>
+          ) : <button className="btn btn-outline btn-sm" onClick={() => setConfirmClose(true)}>Close chat</button>}
           {!reported ? <button className="btn btn-ghost btn-sm" onClick={() => setShowReport(true)}>Report</button> : <span className="badge badge-amber">Reported</span>}
         </div>
       </div>
@@ -155,10 +174,17 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       </div>
       <div className="typing">{typing ? `${other} is typing...` : !connected ? 'Connecting...' : ''}</div>
       {error && <div className="form-error" style={{ margin: '0 12px' }}>{error}</div>}
+      {closed ? (
+        <div className="chat-closed">
+          <span>This chat is closed. No new messages can be sent.</span>
+          {side === 'client' && t.developer.status === 'listed' && <button className="btn btn-outline btn-sm" onClick={reopen}>Open it again</button>}
+        </div>
+      ) : (
       <form className="chat-foot" onSubmit={submit}>
         <textarea className="textarea" value={text} onChange={(e) => onType(e.target.value)} placeholder="Write a message" rows={1} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); } }} aria-label="Message" />
         <button className="btn btn-primary" type="submit" disabled={!text.trim()}>Send</button>
       </form>
+      )}
       <p className="tiny muted" style={{ padding: '0 14px 10px', margin: 0 }}>Phone numbers, emails and outside links are hidden automatically. Keep the conversation here.</p>
 
       {showOffer && <OfferModal developer={t.developer.name} onClose={() => setShowOffer(false)} onSend={async (o) => { await sendOffer(o); setShowOffer(false); }} />}

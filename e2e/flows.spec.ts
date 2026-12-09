@@ -60,8 +60,7 @@ test.describe.serial('client, company and admin flows', () => {
     await page.goto('/company/developers/new');
     await page.fill('#d-name', 'Test Developer E2E');
     await page.fill('#d-role', 'Frontend Developer');
-    await page.fill('#d-email', 'test.dev@example.com');
-    await page.fill('#d-mobile', '9999988888');
+    await page.fill('#d-email', 'test.dev@nimbus.example.com');
     await page.fill('#d-years', '3');
     await page.getByLabel('Skill', { exact: true }).first().fill('React');
     await page.getByLabel('Years', { exact: true }).first().fill('3');

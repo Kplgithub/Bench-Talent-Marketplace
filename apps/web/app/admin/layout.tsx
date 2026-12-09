@@ -18,7 +18,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can('developers') && { href: '/admin/developers', label: 'Developers' },
     can('clients') && { href: '/admin/clients', label: 'Clients' },
     can('reviews') && { href: '/admin/reviews', label: 'Reviews', count: c.pending_reviews },
-    can('chats') && { href: '/admin/chats', label: 'Reported chats', count: c.reported_chats },
+    can('chats') && { href: '/admin/chats/all', label: 'Chats', count: c.reported_chats },
     can('skills') && { href: '/admin/skills', label: 'Skills & synonyms' },
     can('blog') && { href: '/admin/blog', label: 'Blog' },
     can('content') && { href: '/admin/content', label: 'Website content' },

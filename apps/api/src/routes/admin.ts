@@ -36,7 +36,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM threads) AS chats,
             (SELECT COUNT(*) FROM search_log) AS searches,
             (SELECT COUNT(*) FROM search_log WHERE created_at > now() - interval '7 days') AS searches_7d,
-            (SELECT COUNT(*) FROM reviews WHERE status='pending') AS pending_reviews,
+            (SELECT COUNT(*) FROM reviews WHERE status='pending' OR (removal_requested_at IS NOT NULL AND status='approved')) AS pending_reviews,
             (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
             (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
@@ -74,7 +74,7 @@ adminRouter.get('/companies', requireAdmin('companies'), async (req, res) => {
 
 function adminCompany(c: any) {
   return {
-    id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, phone: c.phone, linkedinUrl: c.linkedin_url, website: c.website, location: c.location,
+    id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url, website: c.website, location: c.location,
     teamSize: c.team_size, technologies: c.technologies, yearsInBusiness: c.years_in_business, about: c.about, status: c.status, verified: c.verified, completeness: c.completeness,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, strength: Number(c.strength), developerCount: Number(c.developer_count ?? 0), createdAt: c.created_at, approvedAt: c.approved_at, ownerEmail: c.owner_email,
     verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key },
@@ -196,12 +196,12 @@ adminRouter.get('/clients', requireAdmin('clients'), async (req, res) => {
   let where = `u.role='client'`;
   if (search) { params.push(search); where += ` AND (u.name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR cl.company_name ILIKE $${params.length})`; }
   const rows = await q(
-    `SELECT u.id, u.name, u.email, u.phone, u.status, u.created_at, u.last_login_at, cl.company_name,
+    `SELECT u.id, u.name, u.email, u.status, u.created_at, u.last_login_at, cl.company_name,
             (SELECT COUNT(*) FROM threads t WHERE t.client_user_id=u.id) AS threads, (SELECT COUNT(*) FROM shortlists s WHERE s.client_user_id=u.id) AS shortlisted, COUNT(*) OVER() AS total
        FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE ${where} ORDER BY u.created_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
     params,
   );
-  res.json({ total: Number(rows[0]?.total ?? 0), clients: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, status: r.status, companyName: r.company_name, createdAt: r.created_at, lastLoginAt: r.last_login_at, threads: Number(r.threads), shortlisted: Number(r.shortlisted) })) });
+  res.json({ total: Number(rows[0]?.total ?? 0), clients: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, status: r.status, companyName: r.company_name, createdAt: r.created_at, lastLoginAt: r.last_login_at, threads: Number(r.threads), shortlisted: Number(r.shortlisted) })) });
 });
 
 adminRouter.post('/clients/:id/status', requireAdmin('clients'), async (req, res) => {
@@ -223,7 +223,8 @@ adminRouter.get('/reviews', requireAdmin('reviews'), async (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : null;
   const params: unknown[] = [];
   let where = '1=1';
-  if (status === 'reported') where = `EXISTS (SELECT 1 FROM review_reports rr WHERE rr.review_id=r.id AND NOT rr.resolved)`;
+  if (status === 'removal') where = `r.removal_requested_at IS NOT NULL AND r.status='approved'`;
+  else if (status === 'reported') where = `EXISTS (SELECT 1 FROM review_reports rr WHERE rr.review_id=r.id AND NOT rr.resolved)`;
   else if (status) { params.push(status); where = `r.status=$1`; }
   const rows = await q(
     `SELECT r.*, c.name AS company_name, u.name AS client_name, u.email AS client_email,
@@ -231,16 +232,35 @@ adminRouter.get('/reviews', requireAdmin('reviews'), async (req, res) => {
        FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id WHERE ${where} ORDER BY r.created_at DESC LIMIT 200`,
     params,
   );
-  res.json({ reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, companyName: r.company_name, companyId: r.company_id, clientName: r.client_name, clientEmail: r.client_email, reports: r.reports ?? [] })) });
+  res.json({ reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, companyName: r.company_name, companyId: r.company_id, removalRequested: !!r.removal_requested_at, removalReason: r.removal_reason, clientName: r.client_name, clientEmail: r.client_email, reports: r.reports ?? [] })) });
 });
 
 adminRouter.post('/reviews/:id/status', requireAdmin('reviews'), async (req, res) => {
   const { status } = z.object({ status: z.enum(['approved', 'removed', 'pending']) }).parse(req.body);
-  const r = await one('UPDATE reviews SET status=$2 WHERE id=$1 RETURNING company_id', [req.params.id, status]);
+  const r = await one('UPDATE reviews SET status=$2, removal_requested_at=NULL WHERE id=$1 RETURNING company_id', [req.params.id, status]);
   if (!r) throw notFound();
   await q('UPDATE review_reports SET resolved=true WHERE review_id=$1', [req.params.id]);
   await recomputeCompany(r.company_id);
   res.json({ ok: true });
+});
+
+/* ---------------- Who is talking to whom (no message text) ---------------- */
+
+adminRouter.get('/chats', requireAdmin('chats'), async (req, res) => {
+  const status = req.query.status === 'active' || req.query.status === 'closed' ? req.query.status : null;
+  const term = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const params: unknown[] = [];
+  const where: string[] = ['1=1'];
+  if (status) { params.push(status); where.push(`t.status=$${params.length}`); }
+  if (term) { params.push(`%${term}%`); where.push(`(c.name ILIKE $${params.length} OR u.name ILIKE $${params.length} OR d.name ILIKE $${params.length})`); }
+  const rows = await q(
+    `SELECT t.id, t.status, t.reported, t.created_at, t.last_message_at, t.client_messages, t.company_messages, t.closed_at, d.name AS developer_name, d.status AS developer_status,
+            c.id AS company_id, c.name AS company_name, u.id AS client_id, u.name AS client_name, cl.company_name AS client_company
+       FROM threads t JOIN developers d ON d.id=t.developer_id JOIN companies c ON c.id=t.company_id JOIN users u ON u.id=t.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
+      WHERE ${where.join(' AND ')} ORDER BY t.last_message_at DESC NULLS LAST LIMIT 300`,
+    params,
+  );
+  res.json({ threads: rows.map((t) => ({ id: t.id, status: t.status, reported: t.reported, createdAt: t.created_at, lastMessageAt: t.last_message_at, closedAt: t.closed_at, clientMessages: t.client_messages, companyMessages: t.company_messages, developerName: t.developer_name, developerStatus: t.developer_status, companyId: t.company_id, companyName: t.company_name, clientId: t.client_id, clientName: t.client_name, clientCompany: t.client_company })) });
 });
 
 /* ---------------- Reported chats only ---------------- */

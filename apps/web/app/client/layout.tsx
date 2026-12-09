@@ -17,7 +17,7 @@ export default async function ClientLayout({ children }: { children: React.React
     { href: '/client/requirements', label: 'Requirements', count: me.counts.newProposals },
     { href: '/client/compare', label: 'Compare' },
     { href: '/client/searches', label: 'Saved searches' },
-    { href: '/client/reviews', label: 'My reviews' },
+    { href: '/client/reviews', label: 'My reviews', count: me.counts.reviewRequests },
     { href: '/client/settings', label: 'Settings' },
   ];
   return (
