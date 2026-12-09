@@ -49,26 +49,29 @@ export function StatsBand({ items }: { items: { value: number; label: string; ic
   );
 }
 
-/** Companies on the platform: logo and name cards that slide sideways. */
-export function CompanySlider({ companies }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; developerCount: number; location?: string | null }[] }) {
+/** Logo wall of approved companies: two rows of same-size grey logo boxes sliding in opposite directions; colour on hover. */
+export function CompanySlider({ companies }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; location?: string | null }[] }) {
   if (companies.length === 0) return null;
-  let row = companies;
-  while (row.length < 8) row = [...row, ...companies];
+  const fill = (list: typeof companies) => { let out = list; while (out.length < 8) out = [...out, ...list]; return out; };
+  // With few companies both rows show all of them (second row in reverse order); with many, they are split between the rows.
+  const rows = companies.length >= 8 ? [companies.filter((_, i) => i % 2 === 0), companies.filter((_, i) => i % 2 === 1)].map(fill) : [fill(companies), fill([...companies].reverse())];
   return (
-    <div className="h-slider">
-      <ul className="h-slider-track">
-        {[...row, ...row].map((c, i) => (
-          <li key={`${c.id}-${i}`} aria-hidden={i >= row.length ? true : undefined}>
-            <Link href={`/companies/${c.slug}`} tabIndex={i >= row.length ? -1 : undefined} className="h-logo-card">
-              <CompanyMark c={c} size={46} />
-              <span className="h-logo-text">
-                <span className="h-logo-name">{c.name}{c.verified && <VerifiedTick />}</span>
-                <span className="h-logo-sub">{c.developerCount} on bench{c.location ? ` · ${c.location.split(',')[0]}` : ''}</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <div className="h-wall">
+      {rows.map((row, r) => (
+        <div className={`h-slider ${r === 1 ? 'rev' : ''}`} key={r}>
+          <ul className="h-slider-track">
+            {[...row, ...row].map((c, i) => (
+              <li key={`${c.id}-${i}`} aria-hidden={i >= row.length ? true : undefined}>
+                <Link href={`/companies/${c.slug}`} tabIndex={i >= row.length ? -1 : undefined} className="h-logo-box" title={c.name}>
+                  {c.hasLogo
+                    ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
+                    : <span className="h-wordmark"><span className="m">{initials(c.name)}</span><span className="t">{c.name}</span></span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }
@@ -92,19 +95,27 @@ export function TechGrid({ skills, landing }: { skills: { name: string; slug: st
   );
 }
 
-/** Skills on the bench as clean bars, without developer counts. */
+const SKILL_ICON: Record<string, string> = { javascript: 'javascript', css: 'css', html: 'html5', firebase: 'firebase', postgresql: 'postgresql', android: 'android', django: 'django', mysql: 'mysql', mongodb: 'mongodb', redux: 'redux', kotlin: 'kotlin', swift: 'swift', 'data-engineering': 'data-engineering', devops: 'devops', typescript: 'typescript', angular: 'angular', react: 'react', 'react-native': 'react-native', aws: 'aws', azure: 'azure', docker: 'docker', kubernetes: 'kubernetes', java: 'java', 'spring-boot': 'spring', python: 'python', php: 'php', laravel: 'laravel', nodejs: 'nodejs', 'node-js': 'nodejs', net: 'net', dotnet: 'net', 'c-sharp': 'net', csharp: 'net', flutter: 'flutter', go: 'go', terraform: 'terraform', nextjs: 'nextjs', vuejs: 'vuejs', vue: 'vuejs', sap: 'sap', salesforce: 'salesforce' };
+
+/** Skills on the bench as clean bars with logos, without developer counts. */
 export function SkillMeter({ skills }: { skills: { name: string; slug: string; count: number }[] }) {
   if (skills.length === 0) return <p className="muted">Skills appear as companies list developers.</p>;
   const max = Math.max(...skills.map((s) => s.count));
   return (
     <div className="h-meter">
-      {skills.map((s, i) => (
-        <Link key={s.slug} href={`/search?q=${encodeURIComponent(`Hire ${s.name} developer`)}`} className="h-meter-row">
-          <span className="h-meter-rank">{String(i + 1).padStart(2, '0')}</span>
-          <span className="h-meter-name">{s.name}</span>
-          <span className="h-meter-bar"><span style={{ width: `${Math.max(12, (s.count / max) * 100)}%` }} /></span>
-        </Link>
-      ))}
+      {skills.map((s, i) => {
+        const icon = SKILL_ICON[s.slug];
+        const pct = Math.max(12, (s.count / max) * 100);
+        return (
+          <Link key={s.slug} href={`/search?q=${encodeURIComponent(`Hire ${s.name} developer`)}`} className="h-meter-row">
+            {icon ? <img src={`/icons/brand/${icon}.svg`} alt="" width={36} height={36} loading="lazy" /> : <span className="h-meter-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9#+]/g, '').slice(0, 2)}</span>}
+            <span className="h-meter-main">
+              <span className="h-meter-top"><span className="h-meter-name">{s.name}</span><span className="h-meter-tag">{i < 3 ? 'Most available' : pct >= 60 ? 'High' : 'Available'}</span></span>
+              <span className="h-meter-bar"><span style={{ width: `${pct}%` }} /></span>
+            </span>
+          </Link>
+        );
+      })}
     </div>
   );
 }
@@ -171,17 +182,15 @@ const ROLE_ART: Record<string, { icon: IconName; techs: string[] }> = {
   data: { icon: 'list', techs: ['data-engineering', 'python', 'machine-learning'] },
 };
 
-export function RoleCards({ roles, counts }: { roles: { slug: string; title: string; body: string }[]; counts: Record<string, number> }) {
+export function RoleCards({ roles }: { roles: { slug: string; title: string; body: string }[] }) {
   return (
     <div className="h-roles">
       {roles.map((r) => {
         const art = ROLE_ART[r.slug] ?? { icon: 'briefcase' as IconName, techs: [] };
-        const n = counts[r.slug] ?? 0;
         return (
           <Link key={r.slug} href={`/search?q=${encodeURIComponent(ROLE_QUERY[r.slug] ?? r.title)}`} className="h-role">
             <div className="h-role-top">
               <span className="h-role-icon"><Icon name={art.icon} size={22} /></span>
-              <span className={`h-role-count ${n ? '' : 'zero'}`}>{n ? `${n} available` : 'Coming soon'}</span>
             </div>
             <h3>{r.title}</h3>
             <p>{r.body}</p>
@@ -202,32 +211,46 @@ export function RoleCards({ roles, counts }: { roles: { slug: string; title: str
   );
 }
 
-/** Ranked company cards. */
+function techIcon(name: string): string | null {
+  const k = name.toLowerCase().replace(/\.js$/, 'js').replace(/[^a-z0-9]+/g, '');
+  const map: Record<string, string> = { angular: 'angular', react: 'react', reactnative: 'react-native', nodejs: 'nodejs', node: 'nodejs', java: 'java', springboot: 'spring', aws: 'aws', azure: 'azure', net: 'net', dotnet: 'net', python: 'python', php: 'php', laravel: 'laravel', flutter: 'flutter', mysql: 'mysql', postgresql: 'postgresql', mongodb: 'mongodb', docker: 'docker', kubernetes: 'kubernetes', typescript: 'typescript', javascript: 'javascript', vue: 'vuejs', vuejs: 'vuejs', nextjs: 'nextjs', go: 'go', terraform: 'terraform', qaautomation: 'qa-automation', selenium: 'qa-automation', firebase: 'firebase', android: 'android', kotlin: 'kotlin', swift: 'swift', django: 'django', salesforce: 'salesforce', sap: 'sap', googlecloud: 'google-cloud', gcp: 'google-cloud' };
+  return map[k] ?? null;
+}
+
+/** Tech logos with names, used on company cards. */
+export function TechLogos({ techs, max = 6 }: { techs: string[]; max?: number }) {
+  return (
+    <ul className="h-techlogos">
+      {techs.slice(0, max).map((t) => {
+        const icon = techIcon(t);
+        return <li key={t}>{icon ? <img src={`/icons/brand/${icon}.svg`} alt="" width={22} height={22} loading="lazy" /> : null}{t}</li>;
+      })}
+    </ul>
+  );
+}
+
+/** Ranked company cards (no counts). */
 export function RankedCompanies({ companies }: { companies: any[] }) {
   return (
     <div className="h-companies">
       {companies.map((c, i) => (
-        <Link key={c.id} href={`/companies/${c.slug}`} className="h-company">
-          <span className="h-rank">#{i + 1}</span>
+        <article key={c.id} className="h-company">
+          <div className="h-company-band">
+            <span className="h-rank">Top {i + 1}</span>
+            {c.featured && <span className="h-company-feat">Featured</span>}
+          </div>
           <div className="h-company-head">
-            <CompanyMark c={c} size={56} />
+            <CompanyMark c={c} size={64} />
             <div style={{ minWidth: 0 }}>
               <h3>{c.name}{c.verified && <VerifiedTick label="Verified company" />}</h3>
               {c.location && <div className="h-company-loc"><Icon name="pin" size={14} /> {c.location}</div>}
+              <div className="h-company-stars"><Stars value={c.ratingAvg} /></div>
             </div>
           </div>
-          <div className="h-company-rating">
-            <span className="big">{c.ratingAvg > 0 ? c.ratingAvg.toFixed(1) : 'New'}</span>
-            <Stars value={c.ratingAvg} />
-            <span className="small muted">{c.reviewCount} review{c.reviewCount === 1 ? '' : 's'}</span>
-          </div>
-          <div className="h-company-stats">
-            <div><strong>{c.developerCount}</strong><span>on bench</span></div>
-            <div><strong>{c.technologies.length}</strong><span>technologies</span></div>
-          </div>
-          <div className="h-dev-skills">{c.technologies.slice(0, 4).map((t: string) => <span key={t} className="h-skill">{t}</span>)}</div>
-          <span className="h-company-go">View company <Icon name="arrow" size={14} /></span>
-        </Link>
+          {c.about && <p className="h-company-about">{c.about}</p>}
+          {c.technologies.length > 0 && <TechLogos techs={c.technologies} />}
+          <Link href={`/companies/${c.slug}`} className="btn btn-primary h-company-btn">View company <Icon name="arrow" size={16} /></Link>
+        </article>
       ))}
     </div>
   );
@@ -237,7 +260,6 @@ export function RankedCompanies({ companies }: { companies: any[] }) {
 export function CompanyShowcase({ c, others, cta }: { c: any; others: any[]; cta: string }) {
   if (!c) return null;
   const facts = [
-    { k: 'Developers on bench', v: String(c.developerCount), icon: 'users' as IconName },
     c.location ? { k: 'Location', v: c.location, icon: 'pin' as IconName } : null,
     c.teamSize ? { k: 'Team size', v: c.teamSize, icon: 'building' as IconName } : null,
     c.yearsInBusiness ? { k: 'In business', v: `${c.yearsInBusiness} years`, icon: 'clock' as IconName } : null,
@@ -249,14 +271,14 @@ export function CompanyShowcase({ c, others, cta }: { c: any; others: any[]; cta
           <CompanyMark c={c} size={88} />
           <h3>{c.name}</h3>
           {c.verified && <span className="h-show-badge"><VerifiedTick /> Verified company</span>}
-          <Stars value={c.ratingAvg} count={c.reviewCount} />
+          <Stars value={c.ratingAvg} />
         </div>
         <div className="h-show-body">
           <p>{c.about}</p>
           <div className="h-show-facts">
             {facts.map((f) => <div key={f.k}><span className="ic"><Icon name={f.icon} size={16} /></span><div><dt>{f.k}</dt><dd>{f.v}</dd></div></div>)}
           </div>
-          <div className="h-dev-skills">{(c.technologies ?? []).slice(0, 8).map((t: string) => <span key={t} className="h-skill">{t}</span>)}</div>
+          <TechLogos techs={c.technologies ?? []} max={8} />
           <Link href={`/companies/${c.slug}`} className="btn btn-primary" style={{ marginTop: 18 }}>{cta} <Icon name="arrow" size={16} /></Link>
         </div>
       </div>
@@ -266,11 +288,12 @@ export function CompanyShowcase({ c, others, cta }: { c: any; others: any[]; cta
             <li key={o.id}>
               <Link href={`/companies/${o.slug}`}>
                 <CompanyMark c={o} size={40} />
-                <span className="h-other-text"><strong>{o.name}</strong>{o.verified && <VerifiedTick />}<small>{o.developerCount} developers on bench</small></span>
+                <span className="h-other-text"><strong>{o.name}</strong>{o.verified && <VerifiedTick />}<small>{o.location ?? 'Approved IT company'}</small></span>
                 <Icon name="arrow" size={16} />
               </Link>
             </li>
           ))}
+          <li><Link href="/companies" className="h-show-all">See all companies <Icon name="arrow" size={14} /></Link></li>
         </ul>
       )}
     </div>

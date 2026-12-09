@@ -52,7 +52,7 @@ publicRouter.get('/home', async (req, res) => {
               (SELECT COUNT(DISTINCT s) FROM developers d JOIN companies c ON c.id=d.company_id, unnest(d.skill_ids) s WHERE ${VISIBLE_DEV_SQL}) AS skills`,
     ),
     q(`SELECT d.* FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL} AND d.profile_complete ORDER BY c.strength DESC, d.updated_at DESC LIMIT 6`),
-    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.featured_until, c.location, c.logo_key,
+    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.featured_until, c.location, c.logo_key, c.about,
               (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
          FROM companies c WHERE c.status='approved' ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 12`),
     q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, u.name AS client_name, cl.company_name AS client_company
@@ -75,7 +75,7 @@ publicRouter.get('/home', async (req, res) => {
     testimonials,
     stats: { developers: Number(stats?.developers ?? 0), companies: Number(stats?.companies ?? 0), skills: Number(stats?.skills ?? 0) },
     featured: featured.map((d) => serializeDeveloper('visitor', d, null, { isOwner: false })),
-    topCompanies: topCompanies.map(publicCompany),
+    topCompanies: topCompanies.map((c) => ({ ...publicCompany(c), about: typeof c.about === 'string' ? (c.about.length > 150 ? c.about.slice(0, c.about.lastIndexOf(' ', 150)) + '…' : c.about) : null })),
     reviews: reviews.map((r) => ({ rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, companyName: r.company_name, clientName: firstNameInitial(r.client_name), clientCompany: r.client_company })),
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),

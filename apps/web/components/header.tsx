@@ -70,6 +70,7 @@ export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: stri
         </nav>
         <div className="header-actions">
           <CompanySearch id="hdr-company-q" />
+          <Link href="/companies" className="hdr-search-icon" aria-label="Search companies"><Icon name="search" size={17} /></Link>
           {area ? (
             <>
               <Link href={area.href} className="btn btn-outline btn-sm">{area.label}</Link>

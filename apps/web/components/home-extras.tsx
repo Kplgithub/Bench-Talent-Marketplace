@@ -121,7 +121,7 @@ export function Cities({ cities }: { cities: { location: string; companies: numb
         <Link key={c.location} href={`/companies?q=${encodeURIComponent(c.location.split(',')[0])}`} className="city">
           <span className="pin"><Icon name="pin" size={18} /></span>
           <span className="name">{c.location}</span>
-          <span className="small muted">{c.companies} {c.companies === 1 ? 'company' : 'companies'} · {c.developers} developers</span>
+          <span className="small muted">View companies</span>
         </Link>
       ))}
     </div>

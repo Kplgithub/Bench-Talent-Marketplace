@@ -5,10 +5,10 @@ import { api, getSiteInfo, seoFor } from '@/lib/api';
 import { BRAND, SITE_URL } from '@/lib/brand';
 import { formatINR } from '@/lib/format';
 import { SearchBox } from '@/components/search-box';
-import { Icon, JsonLd, SectionHead, Skeleton, SkeletonCards, Stars } from '@/components/ui';
+import { Icon, JsonLd, SectionHead, SkeletonCards, Stars } from '@/components/ui';
 import { JdDemo } from '@/components/jd-demo';
 import { Cities, ComparisonTable, HeroPreview } from '@/components/home-extras';
-import { CompanyShowcase, CompanySlider, HireCard, Journey, RankedCompanies, RoleCards, SkillMeter, StatsBand, TechGrid } from '@/components/home-v3';
+import { CompanyShowcase, CompanySlider, HireCard, Journey, RankedCompanies, RoleCards, SkillMeter, TechGrid } from '@/components/home-v3';
 import './home.css';
 
 export const dynamic = 'force-dynamic';
@@ -76,15 +76,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 2. Live numbers */}
-      <section className="h-band">
-        <div className="container">
-          <Suspense fallback={<NumbersSkeleton />}>
-            <Numbers labels={c.numbers} />
-          </Suspense>
-        </div>
-      </section>
-
       {/* 3. Companies listing their bench, sliding */}
       {home.topCompanies.length > 0 && (
         <section className="h-sec h-sec-tight">
@@ -106,12 +97,12 @@ export default async function HomePage() {
 
       {/* 5. Skills on the bench (bars only) */}
       <section className="h-sec">
-        <div className="container h-split">
-          <div>
+        <div className="container">
+          <div className="h-head-row">
             <SectionHead title={c.skillsBench.title} text="The skills companies have the most developers free in right now. Pick one to see who is available." />
-            <Link href="/search" className="btn btn-outline">Search all developers <Icon name="arrow" size={16} /></Link>
+            <Link href="/search" className="btn btn-outline h-head-btn">Search all developers <Icon name="arrow" size={16} /></Link>
           </div>
-          <SkillMeter skills={home.skillCounts.slice(0, 10)} />
+          <SkillMeter skills={home.skillCounts.slice(0, 12)} />
         </div>
       </section>
 
@@ -158,7 +149,7 @@ export default async function HomePage() {
       <section className="h-sec">
         <div className="container">
           <SectionHead title={c.hireByRole.title} text={c.hireByRole.subtitle} />
-          <RoleCards roles={c.hireByRole.roles} counts={home.roleCounts} />
+          <RoleCards roles={c.hireByRole.roles} />
         </div>
       </section>
 
@@ -219,50 +210,67 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 9. Benefits for clients */}
-      <section className="section pattern">
-        <div className="container">
-          <SectionHead eyebrow="Clients" title={c.clientBenefits.title} text={c.clientBenefits.subtitle} />
-          <div className="grid grid-4">
-            {c.clientBenefits.points.map((p: any, i: number) => (
-              <div className="point" key={p.title}><span className="icon"><Icon name={(['chat', 'list', 'calendar', 'lock'] as const)[i % 4]} /></span><h3>{p.title}</h3><p>{p.body}</p></div>
-            ))}
+      {/* 9. Benefits for clients: illustration + point list */}
+      <section className="h-sec alt">
+        <div className="container h-clients">
+          <div className="h-clients-art">
+            <img src="/images/hire-developer.svg" alt="" width={520} height={400} loading="lazy" />
+            <div className="h-clients-badge"><Icon name="check" size={16} /> Free for clients</div>
+          </div>
+          <div>
+            <SectionHead eyebrow="Clients" title={c.clientBenefits.title} text={c.clientBenefits.subtitle} />
+            <ul className="h-clients-list">
+              {c.clientBenefits.points.map((p: any, i: number) => (
+                <li key={p.title}><span className="ic"><Icon name={(['chat', 'list', 'calendar', 'lock'] as const)[i % 4]} size={20} /></span><div><h3>{p.title}</h3><p>{p.body}</p></div></li>
+              ))}
+            </ul>
+            <Link href="/signup/client" className="btn btn-primary">Create a free client account <Icon name="arrow" size={16} /></Link>
           </div>
         </div>
       </section>
 
-      {/* 10. Benefits for companies */}
-      <section className="section alt">
+      {/* 10. Benefits for companies: dark band with one big tile */}
+      <section className="h-sec h-cos">
         <div className="container">
-          <SectionHead eyebrow="IT companies" title={c.companyBenefits.title} text={c.companyBenefits.subtitle} />
-          <div className="grid grid-4">
+          <div className="h-head-row">
+            <SectionHead eyebrow="IT companies" title={c.companyBenefits.title} text={c.companyBenefits.subtitle} />
+            <Link href="/signup/company" className="btn btn-copper h-head-btn">List your bench <Icon name="arrow" size={16} /></Link>
+          </div>
+          <div className="h-cos-grid">
             {c.companyBenefits.points.map((p: any, i: number) => (
-              <div className="point" key={p.title}><span className="icon"><Icon name={(['briefcase', 'search', 'users', 'star'] as const)[i % 4]} /></span><h3>{p.title}</h3><p>{p.body}</p></div>
+              <div className={`h-cos-tile ${i === 0 ? 'big' : ''}`} key={p.title}>
+                <span className="ic"><Icon name={(['briefcase', 'search', 'users', 'star'] as const)[i % 4]} size={i === 0 ? 26 : 20} /></span>
+                <h3>{p.title}</h3><p>{p.body}</p>
+                {i === 0 && <img src="/images/for-companies.svg" alt="" width={360} height={240} loading="lazy" />}
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* 11. How companies onboard */}
-      <section className="section">
+      {/* 11. How companies onboard: connected path */}
+      <section className="h-sec">
         <div className="container">
           <SectionHead eyebrow="Onboarding" title={c.companyOnboard.title} />
-          <div className="steps">
-            {c.companyOnboard.steps.map((s: any) => <div className="step" key={s.title}><h3>{s.title}</h3><p>{s.body}</p></div>)}
-          </div>
-          <div style={{ marginTop: 22 }}><Link href="/signup/company" className="btn btn-copper">List your bench <Icon name="arrow" size={16} /></Link></div>
+          <ol className="h-path">
+            {c.companyOnboard.steps.map((s: any, i: number) => (
+              <li key={s.title}><span className="n">{String(i + 1).padStart(2, '0')}</span><h3>{s.title}</h3><p>{s.body}</p></li>
+            ))}
+          </ol>
+          <div style={{ marginTop: 24 }}><Link href="/signup/company" className="btn btn-copper">List your bench <Icon name="arrow" size={16} /></Link></div>
         </div>
       </section>
 
-      {/* 14. Hire by experience level */}
-      <section className="section alt">
+      {/* 14. Hire by experience level: rising steps */}
+      <section className="h-sec alt">
         <div className="container">
-          <SectionHead title={c.hireByLevel.title} />
-          <div className="grid grid-3">
-            {c.hireByLevel.levels.map((l: any) => (
-              <Link key={l.slug} href={`/hire/level/${l.slug}`} className="point" style={{ display: 'block' }}>
+          <SectionHead title={c.hireByLevel.title} text="Pick the seniority you need. Each level opens the developers who fit it." />
+          <div className="h-levels">
+            {c.hireByLevel.levels.map((l: any, i: number) => (
+              <Link key={l.slug} href={`/hire/level/${l.slug}`} className={`h-level lv${i + 1}`}>
+                <span className="h-level-bars" aria-hidden="true">{[0, 1, 2].map((k) => <span key={k} className={k <= i ? 'on' : ''} />)}</span>
                 <h3>{l.title}</h3><p>{l.body}</p>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 12, color: 'var(--copper-2)', fontWeight: 600 }}>Browse <Icon name="arrow" size={14} /></span>
+                <span className="h-level-go">Browse {l.title.split(' ')[0].toLowerCase()} developers <Icon name="arrow" size={14} /></span>
               </Link>
             ))}
           </div>
@@ -351,25 +359,6 @@ export default async function HomePage() {
 }
 
 /* ---- Streamed, data-driven pieces (grey skeletons while they load) ---- */
-
-function NumbersSkeleton() {
-  return (
-    <div className="h-stats">
-      {[0, 1, 2].map((i) => <div className="h-stat" key={i}><Skeleton kind="title" style={{ width: 48, height: 48, borderRadius: 14 }} /><div style={{ flex: 1 }}><Skeleton kind="title" style={{ width: 70, height: 30 }} /><Skeleton kind="text" style={{ width: '80%' }} /></div></div>)}
-    </div>
-  );
-}
-
-async function Numbers({ labels }: { labels: any }) {
-  const s = await api<{ developers: number; companies: number; skills: number }>('/api/public/stats', { revalidate: 30 });
-  return (
-    <StatsBand items={[
-      { value: s.developers, label: labels.developersLabel, icon: 'users' },
-      { value: s.companies, label: labels.companiesLabel, icon: 'building' },
-      { value: s.skills, label: labels.skillsLabel, icon: 'bolt' },
-    ]} />
-  );
-}
 
 /** Every technology once: popular skills first, then the ones with a hire page. */
 function techList(home: HomeData) {

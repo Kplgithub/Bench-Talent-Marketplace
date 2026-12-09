@@ -50,5 +50,5 @@ test('signup rejects a free email and checks the company name against the work e
 
 test('the company slider shows companies on the home page', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.h-logo-card').first()).toBeVisible();
+  await expect(page.locator('.h-logo-box').first()).toBeVisible();
 });
