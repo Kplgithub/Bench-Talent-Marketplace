@@ -68,7 +68,7 @@ export function CompanySlider({ companies, logos = [] }: { companies: { id: stri
     return (
       <ul className="h-wall">
         {logos.map((l) => {
-          const img = <img src={l.url} alt={l.name} loading="lazy" />;
+          const img = <img src={`${l.url}?v=mono`} alt={l.name} loading="lazy" />;
           return (
             <li key={l.id}>
               {!l.link
@@ -89,7 +89,7 @@ export function CompanySlider({ companies, logos = [] }: { companies: { id: stri
         <li key={c.id}>
           <Link href={`/companies/${c.slug}`} className="h-logo-box" title={c.name}>
             {c.hasLogo
-              ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
+              ? <img src={`/api/public/companies/${c.slug}/logo?v=mono`} alt={c.name} loading="lazy" />
               : <span className="h-wordmark"><svg className="m" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">{markFor(i)}</svg><span className="t">{c.name}</span></span>}
           </Link>
         </li>

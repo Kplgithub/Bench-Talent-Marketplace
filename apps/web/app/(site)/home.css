@@ -387,10 +387,13 @@
 
 /* Company logo wall: static, each company once, one muted grey; colour comes back on hover. */
 .h-wall-title { text-align: center; font-family: var(--font-sans); font-size: 0.82rem; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin: 0 0 26px; }
-.h-wall { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 22px 56px; }
-.h-logo-box { display: inline-flex; align-items: center; justify-content: center; height: 56px; color: var(--muted-2); text-decoration: none; filter: grayscale(1); opacity: 0.85; transition: filter 0.2s, opacity 0.2s, color 0.2s; }
-.h-logo-box:hover { filter: none; opacity: 1; color: var(--ink); text-decoration: none; }
-.h-logo-box img { max-width: 160px; max-height: 48px; object-fit: contain; }
+.h-wall { --cols: 8; --gap: 28px; list-style: none; margin: 0 auto; padding: 0; max-width: 1180px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 30px var(--gap); }
+.h-wall > li { flex: 0 0 calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols)); display: flex; justify-content: center; min-width: 0; }
+/* One tone for every logo, like a press strip: light silhouettes on dark, dark silhouettes on light. */
+.h-logo-box { display: inline-flex; align-items: center; justify-content: center; height: 64px; width: 100%; color: var(--muted-2); text-decoration: none; filter: grayscale(1) brightness(0); opacity: 0.55; transition: opacity 0.2s; }
+:root[data-theme='dark'] .h-logo-box { filter: grayscale(1) brightness(0) invert(1); opacity: 0.6; }
+.h-logo-box:hover { opacity: 0.95; text-decoration: none; }
+.h-logo-box img { display: block; max-width: min(100%, 130px); width: auto; height: auto; max-height: 44px; object-fit: contain; }
 .h-wall-more { text-align: center; margin: 24px 0 0; }
-@media (max-width: 640px) { .h-wall { gap: 18px 28px; } .h-logo-box { height: 44px; } .h-logo-box img { max-width: 120px; max-height: 38px; } .h-wordmark .t { font-size: 1rem !important; } }
-.h-logo-box:has(img) { filter: none; opacity: 1; }
+@media (max-width: 1000px) { .h-wall { --cols: 4; } }
+@media (max-width: 640px) { .h-wall { --cols: 3; --gap: 20px; row-gap: 22px; } .h-logo-box { height: 44px; } .h-logo-box img { max-height: 30px; } .h-wordmark .t { font-size: 1rem !important; } }

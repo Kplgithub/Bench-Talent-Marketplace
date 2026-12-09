@@ -18,6 +18,7 @@
     "@aws-sdk/client-s3": "^3.1186.0",
     "@aws-sdk/s3-request-presigner": "^3.1186.0",
     "@benchhire/shared": "^1.0.0",
+    "sharp": "^0.35.6",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
