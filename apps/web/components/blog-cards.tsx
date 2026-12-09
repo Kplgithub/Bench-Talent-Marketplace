@@ -19,7 +19,7 @@ export function PostCard({ p, big }: { p: PostSummary; big?: boolean }) {
           <span>{formatDate(p.publishedAt)}</span>
           <span>{p.readingMinutes} min read</span>
         </div>
-        <h3>{p.title}</h3>
+        {big ? <h2>{p.title}</h2> : <h3>{p.title}</h3>}
         <p>{p.excerpt}</p>
       </div>
     </Link>
