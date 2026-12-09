@@ -43,7 +43,7 @@
 .hiw-choice { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 26px; color: var(--text); box-shadow: var(--shadow-sm); transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s; }
 .hiw-choice:hover { text-decoration: none; border-color: var(--ink-3); transform: translateY(-2px); box-shadow: var(--shadow); }
 .hiw-choice p { color: var(--muted); margin: 0 0 14px; }
-.hiw-choice-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--ink); color: var(--ivory); margin-bottom: 14px; }
+.hiw-choice-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--band); color: #f7f3ec; margin-bottom: 14px; }
 .hiw-choice.copper .hiw-choice-icon { background: var(--copper); color: #fff; }
 
 /* 4. Client steps */
@@ -54,7 +54,7 @@
 .hiw-steps h3, .hiw-vsteps h3 { display: flex; align-items: center; gap: 8px; font-size: 1.15rem; margin: 6px 0 4px; }
 .hiw-steps h3 svg { color: var(--copper); }
 .hiw-steps p, .hiw-vsteps p { margin: 0; color: var(--muted); }
-.hiw-step-num { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: var(--ivory); font-weight: 700; position: relative; z-index: 1; }
+.hiw-step-num { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--band); color: #f7f3ec; font-weight: 700; position: relative; z-index: 1; }
 .hiw-step-num.copper { background: var(--copper-soft); color: var(--copper-2); border: 1px solid #e6c6b2; }
 .hiw-client-photo { display: grid; gap: 16px; justify-items: start; }
 
@@ -65,7 +65,7 @@
 .hiw-bar-top span { font-family: var(--font-serif); font-size: 1.4rem; color: #e0a98a; }
 .hiw-bar-track { height: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); margin: 8px 0; overflow: hidden; }
 .hiw-bar-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c47a4f, #e0a98a); }
-.hiw-bar p { margin: 0; color: #b7bfcf; font-size: 0.95rem; }
+.hiw-bar p { margin: 0; color: #bdb8ae; font-size: 0.95rem; }
 
 /* 6. Company steps */
 .hiw-vsteps { list-style: none; padding: 0; margin: 22px 0 26px; display: grid; gap: 16px; }
@@ -83,9 +83,9 @@
 .hiw-pay { display: grid; gap: 18px; }
 .hiw-pay-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px; box-shadow: var(--shadow-sm); }
 .hiw-pay-card p { margin: 0; color: var(--muted); }
-.hiw-pay-card.highlight { background: var(--ink); border-color: var(--ink); }
+.hiw-pay-card.highlight { background: var(--band); border-color: var(--ink); }
 .hiw-pay-card.highlight h3 { color: #fff; }
-.hiw-pay-card.highlight p { color: #c9cfdb; }
+.hiw-pay-card.highlight p { color: #cbc6bc; }
 .hiw-pay-icon { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--copper-soft); color: var(--copper-2); margin-bottom: 14px; }
 .hiw-pay-card.highlight .hiw-pay-icon { background: var(--copper); color: #fff; }
 
@@ -123,13 +123,13 @@
 .hiw-faq summary::after { content: '+'; position: absolute; right: 0; top: 12px; font-size: 1.4rem; color: var(--copper); line-height: 1.2; }
 .hiw-faq details[open] summary::after { content: '\2212'; }
 .hiw-faq details p { margin: 0 0 16px; color: var(--muted); }
-.hiw-cta { position: relative; border-radius: 20px; overflow: hidden; background: var(--ink); }
+.hiw-cta { position: relative; border-radius: 20px; overflow: hidden; background: var(--band); }
 .hiw-cta .hiw-photo { border: 0; border-radius: 0; }
 .hiw-cta .hiw-photo img { aspect-ratio: 16 / 9; }
 .hiw-cta-body { padding: 26px 22px 30px; color: #e9e4da; }
 .hiw-cta-body h2 { color: #fff; }
-.hiw-cta-body p { margin: 0; color: #c9cfdb; }
-.hiw-btn-light { background: #fff; color: var(--ink); }
+.hiw-cta-body p { margin: 0; color: #cbc6bc; }
+.hiw-btn-light { background: #fff; color: var(--on-light); }
 .hiw-btn-light:hover { background: var(--ivory); }
 
 @media (max-width: 699px) {
@@ -164,7 +164,7 @@
   .hiw-timeline { grid-template-columns: repeat(4, 1fr); }
   .hiw-faq-wrap { grid-template-columns: 0.8fr 1.2fr; gap: 48px; }
   .hiw-cta .hiw-photo img { aspect-ratio: 21 / 9; }
-  .hiw-cta-body { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 56px; background: linear-gradient(90deg, rgba(20, 33, 61, 0.95) 0%, rgba(20, 33, 61, 0.85) 42%, rgba(20, 33, 61, 0) 75%); }
+  .hiw-cta-body { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 56px; background: linear-gradient(90deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.85) 42%, rgba(0, 0, 0, 0) 75%); }
   .hiw-cta-body > * { max-width: 520px; }
   .hiw-cta { background: none; }
 }

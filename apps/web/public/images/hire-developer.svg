@@ -5,22 +5,22 @@
   <path d="M30 392 H770" stroke="#e6ded0" stroke-width="2"/>
   <!-- desk -->
   <rect x="150" y="330" width="500" height="18" rx="6" fill="#b0643a"/>
-  <rect x="180" y="348" width="16" height="50" rx="4" fill="#14213d"/><rect x="604" y="348" width="16" height="50" rx="4" fill="#14213d"/>
+  <rect x="180" y="348" width="16" height="50" rx="4" fill="#141416"/><rect x="604" y="348" width="16" height="50" rx="4" fill="#141416"/>
   <!-- person -->
   <g transform="translate(330 120)">
-    <circle cx="70" cy="50" r="44" fill="#f3e4da" stroke="#14213d" stroke-width="3"/>
-    <path d="M26 46 a44 44 0 0 1 88 0 c-8 -26 -24 -38 -44 -38 c-20 0 -36 12 -44 38z" fill="#14213d"/>
-    <path d="M-10 210 V150 a80 80 0 0 1 160 0 V210z" fill="#14213d"/>
-    <path d="M-30 180 l40 -40 M170 180 l-40 -40" stroke="#14213d" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="70" cy="50" r="44" fill="#f3e4da" stroke="#141416" stroke-width="3"/>
+    <path d="M26 46 a44 44 0 0 1 88 0 c-8 -26 -24 -38 -44 -38 c-20 0 -36 12 -44 38z" fill="#141416"/>
+    <path d="M-10 210 V150 a80 80 0 0 1 160 0 V210z" fill="#141416"/>
+    <path d="M-30 180 l40 -40 M170 180 l-40 -40" stroke="#141416" stroke-width="30" stroke-linecap="round"/>
   </g>
   <!-- laptop -->
   <g transform="translate(300 250)">
-    <path d="M0 0 h200 v76 H0z" rx="8" fill="#1f2d4d"/>
-    <rect x="0" y="0" width="200" height="76" rx="8" fill="#1f2d4d"/>
+    <path d="M0 0 h200 v76 H0z" rx="8" fill="#26262b"/>
+    <rect x="0" y="0" width="200" height="76" rx="8" fill="#26262b"/>
     <rect x="10" y="8" width="180" height="60" rx="4" fill="#f7f3ec"/>
     <g fill="#c8c2b5"><rect x="22" y="20" width="90" height="6" rx="3"/><rect x="22" y="34" width="120" height="6" rx="3"/><rect x="22" y="48" width="70" height="6" rx="3"/></g>
     <rect x="130" y="18" width="48" height="12" rx="6" fill="#b0643a"/>
-    <path d="M-20 76 h240 l-8 12 H-12z" fill="#14213d"/>
+    <path d="M-20 76 h240 l-8 12 H-12z" fill="#141416"/>
   </g>
   <!-- match badge -->
   <g transform="translate(560 90)">
@@ -32,7 +32,7 @@
   <g transform="translate(100 220)">
     <rect x="0" y="0" width="170" height="90" rx="14" fill="#fff" stroke="#b0643a" stroke-width="2"/>
     <rect x="16" y="16" width="22" height="22" rx="5" fill="none" stroke="#b0643a" stroke-width="2.5"/><path d="M16 25 h22 M22 12 v8 M32 12 v8" stroke="#b0643a" stroke-width="2.5" stroke-linecap="round"/>
-    <rect x="48" y="18" width="100" height="9" rx="4.5" fill="#14213d"/>
+    <rect x="48" y="18" width="100" height="9" rx="4.5" fill="#141416"/>
     <rect x="16" y="52" width="130" height="7" rx="3.5" fill="#c8c2b5"/><rect x="16" y="66" width="80" height="7" rx="3.5" fill="#c8c2b5"/>
   </g>
 </svg>

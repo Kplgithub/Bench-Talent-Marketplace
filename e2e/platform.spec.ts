@@ -153,7 +153,10 @@ test.describe.serial('blog, hiring and platform features', () => {
   test('saved search alert can be turned on', async ({ page }) => {
     await login(page, 'client', '/client/searches');
     const box = page.getByLabel('Email alert').first();
+    // Wait for the save to finish before reloading, or the reload can beat the request.
+    const saved = page.waitForResponse((r) => r.url().includes('/alert') && r.request().method() === 'PUT');
     await box.check();
+    await saved;
     await expect(box).toBeChecked();
     await page.reload();
     await expect(page.getByLabel('Email alert').first()).toBeChecked();

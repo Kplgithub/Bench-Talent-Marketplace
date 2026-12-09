@@ -17,7 +17,7 @@ test('homepage redesign: JD typing option, no upload, company slider, tech tiles
   await page.getByRole('radio', { name: /type job description/i }).click();
   await expect(page.locator('.h-search textarea')).toBeVisible();
   await expect(page.locator('.h-logo-box').first()).toBeVisible();
-  await expect(page.locator('.h-tech img').first()).toBeVisible();
+  await expect(page.locator('.h-tech img:visible').first()).toBeVisible();
   await expect(page.locator('.h-meter-row').first()).not.toContainText(/developers?/i);
   await expect(page.locator('.h-dev').first()).toContainText('View profile');
   await expect(page.locator('main')).not.toContainText(/pricing/i);

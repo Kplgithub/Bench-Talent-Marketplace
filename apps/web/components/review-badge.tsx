@@ -6,7 +6,7 @@ import { reviewPlatform } from '@benchhire/shared';
 export interface ReviewSource { platform: string; name: string; url: string | null; count: number; rating: number }
 export interface ReviewBreakdown { total: number; rating: number; sources: ReviewSource[] }
 
-const SITE_COLOR = '#14213d';
+const SITE_COLOR = '#141416';
 
 /** Platform logo files in /public/icons/review. A platform without one keeps its letter mark. */
 const LOGOS: Record<string, string> = {

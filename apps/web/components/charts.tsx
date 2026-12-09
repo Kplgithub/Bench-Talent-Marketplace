@@ -10,7 +10,7 @@ export function LineChart({ labels, series, height = 220, formatValue = (v: numb
   const y = (v: number) => padT + (1 - v / max) * (h - padT - padB);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t));
   const step = Math.max(1, Math.ceil(labels.length / 8));
-  const colors = ['var(--copper)', 'var(--ink)', '#6b7a99'];
+  const colors = ['var(--copper)', 'var(--ink)', '#8b8b92'];
   return (
     <figure className="chart">
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={series.map((s) => `${s.name}: ${s.values.join(', ')}`).join('. ')} preserveAspectRatio="none">

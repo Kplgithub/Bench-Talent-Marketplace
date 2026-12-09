@@ -77,14 +77,13 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 3. Companies listing their bench, sliding */}
+      {/* 3. Companies on the platform, static logo wall */}
       {home.topCompanies.length > 0 && (
         <section className="h-sec h-sec-tight">
-          <div className="container h-head-row">
-            <h2 className="h-title-sm">Companies listing their bench right now</h2>
-            <Link href="/companies" className="h-link">All companies <Icon name="arrow" size={14} /></Link>
+          <div className="container">
+            <h2 className="h-wall-title">Some of the companies on BenchHire</h2>
+            <CompanySlider companies={home.topCompanies} />
           </div>
-          <CompanySlider companies={home.topCompanies} />
         </section>
       )}
 
@@ -198,7 +197,7 @@ export default async function HomePage() {
               <ul className="h-platform-tiers" aria-label="Experience levels">
                 <li><span className="dot" style={{ background: '#2a7048' }} />Junior<em>0-2 yrs</em></li>
                 <li className="on"><span className="dot" style={{ background: '#a35a32' }} />Mid-level<em>2-5 yrs</em><Icon name="check" size={15} /></li>
-                <li><span className="dot" style={{ background: '#14213d' }} />Senior<em>5+ yrs</em></li>
+                <li><span className="dot" style={{ background: 'var(--ink)' }} />Senior<em>5+ yrs</em></li>
               </ul>
             </div>
             <div className="h-platform-foot">
@@ -387,7 +386,7 @@ export default async function HomePage() {
           <p className="muted" style={{ fontSize: '1.1rem', maxWidth: 520, margin: '0 auto 24px' }}>{c.finalCta.subtitle}</p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
             <Link href="/search" className="btn btn-copper btn-lg">{c.finalCta.hireLabel}</Link>
-            <Link href="/signup/company" className="btn btn-lg" style={{ background: '#fff', color: 'var(--ink)' }}>{c.finalCta.listLabel}</Link>
+            <Link href="/signup/company" className="btn btn-lg" style={{ background: '#fff', color: 'var(--on-light)' }}>{c.finalCta.listLabel}</Link>
           </div>
         </div>
       </section>

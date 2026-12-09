@@ -1,9 +1,9 @@
 /** A generated cover for articles with no uploaded image: palette and motif come from the slug, so every article looks different but stable. */
 const PALETTES: [string, string, string][] = [
-  ['#14213d', '#27406e', '#c8794a'],
-  ['#1b2a41', '#324a5f', '#e0a96d'],
-  ['#2b2d42', '#4a4e69', '#d9886a'],
-  ['#102a43', '#1f5f7a', '#f0b67f'],
+  ['#141416', '#3a2a20', '#c8794a'],
+  ['#232327', '#3c3c43', '#e0a96d'],
+  ['#1c1c20', '#4a3a30', '#d9886a'],
+  ['#1a1a1e', '#2f2f35', '#f0b67f'],
   ['#2a1f2d', '#5b3a5c', '#e8a07a'],
   ['#18332f', '#2f6b5e', '#e3b273'],
 ];

@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-labelledby="t">
   <title id="t">A shield with a lock, with hidden phone and email details beside it</title>
   <rect x="10" y="10" width="380" height="380" rx="40" fill="#f1ebe0"/>
-  <path d="M200 50 L310 86 V190 C310 262 262 316 200 346 C138 316 90 262 90 190 V86z" fill="#14213d"/>
-  <path d="M200 76 L288 104 V190 C288 246 250 290 200 316 C150 290 112 246 112 190 V104z" fill="#1f2d4d"/>
+  <path d="M200 50 L310 86 V190 C310 262 262 316 200 346 C138 316 90 262 90 190 V86z" fill="#141416"/>
+  <path d="M200 76 L288 104 V190 C288 246 250 290 200 316 C150 290 112 246 112 190 V104z" fill="#26262b"/>
   <rect x="166" y="184" width="68" height="54" rx="10" fill="#f7f3ec"/>
   <path d="M178 184 v-16 a22 22 0 0 1 44 0 v16" fill="none" stroke="#f7f3ec" stroke-width="10"/>
   <circle cx="200" cy="208" r="7" fill="#b0643a"/><rect x="197" y="208" width="6" height="14" rx="3" fill="#b0643a"/>
