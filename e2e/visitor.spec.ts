@@ -42,7 +42,8 @@ test('text search ranks by match percent and hides company names from visitors',
   const cards = page.locator('.dev-card');
   await expect(cards.first()).toBeVisible();
   await expect(cards.first().locator('.fd-match')).toContainText('%');
-  const body = await page.locator('main').innerText();
+  // Developer results never show the employing company to visitors (the public top-rated companies section further down may).
+  const body = await page.locator('.fd-results').innerText();
   expect(body).not.toContain('Nimbus Softworks');
   expect(body).not.toContain('Kestrel Digital');
 });
@@ -116,4 +117,15 @@ test('find developers: skill or typed JD, no upload, filters and tech links', as
   await page.getByRole('radio', { name: 'Search by skill' }).click();
   await page.getByRole('radio', { name: 'Senior' }).check();
   await expect(page).toHaveURL(/level=senior/);
+});
+
+test('find developers: role, level, why-bench, top companies and FAQ sections', async ({ page }) => {
+  await page.goto('/search');
+  await expect(page.locator('.fd-page .h-role').first()).toBeVisible();
+  await expect(page.locator('a.fd-level')).toHaveCount(3);
+  await expect(page.locator('.fd-why-media img')).toHaveAttribute('src', /\/photos\//);
+  await expect(page.locator('.fd-page .h-company').first()).toBeVisible();
+  await expect(page.locator('.fd-page .faq details')).toHaveCount(6);
+  const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
+  expect(ld.join('')).toContain('FAQPage');
 });

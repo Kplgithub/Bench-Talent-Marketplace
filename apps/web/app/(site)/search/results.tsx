@@ -206,9 +206,13 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, i
             <div className="grid"><SkeletonCards n={4} /></div>
           ) : results ? (
             results.total === 0 ? (
-              <div className="empty">
-                <h3>No developers matched yet</h3>
-                <p className="muted" style={{ margin: 0 }}>Try a broader skill, fewer years of experience, or <Link href="/post-requirement">post a requirement</Link> and companies will reach out.</p>
+              <div className="fd-empty">
+                <span className="fd-empty-icon"><Icon name="search" size={26} /></span>
+                <div>
+                  <h3>No developers matched yet</h3>
+                  <p>Try a broader skill or fewer years of experience. Or post your requirement free, and companies with matching developers will send proposals.</p>
+                </div>
+                <Link href="/post-requirement" className="btn btn-copper">Post a requirement <Icon name="arrow" size={16} /></Link>
               </div>
             ) : (
               <>
