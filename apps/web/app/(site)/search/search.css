@@ -152,3 +152,4 @@
 .fd-empty-icon { width: 56px; height: 56px; border-radius: 16px; background: var(--copper-soft); color: var(--copper-2); display: grid; place-items: center; }
 .fd-empty h3 { margin: 0 0 4px; color: var(--ink); }
 .fd-empty p { margin: 0; color: var(--muted); }
+:root[data-theme='dark'] .fd-page a.fd-level-3 { background: var(--band-3); border-color: var(--line-2); }

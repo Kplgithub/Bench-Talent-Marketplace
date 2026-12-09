@@ -15,15 +15,20 @@ const LOGOS: Record<string, string> = {
   g2: '/icons/review/g2.svg',
   upwork: '/icons/review/upwork.svg',
   designrush: '/icons/review/designrush.png',
+  accelfied: '/icons/review/accelfied.svg',
+  goodfirms: '/icons/review/goodfirms.png',
+  clutch: '/icons/review/clutch.png',
 };
+/** Logos that already sit on their own dark square fill the whole circle instead of a small white one. */
+const FULL_BLEED = new Set(['clutch']);
 
 /** Round mark for a review platform: its logo on a white circle, or a letter in the platform's colour. */
 export function PlatformMark({ platform, name, size = 28 }: { platform: string; name: string; size?: number }) {
   const logo = LOGOS[platform];
   if (logo) {
     return (
-      <span className="platform-mark has-logo" aria-hidden="true" style={{ width: size, height: size }}>
-        <img src={logo} alt="" width={Math.round(size * 0.62)} height={Math.round(size * 0.62)} loading="lazy" decoding="async" />
+      <span className={`platform-mark has-logo${FULL_BLEED.has(platform) ? ' is-full' : ''}`} aria-hidden="true" style={{ width: size, height: size }}>
+        <img src={logo} alt="" width={FULL_BLEED.has(platform) ? size : Math.round(size * 0.62)} height={FULL_BLEED.has(platform) ? size : Math.round(size * 0.62)} loading="lazy" decoding="async" />
       </span>
     );
   }
