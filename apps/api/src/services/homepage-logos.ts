@@ -16,7 +16,7 @@ export function serializeLogo(r: any) {
 export async function publicLogoWall() {
   const [heading, rows] = await Promise.all([
     logoWallHeading(),
-    q(`SELECT id, name, link, position, visible FROM homepage_logos WHERE visible ORDER BY position, created_at`),
+    q(`SELECT id, name, link, position, visible FROM homepage_logos WHERE visible ORDER BY position, created_at LIMIT 16`),
   ]);
   return { heading, logos: rows.map((r) => ({ id: r.id, name: r.name, link: r.link, url: `/api/public/homepage-logos/${r.id}` })) };
 }

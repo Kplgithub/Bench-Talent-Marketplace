@@ -69,13 +69,32 @@ adminRouter.get('/companies', requireAdmin('companies'), async (req, res) => {
   const where: string[] = [];
   if (status) { params.push(status); where.push(`c.status=$${params.length}`); }
   if (search) { params.push(search); where.push(`(c.name ILIKE $${params.length} OR c.work_email ILIKE $${params.length})`); }
+  if (req.query.homepage === '1') where.push('c.on_homepage');
   const rows = await q(
     `SELECT c.*, u.email AS owner_email, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status<>'removed') AS developer_count, COUNT(*) OVER() AS total
        FROM companies c JOIN users u ON u.id=c.owner_user_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY (c.status='pending') DESC, c.created_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
     params,
   );
-  res.json({ total: Number(rows[0]?.total ?? 0), companies: rows.map(adminCompany) });
+  const picked = await one<{ n: string }>('SELECT COUNT(*) AS n FROM companies WHERE on_homepage');
+  res.json({ total: Number(rows[0]?.total ?? 0), onHomepage: Number(picked?.n ?? 0), homepageMax: HOMEPAGE_MAX, companies: rows.map(adminCompany) });
+});
+
+const HOMEPAGE_MAX = 16;
+
+/** Tick or untick a company for the homepage logo strip. */
+adminRouter.post('/companies/:id/homepage', requireAdmin('companies'), async (req, res) => {
+  const { on } = z.object({ on: z.boolean() }).parse(req.body);
+  const c = await one('SELECT id, logo_key, status, on_homepage FROM companies WHERE id=$1', [req.params.id]);
+  if (!c) throw notFound();
+  if (on && !c.on_homepage) {
+    if (!c.logo_key) throw badRequest('This company has no logo yet. Upload a logo first.');
+    if (c.status !== 'approved') throw badRequest('Only approved companies can be shown on the homepage.');
+    const n = await one<{ n: string }>('SELECT COUNT(*) AS n FROM companies WHERE on_homepage');
+    if (Number(n?.n ?? 0) >= HOMEPAGE_MAX) throw badRequest(`The homepage shows ${HOMEPAGE_MAX} companies. Untick one first.`);
+  }
+  await q('UPDATE companies SET on_homepage=$2 WHERE id=$1', [c.id, on]);
+  res.json({ ok: true });
 });
 
 function adminCompany(c: any) {
@@ -84,7 +103,7 @@ function adminCompany(c: any) {
     teamSize: c.team_size, technologies: c.technologies, yearsInBusiness: c.years_in_business, about: c.about, status: c.status, verified: c.verified, completeness: c.completeness,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, strength: Number(c.strength), developerCount: Number(c.developer_count ?? 0), createdAt: c.created_at, approvedAt: c.approved_at, ownerEmail: c.owner_email,
     verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key },
-    featuredUntil: c.featured_until,
+    featuredUntil: c.featured_until, onHomepage: !!c.on_homepage, hasLogo: !!c.logo_key,
   };
 }
 

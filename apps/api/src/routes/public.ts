@@ -11,6 +11,7 @@ import { jdFileToText, logSearch, parseQuery, searchDevelopers } from '../servic
 import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
 import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
 import { publicLogoWall } from '../services/homepage-logos';
+import { monoLogo } from '../services/logo-mono';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -71,8 +72,10 @@ publicRouter.get('/home', async (req, res) => {
          FROM companies c LEFT JOIN developers d ON d.company_id=c.id WHERE c.status='approved' AND c.location IS NOT NULL AND c.location<>'' GROUP BY c.location ORDER BY developers DESC, companies DESC, c.location LIMIT 12`),
     one(`SELECT c.*, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count FROM companies c WHERE c.status='approved' ORDER BY c.strength DESC, c.name LIMIT 1`),
     publicLogoWall(),
+    // Companies the admin ticked for the homepage; until any are ticked, the strongest companies that have a logo.
     q(`SELECT c.id, c.name, c.slug, c.verified, c.logo_key FROM companies c WHERE c.status='approved' AND c.logo_key IS NOT NULL
-        ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 24`),
+          AND (c.on_homepage OR NOT EXISTS (SELECT 1 FROM companies x WHERE x.on_homepage AND x.status='approved' AND x.logo_key IS NOT NULL))
+        ORDER BY c.on_homepage DESC, (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 16`),
   ]);
   res.json({
     content: home,
@@ -262,26 +265,33 @@ publicRouter.get('/companies/:slug', async (req, res) => {
   });
 });
 
+/** Sends a stored logo. With ?v=mono, the flat background is removed for the one-tone homepage strip. */
+async function sendLogo(req: any, res: any, key: string) {
+  const { getFile, MIME } = await import('../lib/storage');
+  const f = await getFile(key);
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('cache-control', 'public, max-age=3600');
+  if (req.query.v === 'mono') {
+    try {
+      res.setHeader('content-type', 'image/png');
+      return res.send(await monoLogo(key, f.body));
+    } catch { /* fall through to the original */ }
+  }
+  res.setHeader('content-type', MIME[key.slice(key.lastIndexOf('.'))] ?? 'application/octet-stream');
+  res.send(f.body);
+}
+
 publicRouter.get('/homepage-logos/:id', async (req, res) => {
   if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw notFound();
   const r = await one('SELECT logo_key FROM homepage_logos WHERE id=$1 AND visible', [req.params.id]);
   if (!r) throw notFound();
-  const { getFile, MIME } = await import('../lib/storage');
-  const f = await getFile(r.logo_key);
-  res.setHeader('content-type', MIME[r.logo_key.slice(r.logo_key.lastIndexOf('.'))] ?? 'application/octet-stream');
-  res.setHeader('x-content-type-options', 'nosniff');
-  res.setHeader('cache-control', 'public, max-age=3600');
-  res.send(f.body);
+  await sendLogo(req, res, r.logo_key);
 });
 
 publicRouter.get('/companies/:slug/logo', async (req, res) => {
   const c = await one('SELECT logo_key FROM companies WHERE slug=$1', [req.params.slug]);
   if (!c?.logo_key) throw notFound();
-  const { getFile, MIME } = await import('../lib/storage');
-  const f = await getFile(c.logo_key);
-  res.setHeader('content-type', MIME[c.logo_key.slice(c.logo_key.lastIndexOf('.'))] ?? 'application/octet-stream');
-  res.setHeader('cache-control', 'public, max-age=3600');
-  res.send(f.body);
+  await sendLogo(req, res, c.logo_key);
 });
 
 /* ---------------- Contact ---------------- */
