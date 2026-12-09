@@ -194,7 +194,7 @@ export default async function HomePage() {
               <div><p><strong>Details shared only on approval.</strong> Clients shortlist, the company approves, then contact details open. If a developer is not hired, part of the fee comes back.</p><Link href="/how-it-works">How hiring works <Icon name="arrow" size={14} /></Link></div>
             </div>
             <div className="h-platform-media">
-              <img src="/photos/team-lounge-1200.webp" srcSet="/photos/team-lounge-640.webp 640w, /photos/team-lounge-1200.webp 1200w" sizes="(max-width: 960px) 100vw, 600px" alt="A development team working together in an office" width={1200} height={800} loading="lazy" />
+              <img src="/photos/team-lounge-1200.webp" srcSet="/photos/team-lounge-640.webp 640w, /photos/team-lounge-1200.webp 1200w, /photos/team-lounge-1600.webp 1600w" sizes="(max-width: 1240px) 92vw, 1150px" alt="A development team working together in an office" width={1200} height={800} loading="lazy" />
               <ul className="h-platform-tiers" aria-label="Experience levels">
                 <li><span className="dot" style={{ background: '#2a7048' }} />Junior<em>0-2 yrs</em></li>
                 <li className="on"><span className="dot" style={{ background: '#a35a32' }} />Mid-level<em>2-5 yrs</em><Icon name="check" size={15} /></li>
