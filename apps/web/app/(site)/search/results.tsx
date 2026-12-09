@@ -17,7 +17,7 @@ const QUICK = ['React developer', 'Java Spring Boot, 5 years', 'Flutter develope
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 /** One developer as a wide row. The whole row opens the profile (visitors are sent to sign in). */
-export function DevRow({ d, label }: { d: DevSummary; label?: string }) {
+export function DevRow({ d, label, showMatch = true }: { d: DevSummary; label?: string; showMatch?: boolean }) {
   return (
     <Link href={`/developers/${d.id}`} className={`dev-card fd-row ${label ? 'is-best' : ''}`}>
       <span className="fd-avatar" aria-hidden="true">{initials(d.name)}</span>
@@ -40,7 +40,7 @@ export function DevRow({ d, label }: { d: DevSummary; label?: string }) {
         <div><dt>Start</dt><dd>{d.availability ? <span className={d.availability.availableNow ? 'avail now' : 'avail'}>{availabilityText(d.availability)}</span> : 'Ask the company'}</dd></div>
       </dl>
       <div className="fd-side">
-        {d.matchPercent !== undefined && (
+        {showMatch && d.matchPercent !== undefined && (
           <span className="fd-match" style={{ ['--m' as string]: `${d.matchPercent}%` }} aria-label={`${d.matchPercent}% match`}><b>{d.matchPercent}%</b><small>match</small></span>
         )}
         <span className="fd-open">View profile <Icon name="arrow" size={14} /></span>
@@ -112,6 +112,7 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, i
   }
 
   const p = results?.parsed;
+  const searched = !!(p && (p.skills.length > 0 || p.role || p.minYears !== null));
   const anyFilter = !!(filters.budget || filters.available || filters.engagement || filters.level);
 
   return (
@@ -213,20 +214,20 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, i
               <>
                 {results.bestFit.length > 0 && (
                   <section className="fd-group">
-                    <h3 className="fd-group-title"><span>Best fit</span></h3>
-                    <div className="fd-list">{results.bestFit.map((d) => <DevRow key={d.id} d={d} label="Best fit" />)}</div>
+                    <h3 className="fd-group-title"><span>{searched ? 'Best fit' : 'Available now'}</span></h3>
+                    <div className="fd-list">{results.bestFit.map((d) => <DevRow key={d.id} d={d} label={searched ? 'Best fit' : undefined} showMatch={searched} />)}</div>
                   </section>
                 )}
                 {results.top5.length > 0 && (
                   <section className="fd-group">
-                    <h3 className="fd-group-title"><span>Next best</span></h3>
-                    <div className="fd-list">{results.top5.map((d) => <DevRow key={d.id} d={d} />)}</div>
+                    <h3 className="fd-group-title"><span>{searched ? 'Next best' : 'More developers'}</span></h3>
+                    <div className="fd-list">{results.top5.map((d) => <DevRow key={d.id} d={d} showMatch={searched} />)}</div>
                   </section>
                 )}
                 {results.rest.length > 0 && (
                   <section className="fd-group">
                     <h3 className="fd-group-title"><span>More matches</span></h3>
-                    <div className="fd-list">{results.rest.map((d) => <DevRow key={d.id} d={d} />)}</div>
+                    <div className="fd-list">{results.rest.map((d) => <DevRow key={d.id} d={d} showMatch={searched} />)}</div>
                   </section>
                 )}
                 <div className="pagination">

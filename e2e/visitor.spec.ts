@@ -35,6 +35,7 @@ test('homepage developer card sends a visitor to login and back to the profile',
 
 test('text search ranks by match percent and hides company names from visitors', async ({ page }) => {
   await page.goto('/');
+  await page.waitForLoadState('networkidle');
   await page.fill('input[name=q]', 'Hire Angular developer 4 years');
   await page.press('input[name=q]', 'Enter');
   await page.waitForURL(/\/search\?/);
@@ -100,7 +101,7 @@ test('hire page: photo hero, deep sections, rate table and post-role form', asyn
 test('hire page without deep content still renders shared sections', async ({ page }) => {
   await page.goto('/hire/docker');
   await expect(page.locator('.hp-hero h1')).toContainText('Docker');
-  await expect(page.locator('.hp-card').first()).toBeVisible();
+  await expect(page.locator('.hp-tile').first()).toBeVisible();
   await expect(page.locator('.faq details').first()).toBeVisible();
 });
 

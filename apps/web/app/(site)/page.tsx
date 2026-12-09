@@ -71,7 +71,7 @@ export default async function HomePage() {
             </ul>
           </div>
           <div className="h-hero-visual">
-            <img className="h-hero-art" src="/images/hero-art.svg" alt="" width={800} height={560} loading="eager" decoding="async" />
+            <img className="h-hero-art h-hero-photo" src="/photos/two-developers-1200.webp" srcSet="/photos/two-developers-640.webp 640w, /photos/two-developers-1200.webp 1200w" sizes="(max-width: 960px) 100vw, 500px" alt="Two developers reviewing code together" width={1200} height={801} fetchPriority="high" decoding="async" />
             <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
           </div>
         </div>
@@ -194,7 +194,7 @@ export default async function HomePage() {
               <div><p><strong>Details shared only on approval.</strong> Clients shortlist, the company approves, then contact details open. If a developer is not hired, part of the fee comes back.</p><Link href="/how-it-works">How hiring works <Icon name="arrow" size={14} /></Link></div>
             </div>
             <div className="h-platform-media">
-              <img src="/images/company-dashboard.svg" alt="" width={800} height={500} loading="lazy" />
+              <img src="/photos/team-lounge-1200.webp" srcSet="/photos/team-lounge-640.webp 640w, /photos/team-lounge-1200.webp 1200w" sizes="(max-width: 960px) 100vw, 600px" alt="A development team working together in an office" width={1200} height={800} loading="lazy" />
               <ul className="h-platform-tiers" aria-label="Experience levels">
                 <li><span className="dot" style={{ background: '#2a7048' }} />Junior<em>0-2 yrs</em></li>
                 <li className="on"><span className="dot" style={{ background: '#a35a32' }} />Mid-level<em>2-5 yrs</em><Icon name="check" size={15} /></li>
@@ -251,7 +251,7 @@ export default async function HomePage() {
       <section className="h-sec alt">
         <div className="container h-clients">
           <div className="h-clients-art">
-            <img src="/images/hire-developer.svg" alt="" width={520} height={400} loading="lazy" />
+            <img className="h-clients-photo" src="/photos/client-meeting-1200.webp" srcSet="/photos/client-meeting-640.webp 640w, /photos/client-meeting-1200.webp 1200w" sizes="(max-width: 960px) 100vw, 520px" alt="A client team meeting about a new hire" width={1200} height={801} loading="lazy" />
             <div className="h-clients-badge"><Icon name="check" size={16} /> Free for clients</div>
           </div>
           <div>

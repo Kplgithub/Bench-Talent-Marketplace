@@ -88,7 +88,7 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
               <Link href={postHref} className="btn btn-copper">Post a {s.name} requirement <Icon name="arrow" size={16} /></Link>
               <a href="#profiles" className="btn hp-btn-ghost">See profiles</a>
             </div>
-            <p className="hp-note">Posting is free. Companies with matching developers send proposals, usually within a day or two.</p>
+            <p className="hp-hero-note">Posting is free. Companies with matching developers send proposals, usually within a day or two.</p>
             {C && (
               <div className="hp-chips-wrap">
                 <span className="hp-chips-label">Name any of these in your requirement</span>
@@ -150,10 +150,10 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
             <p className="hp-kicker">Kinds of work</p>
             <h2>{C?.work.title ?? `What ${s.name} developers on the bench work on`}</h2>
             <p className="hp-sub">{C?.work.intro ?? L.sections[0]?.paragraphs[0]}</p>
-            <div className="hp-cards">
+            <div className="hp-tiles">
               {work.map((w, i) => (
-                <div key={w.title} className="hp-card">
-                  <span className="hp-card-num">{String(i + 1).padStart(2, '0')}</span>
+                <div key={w.title} className="hp-tile">
+                  <span className="hp-tile-num">{String(i + 1).padStart(2, '0')}</span>
                   <h3>{w.title}</h3>
                   {w.text !== w.title && <p>{w.text}</p>}
                 </div>
@@ -266,14 +266,14 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
           <div className="container">
             <p className="hp-kicker">Hiring around {s.name}</p>
             <h2>Skills to hire alongside {s.name}</h2>
-            <div className="hp-cards">
+            <div className="hp-tiles">
               {alongside.map((a) => {
                 const slug = relatedSlug.get(a.title.toLowerCase());
                 return (
-                  <div key={a.title} className="hp-card">
+                  <div key={a.title} className="hp-tile">
                     <h3>{a.title}</h3>
                     <p>{a.text}</p>
-                    {slug && <Link href={`/hire/${slug}`} className="hp-card-link">Hire {a.title} developers <Icon name="arrow" size={14} /></Link>}
+                    {slug && <Link href={`/hire/${slug}`} className="hp-tile-link">Hire {a.title} developers <Icon name="arrow" size={14} /></Link>}
                   </div>
                 );
               })}

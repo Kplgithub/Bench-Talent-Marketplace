@@ -22,7 +22,7 @@
 .hp-hero-cta { display: flex; gap: 10px; flex-wrap: wrap; }
 .hp-btn-ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); }
 .hp-btn-ghost:hover { background: rgba(255,255,255,.08); color: #fff; }
-.hp-note { font-size: .85rem; color: #98a3b9; margin: 12px 0 0; }
+.hp-hero-note { font-size: .85rem; color: #98a3b9; margin: 12px 0 0; }
 .hp-chips-wrap { margin-top: 22px; }
 .hp-chips-label { display: block; font-size: .8rem; color: #98a3b9; margin-bottom: 8px; }
 .hp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -48,15 +48,15 @@
 .hp-ask strong { color: var(--copper-2); }
 
 /* Cards */
-.hp-cards { display: grid; gap: 14px; }
-@media (min-width: 640px) { .hp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1000px) { .hp-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.hp-card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 20px; position: relative; transition: border-color .15s, transform .15s; }
-.hp-card:hover { border-color: var(--copper); transform: translateY(-2px); }
-.hp-card h3 { margin: 0 0 6px; font-size: 1.05rem; }
-.hp-card p { margin: 0; color: var(--muted); font-size: .94rem; }
-.hp-card-num { display: inline-block; font-family: var(--font-serif); color: var(--copper); font-size: 1.4rem; margin-bottom: 6px; }
-.hp-card-link { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; font-weight: 600; color: var(--copper-2); text-decoration: none !important; font-size: .9rem; }
+.hp-tiles { display: grid; gap: 14px; }
+@media (min-width: 640px) { .hp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .hp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.hp-tile { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 20px; position: relative; transition: border-color .15s, transform .15s; }
+.hp-tile:hover { border-color: var(--copper); transform: translateY(-2px); }
+.hp-tile h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.hp-tile p { margin: 0; color: var(--muted); font-size: .94rem; }
+.hp-tile-num { display: inline-block; font-family: var(--font-serif); color: var(--copper); font-size: 1.4rem; margin-bottom: 6px; }
+.hp-tile-link { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; font-weight: 600; color: var(--copper-2); text-decoration: none !important; font-size: .9rem; }
 
 /* Tables */
 .hp-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
