@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { ADMIN_PERMISSIONS, slugify } from '@benchhire/shared';
 import { hashPassword, requireAdmin } from '../lib/auth';
 import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { DEFAULT_BILLING, getBilling, putSetting } from '../lib/settings';
+import { DEFAULT_LOGO_WALL_HEADING, logoWallHeading, serializeLogo } from '../services/homepage-logos';
 import { sendLater } from '../lib/email';
 import { config } from '../config';
 import { CONTENT_DEFAULTS, DEFAULT_SITE, getContent, getSiteSettings, putContent } from '../services/content';
@@ -16,7 +18,7 @@ import { refreshSearchVector, devForOwner } from '../services/developers';
 import { executeRefund, processDueSlots } from '../services/billing';
 import { shapeMessage } from '../services/chat';
 import { blogAdminRouter } from './blog-admin';
-import { getFile, MIME } from '../lib/storage';
+import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
 import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
 import { toCsv } from '../services/blog';
 
@@ -617,5 +619,73 @@ adminRouter.post('/screenings/:id/complete', requireAdmin('companies'), async (r
   if (!r) throw notFound('Screening not found or not paid yet.');
   const [client, dev] = await Promise.all([one('SELECT name, email FROM users WHERE id=$1', [r.client_user_id]), one('SELECT name FROM developers WHERE id=$1', [r.developer_id])]);
   if (client) sendLater('screening_ready', client.email, { name: client.name, developerName: dev?.name ?? 'the developer', videoUrl: b.videoUrl, questions: b.questions, note: b.note ?? '', screeningUrl: `${config.publicSiteUrl}/client/screening` });
+  res.json({ ok: true });
+});
+
+/* ---------------- Homepage logos ---------------- */
+
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
+const logoLink = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((v) => v === '' || v.startsWith('/') || /^https?:\/\/[^\s]+$/i.test(v), 'Link must start with https:// or /')
+  .transform((v) => v || null);
+const logoFields = z.object({
+  name: z.string().trim().min(1, 'Enter the company name.').max(120),
+  link: logoLink.optional(),
+  position: z.coerce.number().int().min(0).max(100000).optional(),
+  visible: z.union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')]).optional(),
+});
+
+adminRouter.get('/homepage-logos', requireAdmin('content'), async (_req, res) => {
+  const rows = await q('SELECT id, name, link, position, visible FROM homepage_logos ORDER BY position, created_at');
+  res.json({ heading: await logoWallHeading(), defaultHeading: DEFAULT_LOGO_WALL_HEADING, logos: rows.map(serializeLogo) });
+});
+
+adminRouter.put('/homepage-logos/heading', requireAdmin('content'), async (req, res) => {
+  const { heading } = z.object({ heading: z.string().trim().max(120) }).parse(req.body);
+  await putSetting('logo_wall', { heading });
+  res.json({ heading: await logoWallHeading() });
+});
+
+async function readLogoFile(file: Express.Multer.File | undefined) {
+  if (!file) return null;
+  const ext = sniff(file.buffer);
+  if (!ext || !['.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload a PNG, JPG or WebP image.');
+  const key = newKey('homepage-logos', ext);
+  await putFile(key, file.buffer, MIME[ext]);
+  return key;
+}
+
+adminRouter.post('/homepage-logos', requireAdmin('content'), logoUpload.single('file'), async (req, res) => {
+  const b = logoFields.parse(req.body);
+  if (!req.file) throw badRequest('Choose a logo image.');
+  const key = await readLogoFile(req.file);
+  const pos = b.position ?? Number((await one<{ n: number }>('SELECT COALESCE(MAX(position), 0) + 10 AS n FROM homepage_logos'))?.n ?? 10);
+  const r = await one(
+    'INSERT INTO homepage_logos (name, link, logo_key, position, visible) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, link, position, visible',
+    [b.name, b.link ?? null, key, pos, b.visible ?? true],
+  );
+  res.status(201).json({ logo: serializeLogo(r) });
+});
+
+adminRouter.put('/homepage-logos/:id', requireAdmin('content'), logoUpload.single('file'), async (req, res) => {
+  const cur = await one('SELECT * FROM homepage_logos WHERE id=$1', [req.params.id]);
+  if (!cur) throw notFound();
+  const b = logoFields.partial().parse(req.body);
+  const key = await readLogoFile(req.file);
+  const r = await one(
+    `UPDATE homepage_logos SET name=$2, link=$3, position=$4, visible=$5, logo_key=$6 WHERE id=$1 RETURNING id, name, link, position, visible`,
+    [cur.id, b.name ?? cur.name, b.link === undefined ? cur.link : b.link, b.position ?? cur.position, b.visible ?? cur.visible, key ?? cur.logo_key],
+  );
+  if (key) await deleteFile(cur.logo_key);
+  res.json({ logo: serializeLogo(r) });
+});
+
+adminRouter.delete('/homepage-logos/:id', requireAdmin('content'), async (req, res) => {
+  const cur = await one('DELETE FROM homepage_logos WHERE id=$1 RETURNING logo_key', [req.params.id]);
+  if (!cur) throw notFound();
+  await deleteFile(cur.logo_key);
   res.json({ ok: true });
 });

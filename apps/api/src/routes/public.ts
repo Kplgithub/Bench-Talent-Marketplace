@@ -10,6 +10,7 @@ import { allSkills } from '../services/skills';
 import { jdFileToText, logSearch, parseQuery, searchDevelopers } from '../services/search';
 import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
 import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
+import { publicLogoWall } from '../services/homepage-logos';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -43,7 +44,7 @@ publicRouter.get('/content/:key', async (req, res) => {
 });
 
 publicRouter.get('/home', async (req, res) => {
-  const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills, skillCounts, roleCounts, cities, spotlight] = await Promise.all([
+  const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills, skillCounts, roleCounts, cities, spotlight, logoWall, wallCompanies] = await Promise.all([
     getContent('home'),
     getContent('faq'),
     getContent('testimonials'),
@@ -69,6 +70,9 @@ publicRouter.get('/home', async (req, res) => {
     q(`SELECT c.location, COUNT(DISTINCT c.id) AS companies, COUNT(d.id) FILTER (WHERE d.status='listed') AS developers
          FROM companies c LEFT JOIN developers d ON d.company_id=c.id WHERE c.status='approved' AND c.location IS NOT NULL AND c.location<>'' GROUP BY c.location ORDER BY developers DESC, companies DESC, c.location LIMIT 12`),
     one(`SELECT c.*, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count FROM companies c WHERE c.status='approved' ORDER BY c.strength DESC, c.name LIMIT 1`),
+    publicLogoWall(),
+    q(`SELECT c.id, c.name, c.slug, c.verified, c.logo_key FROM companies c WHERE c.status='approved' AND c.logo_key IS NOT NULL
+        ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 24`),
   ]);
   res.json({
     content: home,
@@ -84,6 +88,8 @@ publicRouter.get('/home', async (req, res) => {
     skillCounts: skillCounts.map((r) => ({ name: r.name, slug: r.slug, count: Number(r.n) })),
     roleCounts: Object.fromEntries(roleCounts.map((r) => [r.slug, Number(r.n)])),
     cities: cities.map((r) => ({ location: r.location, companies: Number(r.companies), developers: Number(r.developers) })),
+    logoWall,
+    wallCompanies: wallCompanies.map((c) => ({ id: c.id, name: c.name, slug: c.slug, verified: c.verified, hasLogo: true })),
     spotlight: spotlight ? { ...publicCompany(spotlight), about: spotlight.about, location: spotlight.location, teamSize: spotlight.team_size, yearsInBusiness: spotlight.years_in_business, hasLogo: !!spotlight.logo_key } : null,
   });
 });
@@ -254,6 +260,18 @@ publicRouter.get('/companies/:slug', async (req, res) => {
     reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, clientName: firstNameInitial(r.client_name) })),
     developers: devs.map((d) => serializeDeveloper(req.user!.role, d, c, { isOwner: false })),
   });
+});
+
+publicRouter.get('/homepage-logos/:id', async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw notFound();
+  const r = await one('SELECT logo_key FROM homepage_logos WHERE id=$1 AND visible', [req.params.id]);
+  if (!r) throw notFound();
+  const { getFile, MIME } = await import('../lib/storage');
+  const f = await getFile(r.logo_key);
+  res.setHeader('content-type', MIME[r.logo_key.slice(r.logo_key.lastIndexOf('.'))] ?? 'application/octet-stream');
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('cache-control', 'public, max-age=3600');
+  res.send(f.body);
 });
 
 publicRouter.get('/companies/:slug/logo', async (req, res) => {

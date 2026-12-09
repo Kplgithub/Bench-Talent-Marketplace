@@ -391,3 +391,6 @@
 .h-logo-box img { max-width: 160px; max-height: 48px; object-fit: contain; }
 .h-wall-more { text-align: center; margin: 24px 0 0; }
 @media (max-width: 640px) { .h-wall { gap: 18px 28px; } .h-logo-box { height: 44px; } .h-logo-box img { max-width: 120px; max-height: 38px; } .h-wordmark .t { font-size: 1rem !important; } }
+/* Most uploaded logos are dark artwork: in dark mode each sits on a light plate so it stays readable. */
+:root[data-theme='dark'] .h-logo-box img { background: #f3efe7; padding: 8px 14px; border-radius: 10px; box-sizing: content-box; }
+.h-logo-box:has(img) { filter: none; opacity: 1; }

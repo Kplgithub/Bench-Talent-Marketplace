@@ -25,6 +25,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 interface HomeData {
+  wallCompanies?: { id: string; name: string; slug: string; verified: boolean; hasLogo: boolean }[];
+  logoWall?: { heading: string; logos: { id: string; name: string; link: string | null; url: string }[] };
   content: any;
   faq: { q: string; a: string }[];
   testimonials: { name: string; role: string; quote: string }[];
@@ -78,11 +80,11 @@ export default async function HomePage() {
       </section>
 
       {/* 3. Companies on the platform, static logo wall */}
-      {home.topCompanies.length > 0 && (
+      {((home.logoWall?.logos.length ?? 0) > 0 || (home.wallCompanies?.length ?? 0) > 0) && (
         <section className="h-sec h-sec-tight">
           <div className="container">
-            <h2 className="h-wall-title">Some of the companies on BenchHire</h2>
-            <CompanySlider companies={home.topCompanies} />
+            <h2 className="h-wall-title">{home.logoWall?.heading ?? 'Some of the companies on BenchHire'}</h2>
+            <CompanySlider companies={home.wallCompanies ?? []} logos={home.logoWall?.logos ?? []} />
           </div>
         </section>
       )}

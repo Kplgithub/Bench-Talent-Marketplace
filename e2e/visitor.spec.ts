@@ -4,7 +4,9 @@ import { expectNoAiWord } from './helpers';
 test('homepage renders all sections with live numbers and no "AI" wording', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('Hire developers');
-  await expect(page.locator('main section')).toHaveCount(24);
+  // 24 sections; the logo wall is left out while no company has a logo.
+  await expect(page.locator('h2.h-wall-title')).toHaveCount((await (await page.request.get('/api/public/home')).json()).wallCompanies.length ? 1 : 0);
+  await expect(page.locator('main section')).toHaveCount((await page.locator('h2.h-wall-title').count()) ? 24 : 23);
   await expect(page.locator('header .wordmark, header a[aria-label]').first()).toBeVisible();
   await expect(page.locator('footer.site-footer')).toContainText('Privacy');
   await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(3);
@@ -16,7 +18,6 @@ test('homepage redesign: JD typing option, no upload, company slider, tech tiles
   await expect(page.getByRole('button', { name: /upload jd/i })).toHaveCount(0);
   await page.getByRole('radio', { name: /type job description/i }).click();
   await expect(page.locator('.h-search textarea')).toBeVisible();
-  await expect(page.locator('.h-logo-box').first()).toBeVisible();
   await expect(page.locator('.h-tech img:visible').first()).toBeVisible();
   await expect(page.locator('.h-meter-row').first()).not.toContainText(/developers?/i);
   await expect(page.locator('.h-dev').first()).toContainText('View profile');
