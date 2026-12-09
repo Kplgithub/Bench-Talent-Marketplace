@@ -597,7 +597,7 @@ adminRouter.post('/billing/run-jobs', requireAdmin('billing'), async (_req, res)
 
 adminRouter.get('/contact-messages', requireAdmin('content'), async (_req, res) => {
   const rows = await q('SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200');
-  res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, subject: m.subject, message: m.message, createdAt: m.created_at })) });
+  res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, company: m.company, role: m.role, topic: m.topic, subject: m.subject, message: m.message, createdAt: m.created_at })) });
 });
 
 /* ---------------- Screening requests ---------------- */

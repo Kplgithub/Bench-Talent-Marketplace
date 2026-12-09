@@ -9,7 +9,7 @@ export default async function AdminContactMessages() {
       <div className="stack">
         {d.messages.map((m: any) => (
           <article key={m.id} className="card">
-            <div className="review-admin-head"><div><strong>{m.subject || 'No subject'}</strong><div className="small muted">{m.name} · <a href={`mailto:${m.email}`}>{m.email}</a> · {formatDate(m.createdAt, true)}</div></div></div>
+            <div className="review-admin-head"><div><strong>{m.subject || 'No subject'}</strong><div className="small muted">{m.name}{m.company ? ` (${m.company}${m.role ? `, ${m.role}` : ''})` : ''} · <a href={`mailto:${m.email}`}>{m.email}</a> · {formatDate(m.createdAt, true)}</div></div></div>
             <p style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{m.message}</p>
           </article>
         ))}

@@ -1,11 +1,13 @@
 'use client';
 import { usePathname } from 'next/navigation';
 
-/** The homepage is very tall, so its skeleton fills the screen and the footer never jumps. */
+/** Tall pages get a skeleton that fills the screen, so the footer never jumps when the page arrives. */
+const TALL = new Set(['/', '/contact']);
+
 export function LoadingFrame({ children }: { children: React.ReactNode }) {
-  const home = usePathname() === '/';
+  const tall = TALL.has(usePathname());
   return (
-    <div className="container" style={{ padding: '48px 20px', minHeight: home ? '200vh' : undefined }} aria-busy="true" aria-label="Loading">
+    <div className="container" style={{ padding: '48px 20px', minHeight: tall ? '200vh' : undefined }} aria-busy="true" aria-label="Loading">
       {children}
     </div>
   );
