@@ -4,7 +4,7 @@
 .fd-kicker { color: var(--copper); font-weight: 700; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; }
 
 /* Hero: light, with stacked photos */
-.fd-hero { background: radial-gradient(circle at 85% 10%, #f3e4da 0, transparent 45%), var(--ivory); padding: 40px 0 44px; border-bottom: 1px solid var(--line); }
+.fd-hero { background: radial-gradient(circle at 85% 10%, var(--copper-soft) 0, transparent 45%), var(--ivory); padding: 40px 0 44px; border-bottom: 1px solid var(--line); }
 .fd-hero-grid { display: grid; gap: 32px; align-items: center; }
 @media (min-width: 1000px) { .fd-hero-grid { grid-template-columns: 1.25fr .75fr; gap: 48px; } }
 .fd-hero-grid > * { min-width: 0; }
@@ -14,7 +14,7 @@
 .fd-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); }
 .fd-tabs { display: inline-flex; gap: 4px; background: var(--ivory); border-radius: 10px; padding: 4px; margin-bottom: 12px; flex-wrap: wrap; }
 .fd-tabs button { border: 0; background: transparent; padding: 8px 14px; border-radius: 8px; font: inherit; font-size: .9rem; font-weight: 600; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-.fd-tabs button.on { background: var(--ink); color: #fff; }
+.fd-tabs button.on { background: var(--band); color: #fff; }
 .fd-search { display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line-2); border-radius: 12px; padding: 6px 6px 6px 14px; color: var(--muted); }
 .fd-search:focus-within { border-color: var(--copper); box-shadow: var(--focus); }
 .fd-search input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 1rem; background: transparent; color: var(--text); padding: 8px 0; }
@@ -25,12 +25,12 @@
 .fd-quick button:hover { border-color: var(--copper); }
 .fd-hero-art { position: relative; height: 340px; display: none; }
 @media (min-width: 1000px) { .fd-hero-art { display: block; } }
-.fd-hero-art img { position: absolute; object-fit: cover; border-radius: 18px; box-shadow: 0 24px 50px -24px rgba(20, 33, 61, .55); border: 5px solid #fff; }
+.fd-hero-art img { position: absolute; object-fit: cover; border-radius: 18px; box-shadow: 0 24px 50px -24px rgba(0, 0, 0, .55); border: 5px solid var(--paper); }
 .fd-photo-a { width: 78%; height: 230px; top: 0; right: 0; }
 .fd-photo-b { width: 62%; height: 170px; bottom: 0; left: 0; }
-.fd-badge { position: absolute; right: 8px; bottom: 26px; display: flex; gap: 10px; align-items: center; background: var(--ink); color: #fff; border-radius: 12px; padding: 10px 14px; font-size: .8rem; max-width: 220px; box-shadow: 0 12px 30px -12px rgba(0,0,0,.5); }
+.fd-badge { position: absolute; right: 8px; bottom: 26px; display: flex; gap: 10px; align-items: center; background: var(--band); color: #fff; border-radius: 12px; padding: 10px 14px; font-size: .8rem; max-width: 220px; box-shadow: 0 12px 30px -12px rgba(0,0,0,.5); }
 .fd-badge strong { display: block; font-size: .88rem; }
-.fd-badge span { color: #c9d1e0; }
+.fd-badge span { color: #cdc8be; }
 
 /* Body: filters + results */
 .fd-body { display: grid; gap: 24px; padding-top: 28px; padding-bottom: 56px; }
@@ -65,9 +65,9 @@
 /* Developer row */
 .fd-page a.fd-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px; color: var(--text); text-decoration: none !important; transition: border-color .15s, box-shadow .15s; position: relative; }
 .fd-page a.fd-row:hover { border-color: var(--copper); box-shadow: var(--shadow); }
-.fd-page a.fd-row.is-best { border-color: #d9b49c; background: linear-gradient(90deg, #fdf6f1 0, #fff 40%); }
+.fd-page a.fd-row.is-best { border-color: color-mix(in srgb, var(--copper) 45%, var(--line)); background: linear-gradient(90deg, var(--copper-soft) 0, var(--paper) 40%); }
 @media (min-width: 760px) { .fd-page a.fd-row { grid-template-columns: 52px minmax(0, 1.5fr) minmax(0, 1.2fr) auto; align-items: center; } }
-.fd-avatar { width: 48px; height: 48px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .95rem; }
+.fd-avatar { width: 48px; height: 48px; border-radius: 50%; background: var(--band); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .95rem; }
 .fd-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fd-title .name { font-weight: 700; color: var(--ink); font-size: 1.02rem; }
 .fd-verified { display: inline-flex; gap: 3px; align-items: center; font-size: .72rem; color: var(--green); background: var(--green-soft); border-radius: 999px; padding: 2px 8px; font-weight: 600; }
@@ -101,13 +101,13 @@
 .fd-how-grid > img { width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 20px; }
 .fd-steps { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 16px; }
 .fd-steps li { display: flex; gap: 14px; }
-.fd-steps li > span { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.fd-steps li > span { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--band); color: #fff; display: grid; place-items: center; font-weight: 700; }
 .fd-steps h3 { margin: 4px 0 4px; font-size: 1.05rem; color: var(--ink); }
 .fd-steps p { margin: 0; color: var(--muted); font-size: .94rem; }
 .fd-end { padding-bottom: 72px; }
-.fd-band { background: var(--ink); color: #dfe5f0; border-radius: 20px; padding: 32px; display: flex; gap: 20px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.fd-band { background: var(--band); color: #e6e1d8; border-radius: 20px; padding: 32px; display: flex; gap: 20px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .fd-band h2 { color: #fff; margin: 0 0 6px; }
-.fd-band p { margin: 0; max-width: 620px; color: #c9d1e0; }
+.fd-band p { margin: 0; max-width: 620px; color: #cdc8be; }
 .fd-page .fd-filters { align-items: stretch; margin: 0; }
 .fd-page .fd-filters .fd-radio { display: flex; font-weight: 400; color: var(--text); font-size: .92rem; }
 .fd-page .fd-filters .fd-field { display: block; }

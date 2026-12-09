@@ -6,7 +6,7 @@ import { reviewPlatform } from '@benchhire/shared';
 export interface ReviewSource { platform: string; name: string; url: string | null; count: number; rating: number }
 export interface ReviewBreakdown { total: number; rating: number; sources: ReviewSource[] }
 
-const SITE_COLOR = '#14213d';
+const SITE_COLOR = '#141416';
 
 /** Round letter mark in the platform's colour. Plain text, not the platform's logo. */
 export function PlatformMark({ platform, name, size = 28 }: { platform: string; name: string; size?: number }) {

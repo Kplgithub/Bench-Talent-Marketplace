@@ -6,7 +6,7 @@ import { Icon, Stars } from './ui';
 
 type IconName = Parameters<typeof Icon>[0]['name'];
 
-const TONES = ['#14213d', '#a35a32', '#2f5d50', '#5b3f7a', '#8a4a28', '#35435f'];
+const TONES = ['#141416', '#a35a32', '#2f5d50', '#5b3f7a', '#8a4a28', '#3c3c43'];
 function toneFor(name: string) {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

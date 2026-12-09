@@ -198,7 +198,7 @@ export default async function HomePage() {
               <ul className="h-platform-tiers" aria-label="Experience levels">
                 <li><span className="dot" style={{ background: '#2a7048' }} />Junior<em>0-2 yrs</em></li>
                 <li className="on"><span className="dot" style={{ background: '#a35a32' }} />Mid-level<em>2-5 yrs</em><Icon name="check" size={15} /></li>
-                <li><span className="dot" style={{ background: '#14213d' }} />Senior<em>5+ yrs</em></li>
+                <li><span className="dot" style={{ background: 'var(--ink)' }} />Senior<em>5+ yrs</em></li>
               </ul>
             </div>
             <div className="h-platform-foot">
@@ -387,7 +387,7 @@ export default async function HomePage() {
           <p className="muted" style={{ fontSize: '1.1rem', maxWidth: 520, margin: '0 auto 24px' }}>{c.finalCta.subtitle}</p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
             <Link href="/search" className="btn btn-copper btn-lg">{c.finalCta.hireLabel}</Link>
-            <Link href="/signup/company" className="btn btn-lg" style={{ background: '#fff', color: 'var(--ink)' }}>{c.finalCta.listLabel}</Link>
+            <Link href="/signup/company" className="btn btn-lg" style={{ background: '#fff', color: 'var(--on-light)' }}>{c.finalCta.listLabel}</Link>
           </div>
         </div>
       </section>

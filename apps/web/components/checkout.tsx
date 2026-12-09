@@ -41,7 +41,7 @@ export async function startCheckout(order: Order, checkout: Checkout, descriptio
       name: document.title.split('|').pop()?.trim() || 'Checkout',
       description,
       prefill: { name: checkout.name, email: checkout.email, contact: checkout.contact },
-      theme: { color: '#14213D' },
+      theme: { color: '#141416' },
       modal: { ondismiss: () => reject(new Error('Payment window closed before completing the payment.')) },
       handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
         try {

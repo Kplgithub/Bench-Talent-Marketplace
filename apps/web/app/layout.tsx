@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Fraunces, Source_Sans_3 } from 'next/font/google';
 import './globals.css';
 import { BRAND, SITE_URL } from '@/lib/brand';
+import { THEME_INIT } from '@/components/theme-switch';
 
 const fraunces = Fraunces({ subsets: ['latin'], weight: ['400', '600', '700'], variable: '--font-fraunces', display: 'swap' });
 const source = Source_Sans_3({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-source', display: 'swap' });
@@ -17,7 +18,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${fraunces.variable} ${source.variable}`}>
+    <html lang="en" className={`${fraunces.variable} ${source.variable}`} data-theme="dark" suppressHydrationWarning>
+      <head>
+        <meta name="color-scheme" content="dark light" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
+      </head>
       <body>{children}</body>
     </html>
   );
