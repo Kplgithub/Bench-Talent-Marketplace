@@ -20,7 +20,7 @@ const GROUPS: { title: string; names: string[] }[] = [
   { title: 'Web & full stack', names: ['React', 'Angular', 'Vue.js', 'Next.js', 'Node.js', 'TypeScript', 'PHP'] },
   { title: 'Backend', names: ['Java', 'Python', '.NET', 'Go'] },
   { title: 'Mobile', names: ['Flutter', 'React Native'] },
-  { title: 'AI, data & cloud', names: ['AWS', 'Azure', 'Google Cloud', 'DevOps', 'Docker', 'Kubernetes', 'Terraform', 'Data Engineering', 'Machine Learning'] },
+  { title: 'Data & cloud', names: ['AWS', 'Azure', 'Google Cloud', 'DevOps', 'Docker', 'Kubernetes', 'Terraform', 'Data Engineering', 'Machine Learning'] },
   { title: 'Enterprise & QA', names: ['SAP', 'Salesforce', 'QA Automation'] },
 ];
 
