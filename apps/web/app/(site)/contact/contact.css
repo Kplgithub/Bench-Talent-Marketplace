@@ -44,7 +44,7 @@
 #send { scroll-margin-top: 72px; }
 .ct-form-grid { display: grid; gap: 28px; align-items: start; }
 .ct-side { display: grid; gap: 16px; }
-.ct-side-box { background: var(--band); color: #c9d0dc; border-radius: var(--radius-lg); padding: 24px; }
+.ct-side-box { background: var(--band); color: #cdc8be; border-radius: var(--radius-lg); padding: 24px; }
 .ct-side-box h2 { color: #fff; font-size: 1.4rem; margin-bottom: 6px; }
 .ct-side-box h3 { color: #fff; font-size: 1.05rem; margin: 22px 0 12px; }
 .ct-side-box p { margin: 0; }
@@ -68,7 +68,7 @@
 
 /* 5. Photo strip and CTA */
 .ct-strip { display: grid; gap: 14px; }
-.ct-cta-box { margin-top: 18px; background: var(--band); border-radius: var(--radius-lg); padding: 28px 22px; color: #c9d0dc; }
+.ct-cta-box { margin-top: 18px; background: var(--band); border-radius: var(--radius-lg); padding: 28px 22px; color: #cdc8be; }
 .ct-cta-box h2 { color: #fff; margin-bottom: 6px; }
 .ct-cta-box p { margin: 0; max-width: 52ch; }
 .ct-cta-box .ct-actions { margin-top: 20px; }

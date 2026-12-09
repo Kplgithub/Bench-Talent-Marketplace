@@ -580,7 +580,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 /* ---------- Blog ---------- */
 .blog-toolbar { display: grid; gap: 14px; margin-bottom: 24px; }
 .blog-toolbar .search-box { max-width: 560px; }
-.chip.on { background: var(--band); color: #f7f3ec; border-color: var(--ink); }
+.chip.on { background: var(--btn); color: var(--btn-fg); border-color: var(--btn); }
 .post-card { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; color: inherit; transition: transform 0.15s, box-shadow 0.15s; }
 .post-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); text-decoration: none; }
 .post-cover { aspect-ratio: 16 / 9; background: linear-gradient(135deg, var(--ivory-2), var(--ivory)); display: flex; align-items: center; justify-content: center; overflow: hidden; }
@@ -918,13 +918,13 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 @media (min-width: 800px) { .fc-cards { grid-template-columns: repeat(3, 1fr); } }
 .site-footer .fc-card { position: relative; display: block; height: 320px; border-radius: 24px; overflow: hidden; color: #fff; isolation: isolate; box-shadow: 0 18px 40px -22px rgba(0,0,0,0.6); }
 .fc-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; transition: transform 0.5s ease; }
-.fc-card::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(11,20,38,0.05) 25%, rgba(11,20,38,0.92)); }
+.fc-card::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(0,0,0,0.05) 25%, rgba(0,0,0,0.92)); }
 .fc-card:hover img { transform: scale(1.06); }
 .fc-card:hover { text-decoration: none; }
-.fc-tag { position: absolute; top: 18px; left: 18px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,0.92); color: var(--ink); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; }
+.fc-tag { position: absolute; top: 18px; left: 18px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,0.92); color: var(--on-light); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; }
 .fc-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px; display: grid; gap: 6px; }
 .fc-text strong { font-family: var(--font-serif); font-size: 1.6rem; line-height: 1.15; }
-.fc-text span { color: #e3e8f2; font-size: 0.95rem; }
+.fc-text span { color: #e6e1d8; font-size: 0.95rem; }
 .fc-text em { font-style: normal; font-weight: 700; color: #f0c29f; display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; }
 .fc-card:hover .fc-text em svg { transform: translateX(4px); }
 .fc-text em svg { transition: transform 0.2s; }
