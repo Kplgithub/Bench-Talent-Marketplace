@@ -132,7 +132,9 @@ test.describe.serial('blog, hiring and platform features', () => {
 
     await page.goto(reqUrl);
     await expect(page.locator('article', { hasText: 'Sneha' })).toBeVisible();
+    const shortlisted = page.waitForResponse((r) => r.url().includes('/api/client/proposals/') && r.url().endsWith('/status'));
     await page.getByRole('button', { name: 'Shortlist' }).first().click();
+    await shortlisted;
     await page.goto('/client/shortlist');
     await expect(page.locator('.dev-card', { hasText: 'Sneha' })).toBeVisible();
   });
