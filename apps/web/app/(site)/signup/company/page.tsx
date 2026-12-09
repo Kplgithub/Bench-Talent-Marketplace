@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { privateMetadata } from '@/lib/seo';
 import { Suspense } from 'react';
 import { CompanySignupForm } from '@/components/auth-forms';
 
-export const metadata: Metadata = { title: 'Company sign up', robots: { index: false } };
+// Private page: kept out of search results, links on it are still followed.
+export const metadata: Metadata = privateMetadata('Company sign up');
 
 export default function Page() {
   return (

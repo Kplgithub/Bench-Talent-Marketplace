@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
+import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
 import { REVIEW_PLATFORMS } from '@benchhire/shared';
-import { api, seoFor } from '@/lib/api';
+import { api } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
 import { BRAND, SITE_URL } from '@/lib/brand';
 import { Empty, Icon, JsonLd } from '@/components/ui';
 import { PlatformMark, ReviewBadge, type ReviewBreakdown } from '@/components/review-badge';
@@ -12,14 +14,14 @@ interface DirectoryCompany {
   hasLogo: boolean; featured: boolean; about: string | null; teamSize: string | null; yearsInBusiness: number | null; reviews: ReviewBreakdown;
 }
 
-export async function generateMetadata(): Promise<Metadata> {
-  const seo = await seoFor('/companies');
-  return {
-    title: seo?.title || 'IT companies and their client reviews',
-    description: seo?.description || 'Browse approved IT companies with their full profile and client reviews counted across Clutch, GoodFirms, Google and more.',
-    alternates: { canonical: `${SITE_URL}/companies` },
-    robots: seo?.noindex ? { index: false } : undefined,
-  };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }): Promise<Metadata> {
+  const sp = await searchParams;
+  return pageMetadata({
+    path: '/companies',
+    title: 'IT companies with bench developers for hire',
+    description: 'Browse approved IT companies, their skills, services and client reviews. Open a company to see its full profile and verified review counts.',
+    noindex: Object.values(sp).some(Boolean),
+  });
 }
 
 function DirectoryCard({ c }: { c: DirectoryCompany }) {
@@ -61,6 +63,7 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Pr
   };
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ label: 'Companies' }], '/companies')} />
       <JsonLd data={{ '@context': 'https://schema.org', '@type': 'ItemList', name: 'IT companies', itemListElement: data.companies.map((c, i) => ({ '@type': 'ListItem', position: (data.page - 1) * data.pageSize + i + 1, name: c.name, url: `${SITE_URL}/companies/${c.slug}` })) }} />
       <section className="dir-hero">
         <div className="container">

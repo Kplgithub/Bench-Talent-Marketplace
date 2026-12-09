@@ -2,13 +2,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { apiOrNull, getSiteInfo } from '@/lib/api';
-import { SITE_URL } from '@/lib/brand';
+import { pageMetadata } from '@/lib/seo';
+import { skillLinkLabel } from '@/lib/format';
+import { faqLd } from '@/lib/schema';
 import { DevCard } from '@/components/cards';
 import { Breadcrumbs, Icon, JsonLd } from '@/components/ui';
 
-const COPY: Record<string, { title: string; intro: string[]; good: string[]; faq: { q: string; a: string }[] }> = {
+const COPY: Record<string, { title: string; meta: string; intro: string[]; good: string[]; faq: { q: string; a: string }[] }> = {
   junior: {
     title: 'Hire Junior Developers',
+    meta: 'Hire junior developers with up to two years of experience from the bench of approved IT companies. Good for well-scoped features, bug fixing and tests.',
     intro: [
       'Junior developers have up to two years of experience. On the bench of an IT company they have already been through the company\'s hiring, onboarding and at least one client project, which puts them ahead of a fresher you would recruit yourself.',
       'They are a sound choice for well-scoped work: building screens from a design, writing tests, fixing bugs, integrating APIs and maintaining existing features, with a senior reviewing their work.',
@@ -21,6 +24,7 @@ const COPY: Record<string, { title: string; intro: string[]; good: string[]; faq
   },
   'mid-level': {
     title: 'Hire Mid-level Developers',
+    meta: 'Hire mid-level developers with two to five years of experience from approved IT companies. They own features end to end and join your team quickly.',
     intro: [
       'Mid-level developers have two to five years of experience. They can own a feature from design to release, work with little supervision, and have usually shipped on two or more client projects.',
       'This is the most common level on the bench and the sweet spot for most product teams: experienced enough to be productive from the first week, without the cost of a senior engineer.',
@@ -33,6 +37,7 @@ const COPY: Record<string, { title: string; intro: string[]; good: string[]; faq
   },
   senior: {
     title: 'Hire Senior Developers',
+    meta: 'Hire senior developers with five or more years of experience from approved IT companies to lead modules, review code and set up architecture.',
     intro: [
       'Senior developers have five or more years of experience. They lead modules, review code, make architecture decisions and mentor other developers. Many have run teams on earlier client projects.',
       'A senior developer from the bench is a practical way to get strong technical leadership for a fixed period, for example to set up a new project properly or to rescue one that has slipped.',
@@ -49,7 +54,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const c = COPY[slug];
   if (!c) return { title: 'Not found' };
-  return { title: c.title, description: c.intro[0], alternates: { canonical: `${SITE_URL}/hire/level/${slug}` } };
+  return pageMetadata({ path: `/hire/level/${slug}`, title: `${c.title} on Contract`, description: c.meta });
 }
 
 export default async function LevelPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -60,7 +65,7 @@ export default async function LevelPage({ params }: { params: Promise<{ slug: st
   if (!data) notFound();
   return (
     <>
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: c.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }} />
+      <JsonLd data={faqLd(c.faq)} />
       <section className="hero" style={{ paddingBottom: 32 }}>
         <div className="container" style={{ maxWidth: 860 }}>
           <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Find developers', href: '/search' }, { label: c.title }]} />
@@ -84,7 +89,7 @@ export default async function LevelPage({ params }: { params: Promise<{ slug: st
           <h2>Questions</h2>
           <div className="faq" style={{ margin: 0 }}>{c.faq.map((f) => <details key={f.q}><summary>{f.q}</summary><div className="answer">{f.a}</div></details>)}</div>
           <h2>Hire by technology</h2>
-          <div className="chips">{info.landingSkills.map((s) => <Link key={s.slug} href={`/hire/${s.slug}`} className="chip">{s.name}</Link>)}</div>
+          <div className="chips">{info.landingSkills.map((s) => <Link key={s.slug} href={`/hire/${s.slug}`} className="chip">{skillLinkLabel(s.name)}</Link>)}</div>
         </div>
       </section>
     </>

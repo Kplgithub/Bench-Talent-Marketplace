@@ -279,15 +279,15 @@ export function buildLanding(s: SkillSeed) {
   };
 }
 
+/* Rows shown in Admin > SEO. Empty title/description = the page's own copy in the website code is used. */
 export const SEO_PAGES = [
   { path: '/', title: null, description: null },
-  { path: '/search', title: 'Find bench developers by skill or job description', description: 'Search developers on the bench of approved IT companies. See experience, skills and match score, then chat with the company.' },
-  { path: '/companies', title: 'IT companies with developers on the bench', description: 'Browse approved IT companies, ranked by profile quality and client reviews, and see how many developers each has available.' },
-  { path: '/pricing', title: 'Pricing for companies', description: 'One fixed price per developer per month. Free for clients.' },
-  { path: '/for-companies', title: 'List your bench developers', description: 'Turn idle bench time into billable projects. List developers, get found by clients and answer chats.' },
-  { path: '/how-it-works', title: 'How it works', description: 'How clients find and hire bench developers, and how IT companies list them.' },
-  { path: '/about', title: 'About', description: null },
-  { path: '/contact', title: 'Contact us: hiring, listing and account help', description: 'Questions about hiring a bench developer, listing your bench or your account? Email us or send a message. We reply within one working day.' },
+  { path: '/search', title: null, description: null },
+  { path: '/companies', title: null, description: null },
+  { path: '/for-companies', title: null, description: null },
+  { path: '/how-it-works', title: null, description: null },
+  { path: '/about', title: null, description: null },
+  { path: '/contact', title: null, description: null },
 ];
 
 /* The full dictionary the seed loads. */

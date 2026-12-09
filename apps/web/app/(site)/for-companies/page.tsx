@@ -1,17 +1,17 @@
 import type { Metadata } from 'next';
+import { breadcrumbLd, faqLd } from '@/lib/schema';
 import Link from 'next/link';
-import { getSiteInfo, seoFor } from '@/lib/api';
-import { SITE_URL } from '@/lib/brand';
-import { Icon } from '@/components/ui';
+import { getSiteInfo } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
+import { Icon, JsonLd } from '@/components/ui';
 import './for-companies.css';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const seo = await seoFor('/for-companies');
-  return {
-    title: seo?.title || 'List your bench developers',
-    description: seo?.description || 'Turn idle bench time into billable work. List developers for free, get found by clients searching by skill or job description, approve requests and pay only then.',
-    alternates: { canonical: `${SITE_URL}/for-companies` },
-  };
+  return pageMetadata({
+    path: '/for-companies',
+    title: 'List your bench developers and get contract projects',
+    description: 'IT companies list developers on the bench for free, get found by clients searching by skill or job description, approve requests and pay only then.',
+  });
 }
 
 /* Real photos (licensed from Adobe Stock), served as WebP in four widths. */
@@ -63,6 +63,8 @@ export default async function ForCompaniesPage() {
 
   return (
     <div className="fc">
+      <JsonLd data={breadcrumbLd([{ label: 'For companies' }], '/for-companies')} />
+      <JsonLd data={faqLd(faqs.map(([q, a]) => ({ q, a })))} />
       {/* 1. Hero */}
       <section className="fc-hero">
         <div className="container fc-hero-grid">

@@ -3,6 +3,7 @@ import type { SiteInfo } from '@/lib/api';
 import { Wordmark } from './header';
 import { Icon } from './ui';
 import { SOLUTIONS } from '@/lib/solutions';
+import { skillLinkLabel } from '@/lib/format';
 
 function SocialIcon({ name }: { name: string }) {
   const p = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true };
@@ -83,7 +84,7 @@ export function Footer({ info }: { info: SiteInfo }) {
           </div>
           <div className="fc-chips">
             <h3>Hire by technology</h3>
-            <ul>{landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}</ul>
+            <ul>{landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{skillLinkLabel(s.name)}</Link></li>)}</ul>
             <h3>Ways to hire</h3>
             <ul>
               {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}

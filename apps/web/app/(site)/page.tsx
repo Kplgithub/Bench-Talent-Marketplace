@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { api, getSiteInfo, seoFor } from '@/lib/api';
+import { api, getSiteInfo } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
 import { BRAND, SITE_URL } from '@/lib/brand';
 import { formatINR } from '@/lib/format';
 import { SearchBox } from '@/components/search-box';
@@ -15,13 +16,12 @@ import './home.css';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const [seo, info] = await Promise.all([seoFor('/'), getSiteInfo()]);
-  return {
-    title: { absolute: seo?.title || `${info.site.siteName}: hire bench developers from IT companies` },
-    description: seo?.description || 'IT companies list the developers on their bench. Search by skill or type a job description, chat with the company and hire within days.',
-    alternates: { canonical: SITE_URL + '/' },
-    robots: seo?.noindex ? { index: false } : undefined,
-  };
+  return pageMetadata({
+    path: '/',
+    absoluteTitle: true,
+    title: `Hire bench developers from approved IT companies | ${BRAND}`,
+    description: 'Find developers on the bench of approved IT companies by skill or by typing your job description. Shortlist for free, chat and hire on contract.',
+  });
 }
 
 interface HomeData {
@@ -54,7 +54,8 @@ export default async function HomePage() {
     <div className="h-page">
       <JsonLd data={{
         '@context': 'https://schema.org', '@type': 'Organization', name: info.site.siteName, url: SITE_URL,
-        contactPoint: { '@type': 'ContactPoint', email: info.site.contactEmail, telephone: info.site.contactPhone, contactType: 'customer support' },
+        logo: info.site.logoUrl || `${SITE_URL}/icon-512.png`,
+        contactPoint: { '@type': 'ContactPoint', email: info.site.contactEmail, contactType: 'customer support' },
         sameAs: Object.values(info.site.social ?? {}).filter(Boolean),
       }} />
       <JsonLd data={{ '@context': 'https://schema.org', '@type': 'WebSite', name: info.site.siteName, url: SITE_URL, potentialAction: { '@type': 'SearchAction', target: `${SITE_URL}/search?q={search_term_string}`, 'query-input': 'required name=search_term_string' } }} />

@@ -1,22 +1,24 @@
 import type { Metadata } from 'next';
+import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
-import { api, getSiteInfo, seoFor } from '@/lib/api';
+import { api, getSiteInfo } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
 import { SITE_URL } from '@/lib/brand';
 import { PostCard, type PostSummary } from '@/components/blog-cards';
-import { Icon } from '@/components/ui';
+import { Icon, JsonLd } from '@/components/ui';
 
 interface ListData { total: number; page: number; size: number; posts: PostSummary[]; categories: { name: string; slug: string; count: number }[]; tags: { tag: string; count: number }[] }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }): Promise<Metadata> {
   const sp = await searchParams;
-  const seo = await seoFor('/blog');
   const filtered = !!(sp.q || sp.category || sp.tag || (sp.page && sp.page !== '1'));
-  return {
-    title: seo?.title || 'Blog: hiring bench developers, pricing and platform updates',
-    description: seo?.description || 'Practical guides on hiring contract developers from IT company benches, what rates include, and what is new on the platform.',
-    alternates: { canonical: `${SITE_URL}/blog`, types: { 'application/rss+xml': `${SITE_URL}/blog/feed.xml` } },
-    robots: filtered ? { index: false, follow: true } : seo?.noindex ? { index: false } : undefined,
-  };
+  const meta = await pageMetadata({
+    path: '/blog',
+    title: 'Blog: hiring bench developers and contract staffing',
+    description: 'Practical guides on hiring contract developers from IT company benches, developer rates, remote teams and working with IT companies.',
+    noindex: filtered,
+  });
+  return { ...meta, alternates: { ...meta.alternates, types: { 'application/rss+xml': `${SITE_URL}/blog/feed.xml` } } };
 }
 
 export default async function BlogPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -47,6 +49,7 @@ export default async function BlogPage({ searchParams }: { searchParams: Promise
 
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ label: 'Blog' }], '/blog')} />
       <section className="blog-hero">
         <div className="container">
           <span className="blog-eyebrow">{siteName} blog</span>

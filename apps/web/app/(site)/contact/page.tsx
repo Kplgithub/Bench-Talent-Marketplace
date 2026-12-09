@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { getSiteInfo, seoFor } from '@/lib/api';
+import { getSiteInfo } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
 import { SITE_URL } from '@/lib/brand';
 import { Breadcrumbs, Icon, JsonLd } from '@/components/ui';
 import { ContactForm, TopicCards } from './form';
@@ -10,15 +11,12 @@ const FALLBACK_TITLE = 'Contact us: hiring, listing and account help';
 const FALLBACK_DESC = 'Questions about hiring a bench developer, listing your bench or your account? Email us or send a message. We reply within one working day.';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const seo = await seoFor('/contact');
-  const title = seo?.title && seo.title !== 'Contact' ? seo.title : FALLBACK_TITLE;
-  const description = seo?.description || FALLBACK_DESC;
-  return {
-    title,
-    description,
-    alternates: { canonical: `${SITE_URL}/contact` },
-    openGraph: { title, description, url: `${SITE_URL}/contact`, images: [{ url: '/images/contact/support-desk-1200.webp', width: 1200, height: 800 }] },
-  };
+  return pageMetadata({
+    path: '/contact',
+    title: FALLBACK_TITLE,
+    description: FALLBACK_DESC,
+    image: { url: '/images/contact/support-desk-1200.webp', width: 1200, height: 800, alt: 'Support team answering messages at a desk' },
+  });
 }
 
 /* Real photos (licensed from Adobe Stock), served as WebP in four widths. */
@@ -67,14 +65,6 @@ export default async function ContactPage() {
           email,
           contactPoint: { '@type': 'ContactPoint', email, contactType: 'customer support', availableLanguage: ['English'] },
         },
-      }} />
-      <JsonLd data={{
-        '@context': 'https://schema.org',
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL },
-          { '@type': 'ListItem', position: 2, name: 'Contact', item: `${SITE_URL}/contact` },
-        ],
       }} />
       <JsonLd data={{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }} />
 

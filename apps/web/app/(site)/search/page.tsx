@@ -1,24 +1,28 @@
 import type { Metadata } from 'next';
+import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
-import { api, currentUser, getSiteInfo, seoFor } from '@/lib/api';
+import { api, currentUser, getSiteInfo } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
+import { skillLinkLabel } from '@/lib/format';
 import { Icon, JsonLd } from '@/components/ui';
 import { RankedCompanies, RoleCards } from '@/components/home-v3';
 import '../home.css';
 import './search.css';
-import { SITE_URL } from '@/lib/brand';
 import { SearchResults } from './results';
 import { BrandIcon } from '@/components/brand-icon';
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }): Promise<Metadata> {
   const sp = await searchParams;
-  const seo = await seoFor('/search');
   const q = sp.q?.trim();
-  return {
-    title: q ? `${q}: available bench developers` : seo?.title || 'Find bench developers by skill or job description',
-    description: seo?.description || 'Search developers on the bench of approved IT companies. See experience, skills and match score, then chat with the company.',
-    alternates: { canonical: `${SITE_URL}/search` },
-    robots: q || sp.jd ? { index: false, follow: true } : seo?.noindex ? { index: false } : undefined,
-  };
+  // Any search or filter is a new URL with the same page: keep those out of the index, canonical stays /search.
+  const filtered = Object.values(sp).some(Boolean);
+  const meta = await pageMetadata({
+    path: '/search',
+    title: 'Find bench developers by skill or job description',
+    description: 'Search available developers from approved IT companies. Filter by skill, experience and level, see a match score and chat with the company.',
+    noindex: filtered,
+  });
+  return q ? { ...meta, title: `${q}: available bench developers` } : meta;
 }
 
 const FAQ: { q: string; a: string }[] = [{"q": "Do I need an account to search?", "a": "No. Anyone can search by skill or type a job description and see experience, skills and match scores. A free client account opens full profiles and chat."}, {"q": "Why can I not see the company name?", "a": "The company name and contact person appear after you shortlist a developer and the company approves your request. This keeps both sides free from unwanted calls."}, {"q": "How is the match score worked out?", "a": "It compares the skills, role and years of experience you asked for with each profile. The best fits come first, then the next best, then the rest."}, {"q": "What does it cost a client?", "a": "Searching, shortlisting, chatting and interviewing are free for clients. You agree the rate for the developer directly with the company."}, {"q": "How quickly can a developer start?", "a": "Bench developers are already employed and between projects, so most can start within a few days to two weeks. Confirm the date with the company in the chat."}, {"q": "Can I post a requirement instead of searching?", "a": "Yes. Post your requirement free and companies with matching developers send proposals. Your contact details stay hidden."}];
@@ -41,6 +45,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const top = [...(home?.topCompanies ?? [])].sort((a: any, b: any) => b.ratingAvg - a.ratingAvg || b.reviewCount - a.reviewCount).slice(0, 3);
   return (
     <div className="fd-page">
+      <JsonLd data={breadcrumbLd([{ label: 'Find developers' }], '/search')} />
       <SearchResults initialQuery={q} initial={initial as any} jdMode={!!sp.jd} loggedIn={!!user} role={user?.role ?? null} initialFilters={filters} />
 
       {roles.length > 0 && (
@@ -63,7 +68,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               {techs.map((t) => (
                 <Link key={t.slug} href={`/hire/${t.slug}`} className="fd-tech">
                   <BrandIcon slug={t.slug} size={28} />
-                  <span>{t.name}</span>
+                  <span>{skillLinkLabel(t.name)}</span>
                 </Link>
               ))}
             </div>

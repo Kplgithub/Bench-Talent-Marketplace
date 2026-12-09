@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { privateMetadata } from '@/lib/seo';
 import { Suspense } from 'react';
 import { LoginForm } from '@/components/auth-forms';
 
-export const metadata: Metadata = { title: 'Log in', description: 'Log in to your client, company or admin account.', alternates: { canonical: '/login' } };
+// Private page: kept out of search results, links on it are still followed.
+export const metadata: Metadata = privateMetadata('Log in');
 
 export default function Page() {
   return (

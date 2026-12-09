@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
+import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
-import { api, getSiteInfo, seoFor } from '@/lib/api';
-import { SITE_URL } from '@/lib/brand';
-import { Illustration } from '@/components/ui';
+import { api, getSiteInfo } from '@/lib/api';
+import { pageMetadata } from '@/lib/seo';
+import { Illustration, JsonLd } from '@/components/ui';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const seo = await seoFor('/about');
-  return { title: seo?.title || 'About', description: seo?.description || 'Why we built a marketplace for bench developers and how we keep it fair for clients and IT companies.', alternates: { canonical: `${SITE_URL}/about` } };
+  return pageMetadata({
+    path: '/about',
+    title: 'About us: a marketplace for bench developers',
+    description: 'Why we built a marketplace where IT companies list developers on the bench and clients hire them on contract, and how we keep it fair for both.',
+  });
 }
 
 export default async function AboutPage() {
@@ -14,6 +18,7 @@ export default async function AboutPage() {
   const about = legal.about;
   return (
     <section className="section" style={{ paddingTop: 48 }}>
+      <JsonLd data={breadcrumbLd([{ label: 'About us' }], '/about')} />
       <div className="container split" style={{ alignItems: 'flex-start' }}>
         <div className="prose">
           <h1>{about.title}</h1>
