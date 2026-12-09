@@ -9,6 +9,7 @@ import { Icon, JsonLd, SectionHead, SkeletonCards, Stars } from '@/components/ui
 import { JdDemo } from '@/components/jd-demo';
 import { Cities, ComparisonTable, HeroPreview } from '@/components/home-extras';
 import { CompanyShowcase, CompanySlider, HireCard, Journey, RankedCompanies, RoleCards, SkillMeter, TechGrid } from '@/components/home-v3';
+import { CtaBar } from '@/components/cta-bar';
 import './home.css';
 
 export const dynamic = 'force-dynamic';
@@ -171,6 +172,42 @@ export default async function HomePage() {
         <div className="container">
           <SectionHead eyebrow={c.spotlight.eyebrow} title={c.spotlight.title} text={c.spotlight.subtitle} />
           <CompanyShowcase c={home.spotlight} others={home.topCompanies.filter((x) => x.id !== home.spotlight?.id).slice(0, 4)} cta={c.spotlight.cta} />
+        </div>
+      </section>
+
+      {/* 11b. One platform panel */}
+      <section className="h-sec h-platform-sec">
+        <div className="container">
+          <div className="h-platform">
+            <div className="h-platform-banner">
+              <div>
+                <span className="h-eyebrow">For IT companies</span>
+                <h2>Developers between projects?</h2>
+              </div>
+              <p>List your bench, get found by clients searching by skill or job description, and approve each request before your details are shared.</p>
+              <Link href="/signup/company" className="btn btn-primary">List your bench <Icon name="arrow" size={16} /></Link>
+            </div>
+            <h2 className="h-platform-title">One platform for the companies with a bench and the clients who hire from it</h2>
+            <div className="h-platform-cols">
+              <div><p><strong>Companies checked before they go live.</strong> Every IT company is reviewed by our team, and verified companies carry the blue tick.</p><Link href="/how-it-works">How companies are checked <Icon name="arrow" size={14} /></Link></div>
+              <div><p><strong>Profiles you can rely on.</strong> A profile score rewards complete, verified details, so the strongest profiles rank first.</p><Link href="/for-companies">How the profile score works <Icon name="arrow" size={14} /></Link></div>
+              <div><p><strong>Details shared only on approval.</strong> Clients shortlist, the company approves, then contact details open. If a developer is not hired, part of the fee comes back.</p><Link href="/how-it-works">How hiring works <Icon name="arrow" size={14} /></Link></div>
+            </div>
+            <div className="h-platform-media">
+              <img src="/images/company-dashboard.svg" alt="" width={800} height={500} loading="lazy" />
+              <ul className="h-platform-tiers" aria-label="Experience levels">
+                <li><span className="dot" style={{ background: '#2a7048' }} />Junior<em>0-2 yrs</em></li>
+                <li className="on"><span className="dot" style={{ background: '#a35a32' }} />Mid-level<em>2-5 yrs</em><Icon name="check" size={15} /></li>
+                <li><span className="dot" style={{ background: '#14213d' }} />Senior<em>5+ yrs</em></li>
+              </ul>
+            </div>
+            <div className="h-platform-foot">
+              <div><p><strong>Built around the bench,</strong> with the tools both sides need from search to hire.</p><Link href="/search">Start a search <Icon name="arrow" size={14} /></Link></div>
+              <ul className="h-platform-chips">
+                {([['search', 'Match score'], ['file', 'JD matching'], ['list', 'Shortlist'], ['calendar', 'Interview cards'], ['shield', 'Verified companies'], ['star', 'Profile score'], ['bolt', 'Featured developers'], ['chat', 'Private chat'], ['lock', 'Contact privacy'], ['card', 'Refund if not hired']] as const).map(([ic, t]) => <li key={t}><Icon name={ic} size={15} />{t}</li>)}
+              </ul>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -354,6 +391,7 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+      <CtaBar />
     </div>
   );
 }

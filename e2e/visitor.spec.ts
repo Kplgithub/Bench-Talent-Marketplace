@@ -4,7 +4,7 @@ import { expectNoAiWord } from './helpers';
 test('homepage renders all sections with live numbers and no "AI" wording', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('Hire developers');
-  await expect(page.locator('main section')).toHaveCount(23);
+  await expect(page.locator('main section')).toHaveCount(24);
   await expect(page.locator('header .wordmark, header a[aria-label]').first()).toBeVisible();
   await expect(page.locator('footer.site-footer')).toContainText('Privacy');
   await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(3);
