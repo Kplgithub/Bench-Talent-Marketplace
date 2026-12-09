@@ -59,13 +59,3 @@ test('mobile: company signup', async ({ page }) => {
   await page.goto('/signup/company');
   await shot(page, '11-signup-company-mobile');
 });
-
-test('contact page fits a phone and shows the form before the side box', async ({ page }) => {
-  await page.goto('/contact');
-  await expect(page.locator('h1')).toHaveText('Contact us');
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  const form = await page.locator('.ct-form-card').boundingBox();
-  const side = await page.locator('.ct-side-box').boundingBox();
-  expect(form!.y).toBeLessThan(side!.y);
-});

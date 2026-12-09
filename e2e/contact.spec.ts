@@ -45,3 +45,17 @@ test.describe('contact page', () => {
     expect(r.status()).toBe(400);
   });
 });
+
+test.describe('contact page on a phone', () => {
+  test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+
+  test('fits the screen and shows the form before the side box', async ({ page }) => {
+    await page.goto('/contact');
+    await expect(page.locator('h1')).toHaveText('Contact us');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    const form = await page.locator('.ct-form-card').boundingBox();
+    const side = await page.locator('.ct-side-box').boundingBox();
+    expect(form!.y).toBeLessThan(side!.y);
+  });
+});
