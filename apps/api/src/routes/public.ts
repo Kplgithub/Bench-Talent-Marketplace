@@ -9,6 +9,7 @@ import { getBilling } from '../lib/settings';
 import { allSkills } from '../services/skills';
 import { jdFileToText, logSearch, parseQuery, searchDevelopers } from '../services/search';
 import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
+import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -191,55 +192,65 @@ const companyQuery = z.object({
   q: z.string().trim().max(200).optional(),
   tech: z.string().trim().max(100).optional(),
   minRating: z.coerce.number().min(0).max(5).optional(),
-  minDevelopers: z.coerce.number().int().min(0).optional(),
-  sort: z.enum(['best', 'rating', 'developers', 'name']).optional(),
+  sort: z.enum(['best', 'rating', 'reviews', 'name']).catch('best').optional(),
   page: z.coerce.number().int().min(1).optional(),
 });
+
+/** Company card for the directory. Bench size is deliberately not part of it. */
+function directoryCompany(c: any, reviews: ReturnType<typeof buildBreakdown>) {
+  return {
+    id: c.id, name: c.name, slug: c.slug, verified: c.verified, technologies: c.technologies ?? [], location: c.location ?? null,
+    hasLogo: !!c.logo_key, featured: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()),
+    about: typeof c.about === 'string' && c.about ? (c.about.length > 160 ? `${c.about.slice(0, c.about.lastIndexOf(' ', 160))}…` : c.about) : null,
+    teamSize: c.team_size ?? null, yearsInBusiness: c.years_in_business ?? null, services: c.services ?? [],
+    reviews,
+  };
+}
 
 publicRouter.get('/companies', async (req, res) => {
   const p = companyQuery.parse(req.query);
   const where = [`c.status='approved'`];
   const params: unknown[] = [];
-  if (p.q) { params.push(`%${p.q}%`); where.push(`(c.name ILIKE $${params.length} OR EXISTS (SELECT 1 FROM unnest(c.technologies) t WHERE t ILIKE $${params.length}))`); }
+  if (p.q) { params.push(`%${p.q}%`); where.push(`(c.name ILIKE $${params.length} OR EXISTS (SELECT 1 FROM unnest(c.technologies || c.services) t WHERE t ILIKE $${params.length}))`); }
   if (p.tech) { params.push(p.tech); where.push(`EXISTS (SELECT 1 FROM unnest(c.technologies) t WHERE lower(t)=lower($${params.length}))`); }
-  if (p.minRating) { params.push(p.minRating); where.push(`c.rating_avg >= $${params.length}`); }
-  const order = { best: '(c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name', rating: 'c.rating_avg DESC, c.review_count DESC, c.name', developers: 'developer_count DESC, c.name', name: 'c.name' }[p.sort ?? 'best'];
+  if (p.minRating) { params.push(p.minRating); where.push(`c.total_rating >= $${params.length}`); }
+  const order = { best: '(c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.total_review_count DESC, c.name', rating: 'c.total_rating DESC, c.total_review_count DESC, c.name', reviews: 'c.total_review_count DESC, c.total_rating DESC, c.name', name: 'c.name' }[p.sort ?? 'best'];
   const pageSize = 20;
   const page = p.page ?? 1;
-  const having = p.minDevelopers ? `HAVING COUNT(d.id) FILTER (WHERE d.status='listed') >= ${Number(p.minDevelopers)}` : '';
   const rows = await q(
-    `SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.location, c.logo_key, c.featured_until,
-            COUNT(d.id) FILTER (WHERE d.status='listed') AS developer_count, COUNT(*) OVER() AS total
-       FROM companies c LEFT JOIN developers d ON d.company_id=c.id
+    `SELECT c.id, c.name, c.slug, c.verified, c.technologies, c.services, c.location, c.logo_key, c.featured_until, c.about, c.team_size, c.years_in_business,
+            c.rating_avg, c.review_count, c.total_review_count, c.total_rating,
+            COUNT(*) OVER() AS total
+       FROM companies c
       WHERE ${where.join(' AND ')}
-      GROUP BY c.id ${having}
       ORDER BY ${order}
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
     params,
   );
   const techs = await q<{ t: string; n: string }>(`SELECT t, COUNT(*) n FROM companies c, unnest(c.technologies) t WHERE c.status='approved' GROUP BY t ORDER BY n DESC, t LIMIT 30`);
-  res.json({ total: Number(rows[0]?.total ?? 0), page, pageSize, companies: rows.map(publicCompany), technologies: techs.map((x) => x.t) });
+  const breakdowns = await reviewSummaries(rows as any);
+  res.json({ total: Number(rows[0]?.total ?? 0), page, pageSize, companies: rows.map((c) => directoryCompany(c, breakdowns.get(c.id)!)), technologies: techs.map((x) => x.t) });
 });
 
 publicRouter.get('/companies/:slug', async (req, res) => {
-  const c = await one(
-    `SELECT c.*, (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
-       FROM companies c WHERE c.slug=$1 AND c.status='approved'`,
-    [req.params.slug],
-  );
+  const c = await one(`SELECT c.* FROM companies c WHERE c.slug=$1 AND c.status='approved'`, [req.params.slug]);
   if (!c) throw notFound('Company not found.');
-  const base = publicCompany(c);
-  // The public list shows the summary; the full company page needs a login.
-  if (!req.user) return res.json({ company: base, requiresLogin: true });
+  const reviewBreakdown = await reviewSummary(c);
+  // The overview and the review counts are public; client review texts and developer profiles need a login.
+  const company = {
+    id: c.id, name: c.name, slug: c.slug, verified: c.verified, technologies: c.technologies ?? [], services: c.services ?? [], industries: c.industries ?? [],
+    hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business,
+    createdAt: c.created_at, featured: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()),
+    ratingAvg: Number(c.rating_avg), reviewCount: Number(c.review_count),
+  };
+  if (!req.user) return res.json({ company, reviewBreakdown, requiresLogin: true });
   const [reviews, devs] = await Promise.all([
     q(`SELECT r.id, r.rating, r.title, r.body, r.created_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 AND r.status='approved' ORDER BY r.created_at DESC LIMIT 50`, [c.id]),
-    q(`SELECT d.* FROM developers d WHERE d.company_id=$1 AND d.status='listed' ORDER BY d.profile_complete DESC, d.updated_at DESC LIMIT 50`, [c.id]),
+    q(`SELECT d.* FROM developers d WHERE d.company_id=$1 AND d.status='listed' ORDER BY d.profile_complete DESC, d.updated_at DESC LIMIT 12`, [c.id]),
   ]);
   res.json({
-    company: {
-      ...base, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business,
-      contactPerson: c.contact_person, completeness: c.completeness, createdAt: c.created_at,
-    },
+    company: { ...company, contactPerson: c.contact_person },
+    reviewBreakdown,
     reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, clientName: firstNameInitial(r.client_name) })),
     developers: devs.map((d) => serializeDeveloper(req.user!.role, d, c, { isOwner: false })),
   });

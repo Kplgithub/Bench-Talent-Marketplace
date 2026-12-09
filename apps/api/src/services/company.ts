@@ -1,3 +1,4 @@
+import { recomputeReviewTotals } from './review-sources';
 import { one, q } from '../lib/db';
 
 const PROFILE_FIELDS = ['logo_key', 'about', 'website', 'location', 'team_size', 'years_in_business', 'linkedin_url'] as const;
@@ -84,4 +85,5 @@ export async function recomputeCompany(companyId: string) {
     `UPDATE companies SET completeness=$2, rating_avg=$3, review_count=$4, complete_dev_count=$5, strength=$6 WHERE id=$1`,
     [companyId, completeness, rating, reviews, devs, strengthScore(completeness, rating, reviews, devs)],
   );
+  await recomputeReviewTotals(companyId);
 }

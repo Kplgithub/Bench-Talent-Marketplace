@@ -188,7 +188,7 @@ test.describe.serial('blog, hiring and platform features', () => {
     const first = (await r.json()).companies[0];
     expect(first.featured).toBe(true);
     // The companies page is cached for 30 seconds, so allow it to refresh.
-    await expect(async () => { await page.goto('/companies'); await expect(page.locator('.company-card').first()).toContainText('Featured', { timeout: 1000 }); }).toPass({ timeout: 45000, intervals: [3000] });
+    await expect(async () => { await page.goto('/companies'); await expect(page.locator('.dir-card').first()).toContainText('Featured', { timeout: 1000 }); }).toPass({ timeout: 45000, intervals: [3000] });
   });
 
   test('admin: verification queue, reports, notifications', async ({ page }) => {

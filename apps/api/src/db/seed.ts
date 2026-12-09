@@ -219,8 +219,28 @@ async function seedDemo() {
   const t2 = await one(`INSERT INTO threads(client_user_id, company_id, developer_id, last_message_at, client_messages, company_messages) VALUES ($1,$2,$3, now() - interval '10 days', 1, 1) RETURNING id`, [clientIds[1], orbit!.id, devIds['Neha Gupta']]);
   await q(`INSERT INTO messages(thread_id, sender_user_id, sender_side, body, created_at) VALUES ($1,$2,'client','Is Neha available for a 3-month QA automation engagement?', now() - interval '11 days'), ($1,$3,'company','Yes, she is. Happy to set up a call.', now() - interval '10 days')`, [t2!.id, clientIds[1], orbit!.owner_user_id]);
   await q(`INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body, status) VALUES ($1,$2,$3,4,'Solid QA team','Good communication and Neha set up our regression suite in three weeks. Reporting could be a bit faster.','approved')`, [orbit!.id, clientIds[1], t2!.id]);
+  // Outside review sites: verified ones count in the total, the pending one waits for an admin.
+  const kestrel = await one('SELECT id FROM companies WHERE work_email=$1', [DEMO_COMPANIES[1].email]);
+  const sources: [string, string, string, number, number, string][] = [
+    [nimbus!.id, 'clutch', 'https://clutch.co/profile/nimbus-softworks', 38, 4.9, 'verified'],
+    [nimbus!.id, 'goodfirms', 'https://www.goodfirms.co/company/nimbus-softworks', 21, 4.8, 'verified'],
+    [nimbus!.id, 'google', 'https://g.page/nimbus-softworks', 64, 4.6, 'verified'],
+    [nimbus!.id, 'trustpilot', 'https://www.trustpilot.com/review/nimbus.example.com', 12, 4.3, 'pending'],
+    [orbit!.id, 'clutch', 'https://clutch.co/profile/orbit-tech-labs', 17, 4.7, 'verified'],
+    [orbit!.id, 'google', 'https://g.page/orbit-tech-labs', 41, 4.4, 'verified'],
+    [orbit!.id, 'g2', 'https://www.g2.com/sellers/orbit-tech-labs', 9, 4.5, 'verified'],
+    [kestrel!.id, 'upwork', 'https://www.upwork.com/agencies/kestrel-digital', 26, 4.9, 'verified'],
+    [kestrel!.id, 'accelfied', 'https://accelfied.com/companies/kestrel-digital', 8, 4.8, 'verified'],
+  ];
+  for (const [cid, platform, url, n, rating, status] of sources) {
+    await q(`INSERT INTO company_review_sources(company_id, platform, url, review_count, rating, status, verified_at, submitted_at) VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $6='verified' THEN now() - interval '20 days' END, now() - interval '25 days')`, [cid, platform, url, n, rating, status]);
+  }
+  await q(`UPDATE companies SET services=$2, industries=$3 WHERE id=$1`, [nimbus!.id, ['Web app development', 'Dedicated developers', 'API development', 'Cloud migration'], ['Insurance', 'Healthcare', 'Logistics']]);
+  await q(`UPDATE companies SET services=$2, industries=$3 WHERE id=$1`, [orbit!.id, ['Enterprise software', 'QA and testing', 'Staff augmentation'], ['Banking', 'Manufacturing']]);
+  await q(`UPDATE companies SET services=$2, industries=$3 WHERE id=$1`, [kestrel!.id, ['Mobile app development', 'Web development'], ['Retail', 'Education']]);
   await recomputeCompany(nimbus!.id);
   await recomputeCompany(orbit!.id);
+  await recomputeCompany(kestrel!.id);
   await q(`INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2), ($1,$3)`, [clientIds[0], devIds['Rohit Verma'], devIds['Pooja Iyer']]);
   // Rahul's shortlist: Nimbus approved his request for Rohit (he can see the company); Orbit has not answered for Pooja yet.
   await q(`INSERT INTO detail_requests(client_user_id, developer_id, company_id, status, decided_at) SELECT $1, $2, company_id, 'approved', now() - interval '2 days' FROM developers WHERE id=$2`, [clientIds[0], devIds['Rohit Verma']]);

@@ -5,9 +5,14 @@ import { useState } from 'react';
 import { errorMessage, put, upload } from '@/lib/client';
 import { TagInput } from '@/components/tag-input';
 
+const SERVICE_SUGGESTIONS = ['Web app development', 'Mobile app development', 'Dedicated developers', 'Staff augmentation', 'API development', 'UI/UX design', 'QA and testing', 'Cloud migration', 'DevOps', 'Maintenance and support', 'E-commerce development', 'Enterprise software'];
+const INDUSTRY_SUGGESTIONS = ['Healthcare', 'Banking', 'Insurance', 'Retail', 'E-commerce', 'Education', 'Logistics', 'Manufacturing', 'Real estate', 'Travel', 'Media', 'Government'];
+
 export function CompanyProfileForm({ company, skills }: { company: any; skills: string[] }) {
   const router = useRouter();
   const [tech, setTech] = useState<string[]>(company.technologies ?? []);
+  const [services, setServices] = useState<string[]>(company.services ?? []);
+  const [industries, setIndustries] = useState<string[]>(company.industries ?? []);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [logoMsg, setLogoMsg] = useState<string | null>(null);
@@ -18,7 +23,7 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
     const body = {
       name: f.get('name'), contactPerson: f.get('contactPerson'), linkedinUrl: f.get('linkedinUrl') || null,
       about: f.get('about') || null, website: f.get('website') || null, location: f.get('location') || null, teamSize: f.get('teamSize') || null,
-      yearsInBusiness: f.get('yearsInBusiness') ? Number(f.get('yearsInBusiness')) : null, technologies: tech,
+      yearsInBusiness: f.get('yearsInBusiness') ? Number(f.get('yearsInBusiness')) : null, technologies: tech, services, industries,
     };
     setBusy(true); setMsg(null);
     try { await put('/api/company/me', body); setMsg({ ok: true, text: 'Profile saved.' }); router.refresh(); } catch (err) { setMsg({ ok: false, text: errorMessage(err) }); } finally { setBusy(false); }
@@ -51,6 +56,8 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
           <div className="field"><label htmlFor="years">Years in business</label><input id="years" name="yearsInBusiness" type="number" min={0} max={100} className="input" defaultValue={company.yearsInBusiness ?? ''} /></div>
         </div>
         <div className="field"><label>Technologies</label><TagInput value={tech} onChange={setTech} suggestions={skills} placeholder="Add a technology and press Enter" /></div>
+        <div className="field"><label>Services</label><TagInput value={services} onChange={setServices} suggestions={SERVICE_SUGGESTIONS} placeholder="For example Web app development" /><span className="hint">Shown as a list on your company page.</span></div>
+        <div className="field"><label>Industries you serve</label><TagInput value={industries} onChange={setIndustries} suggestions={INDUSTRY_SUGGESTIONS} placeholder="For example Healthcare" /></div>
         <button className="btn btn-primary" disabled={busy}>Save profile</button>
       </div>
       <div style={{ display: 'grid', gap: 18 }}>
