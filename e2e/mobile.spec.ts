@@ -22,6 +22,14 @@ test('mobile: homepage', async ({ page }) => {
   await shot(page, '01-home-mobile');
 });
 
+test('mobile: how it works page fits the screen', async ({ page }) => {
+  await page.goto('/how-it-works');
+  await expect(page.locator('.hiw > section')).toHaveCount(12);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '12-how-it-works-mobile');
+});
+
 test('mobile: search results and developer card', async ({ page }) => {
   await page.goto('/search?q=Hire%20Angular%20developer%204%20years');
   await expect(page.locator('.dev-card').first()).toBeVisible();
