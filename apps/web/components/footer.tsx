@@ -16,15 +16,37 @@ function SocialIcon({ name }: { name: string }) {
   return null;
 }
 
+const GROUPS: { title: string; names: string[] }[] = [
+  { title: 'Web and full stack', names: ['React', 'Angular', 'Vue.js', 'Next.js', 'Node.js', 'TypeScript', 'PHP'] },
+  { title: 'Backend', names: ['Java', 'Python', '.NET', 'Go'] },
+  { title: 'Mobile', names: ['Flutter', 'React Native'] },
+  { title: 'Data and cloud', names: ['AWS', 'Azure', 'Google Cloud', 'DevOps', 'Docker', 'Kubernetes', 'Terraform', 'Data Engineering', 'Machine Learning'] },
+  { title: 'Enterprise and QA', names: ['SAP', 'Salesforce', 'QA Automation'] },
+];
+
 export function Footer({ info }: { info: SiteInfo }) {
   const { site, footer, landingSkills } = info;
   const social = Object.entries(site.social ?? {}).filter(([, v]) => v);
+  const byName = new Map(landingSkills.map((s) => [s.name, s]));
+  const used = new Set(GROUPS.flatMap((g) => g.names));
+  const groups = GROUPS.map((g) => ({ title: g.title, items: g.names.map((n) => byName.get(n)).filter(Boolean) as { name: string; slug: string }[] }));
+  const rest = landingSkills.filter((s) => !used.has(s.name));
+  if (rest.length) groups.push({ title: 'More technologies', items: rest });
   return (
     <footer className="site-footer">
+      <div className="footer-strip">
+        <div className="container">
+          <span>Have developers between projects?</span>
+          <Link href="/signup/company">List your bench <Icon name="arrow" size={14} /></Link>
+        </div>
+      </div>
       <div className="container">
         <div className="footer-cta">
           <div><strong>Need a developer this month?</strong><span>Search the bench of approved IT companies and shortlist for free.</span></div>
-          <Link href="/search" className="btn btn-copper">Find developers</Link>
+          <div className="footer-cta-btns">
+            <Link href="/search" className="btn btn-copper">Find developers</Link>
+            <Link href="/signup/company" className="btn btn-ghost-light">List your bench</Link>
+          </div>
         </div>
         <div className="footer-main">
           <div className="footer-brand">
@@ -38,14 +60,6 @@ export function Footer({ info }: { info: SiteInfo }) {
             )}
           </div>
           <div className="footer-links">
-            <div>
-              <h2>Hire developers</h2>
-              <ul>
-                {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
-                <li><Link href="/search">Available developers</Link></li>
-                <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
-              </ul>
-            </div>
             {footer.columns.map((col) => (
               <div key={col.title}>
                 <h2>{col.title}</h2>
@@ -54,17 +68,31 @@ export function Footer({ info }: { info: SiteInfo }) {
             ))}
           </div>
         </div>
-        <div className="footer-tech">
-          <h2>Hire by technology</h2>
-          <ul className="chips">
-            {landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}
-          </ul>
-          <h2>Hire by level</h2>
-          <ul className="chips">
-            <li><Link href="/hire/level/junior">Junior</Link></li>
-            <li><Link href="/hire/level/mid-level">Mid-level</Link></li>
-            <li><Link href="/hire/level/senior">Senior</Link></li>
-          </ul>
+        <div className="footer-hire">
+          <h2 className="footer-hire-title">Hire developers</h2>
+          <div className="footer-hire-grid">
+            {groups.map((g) => (
+              <div key={g.title}>
+                <h3>{g.title}</h3>
+                <ul>{g.items.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}</ul>
+              </div>
+            ))}
+            <div>
+              <h3>Ways to hire</h3>
+              <ul>
+                {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
+                <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
+              </ul>
+            </div>
+            <div>
+              <h3>By level</h3>
+              <ul>
+                <li><Link href="/hire/level/junior">Junior developers</Link></li>
+                <li><Link href="/hire/level/mid-level">Mid-level developers</Link></li>
+                <li><Link href="/hire/level/senior">Senior developers</Link></li>
+              </ul>
+            </div>
+          </div>
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} {site.siteName}. All rights reserved.</span>

@@ -769,3 +769,26 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .footer-tech .chips a:hover { background: var(--copper); border-color: var(--copper); color: #fff; text-decoration: none; }
 .footer-legal { display: flex; gap: 18px; }
 .footer-legal a { color: #a9b1c3; }
+
+/* ---------- Footer v3 ---------- */
+.site-footer { padding-top: 0; }
+.footer-strip { background: var(--copper); color: #fff; font-weight: 600; font-size: 0.95rem; }
+.footer-strip .container { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; justify-content: center; padding-top: 11px; padding-bottom: 11px; }
+.site-footer .footer-strip a { color: #fff; text-decoration: underline; display: inline-flex; align-items: center; gap: 6px; }
+.footer-cta { margin-top: 40px; }
+.footer-cta-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.footer-cta .btn-ghost-light { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.35); }
+.footer-cta .btn-ghost-light:hover { background: rgba(255,255,255,0.1); color: #fff; }
+.footer-links { grid-template-columns: 1fr 1fr; }
+@media (min-width: 760px) { .footer-links { grid-template-columns: repeat(4, 1fr); } }
+.footer-hire { margin-top: 36px; padding-top: 28px; border-top: 1px solid #2a3858; }
+.site-footer .footer-hire-title { font-family: var(--font-serif); text-transform: none; letter-spacing: 0; font-size: 1.4rem; margin-bottom: 20px; }
+.footer-hire-grid { display: grid; gap: 26px 24px; grid-template-columns: 1fr 1fr; }
+@media (min-width: 760px) { .footer-hire-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1100px) { .footer-hire-grid { grid-template-columns: repeat(4, 1fr); } }
+.footer-hire h3 { font-family: var(--font-sans), system-ui, sans-serif; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: #e7b48f; margin: 0 0 10px; font-weight: 700; }
+.footer-hire ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; font-size: 0.92rem; }
+.footer-tech { display: none; }
+@media (min-width: 1200px) { .footer-hire-grid { grid-template-columns: repeat(7, 1fr); gap: 26px 18px; } }
+.footer-cta-btns { flex-wrap: nowrap; }
+@media (max-width: 480px) { .footer-cta-btns { flex-wrap: wrap; } }
