@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { formatDate, formatExperience, formatINR, levelLabel } from '@/lib/format';
 import { Icon, Stars } from './ui';
+import { BrandIcon } from '@/components/brand-icon';
 
 /* Homepage building blocks (redesign). All numbers come from the API. */
 
@@ -85,7 +86,7 @@ export function TechGrid({ skills, landing }: { skills: { name: string; slug: st
       {skills.map((s) => (
         <Link key={s.slug} href={landing.has(s.slug) ? `/hire/${s.slug}` : `/search?q=${encodeURIComponent(`Hire ${s.name} developer`)}`} className="h-tech">
           {ICON_SLUGS.has(s.slug)
-            ? <img src={`/icons/brand/${s.slug}.svg`} alt="" width={52} height={52} loading="lazy" />
+            ? <BrandIcon slug={s.slug} size={52} />
             : <span className="h-tech-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>}
           <span className="h-tech-name">{s.name}</span>
           <span className="h-tech-go">Hire <Icon name="arrow" size={13} /></span>
@@ -108,7 +109,7 @@ export function SkillMeter({ skills }: { skills: { name: string; slug: string; c
         const pct = Math.max(12, (s.count / max) * 100);
         return (
           <Link key={s.slug} href={`/search?q=${encodeURIComponent(`Hire ${s.name} developer`)}`} className="h-meter-row">
-            {icon ? <img src={`/icons/brand/${icon}.svg`} alt="" width={36} height={36} loading="lazy" /> : <span className="h-meter-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9#+]/g, '').slice(0, 2)}</span>}
+            {icon ? <BrandIcon slug={icon} size={36} /> : <span className="h-meter-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9#+]/g, '').slice(0, 2)}</span>}
             <span className="h-meter-main">
               <span className="h-meter-top"><span className="h-meter-name">{s.name}</span><span className="h-meter-tag">{i < 3 ? 'Most available' : pct >= 60 ? 'High' : 'Available'}</span></span>
               <span className="h-meter-bar"><span style={{ width: `${pct}%` }} /></span>
@@ -195,7 +196,7 @@ export function RoleCards({ roles }: { roles: { slug: string; title: string; bod
             <h3>{r.title}</h3>
             <p>{r.body}</p>
             <div className="h-role-foot">
-              <span className="h-role-stack">{art.techs.map((t) => <img key={t} src={`/icons/brand/${t}.svg`} alt="" width={28} height={28} loading="lazy" />)}</span>
+              <span className="h-role-stack">{art.techs.map((t) => <BrandIcon key={t} slug={t} size={28} />)}</span>
               <span className="h-role-go"><Icon name="arrow" size={16} /></span>
             </div>
           </Link>
@@ -223,7 +224,7 @@ export function TechLogos({ techs, max = 6 }: { techs: string[]; max?: number })
     <ul className="h-techlogos">
       {techs.slice(0, max).map((t) => {
         const icon = techIcon(t);
-        return <li key={t}>{icon ? <img src={`/icons/brand/${icon}.svg`} alt="" width={22} height={22} loading="lazy" /> : null}{t}</li>;
+        return <li key={t}>{icon ? <BrandIcon slug={icon} size={22} /> : null}{t}</li>;
       })}
     </ul>
   );

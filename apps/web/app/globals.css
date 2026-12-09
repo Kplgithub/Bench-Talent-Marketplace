@@ -942,3 +942,8 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .fc-bottom { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding-top: 24px; border-top: 1px solid var(--band-2); color: #aca79e; font-size: 0.88rem; }
 .fc-bottom .store-badges { margin: 0; }
 .footer-body { padding-top: 48px; }
+
+/* Technology logos: one tile per theme. */
+.brand-dark { display: none !important; }
+:root[data-theme='dark'] .brand-light { display: none !important; }
+:root[data-theme='dark'] .brand-dark { display: inline-block !important; }
