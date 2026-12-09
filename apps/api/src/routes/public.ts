@@ -248,7 +248,7 @@ publicRouter.get('/companies/:slug', async (req, res) => {
   // The overview and the review counts are public; client review texts and developer profiles need a login.
   const company = {
     id: c.id, name: c.name, slug: c.slug, verified: c.verified, technologies: c.technologies ?? [], services: c.services ?? [], industries: c.industries ?? [],
-    hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business,
+    hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null,
     createdAt: c.created_at, featured: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()),
     ratingAvg: Number(c.rating_avg), reviewCount: Number(c.review_count),
   };

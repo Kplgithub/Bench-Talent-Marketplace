@@ -42,7 +42,7 @@ function ownCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url,
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
     services: c.services ?? [], industries: c.industries ?? [],
-    yearsInBusiness: c.years_in_business, status: c.status, verified: c.verified, completeness: c.completeness,
+    yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null, status: c.status, verified: c.verified, completeness: c.completeness,
     verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
     featuredUntil: c.featured_until && new Date(c.featured_until).getTime() > Date.now() ? c.featured_until : null,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, createdAt: c.created_at, approvedAt: c.approved_at,
@@ -74,6 +74,7 @@ const profileSchema = z.object({
   teamSize: z.string().trim().max(50).optional().nullable(),
   technologies: z.array(z.string().trim().min(1).max(50)).max(40).optional(),
   yearsInBusiness: z.number().int().min(0).max(100).optional().nullable(),
+  foundedYear: z.number().int().min(1900).max(new Date().getFullYear()).optional().nullable(),
   services: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   industries: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
 });
@@ -81,7 +82,7 @@ const profileSchema = z.object({
 companyRouter.put('/me', async (req, res) => {
   const id = companyIdOf(req);
   const b = profileSchema.parse(req.body);
-  const map: Record<string, string> = { name: 'name', contactPerson: 'contact_person', linkedinUrl: 'linkedin_url', about: 'about', website: 'website', location: 'location', teamSize: 'team_size', technologies: 'technologies', yearsInBusiness: 'years_in_business', services: 'services', industries: 'industries' };
+  const map: Record<string, string> = { name: 'name', contactPerson: 'contact_person', linkedinUrl: 'linkedin_url', about: 'about', website: 'website', location: 'location', teamSize: 'team_size', technologies: 'technologies', yearsInBusiness: 'years_in_business', foundedYear: 'founded_year', services: 'services', industries: 'industries' };
   const sets: string[] = [];
   const params: unknown[] = [id];
   for (const [k, col] of Object.entries(map)) {

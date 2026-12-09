@@ -36,6 +36,7 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <dt>LinkedIn</dt><dd>{c.linkedinUrl ?? '—'}</dd>
             <dt>Team size</dt><dd>{c.teamSize ?? '—'}</dd>
             <dt>Years in business</dt><dd>{c.yearsInBusiness ?? '—'}</dd>
+            <dt>Founded</dt><dd>{c.foundedYear ?? '—'}</dd>
             <dt>Technologies</dt><dd>{(c.technologies ?? []).join(', ') || '—'}</dd>
             <dt>Profile completeness</dt><dd>{c.completeness}%</dd>
             <dt>Rating</dt><dd>{c.ratingAvg > 0 ? `${c.ratingAvg.toFixed(1)} (${c.reviewCount})` : 'No reviews'}</dd>

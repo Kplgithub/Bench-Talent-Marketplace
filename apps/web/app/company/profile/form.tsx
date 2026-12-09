@@ -23,7 +23,7 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
     const body = {
       name: f.get('name'), contactPerson: f.get('contactPerson'), linkedinUrl: f.get('linkedinUrl') || null,
       about: f.get('about') || null, website: f.get('website') || null, location: f.get('location') || null, teamSize: f.get('teamSize') || null,
-      yearsInBusiness: f.get('yearsInBusiness') ? Number(f.get('yearsInBusiness')) : null, technologies: tech, services, industries,
+      yearsInBusiness: f.get('yearsInBusiness') ? Number(f.get('yearsInBusiness')) : null, foundedYear: f.get('foundedYear') ? Number(f.get('foundedYear')) : null, technologies: tech, services, industries,
     };
     setBusy(true); setMsg(null);
     try { await put('/api/company/me', body); setMsg({ ok: true, text: 'Profile saved.' }); router.refresh(); } catch (err) { setMsg({ ok: false, text: errorMessage(err) }); } finally { setBusy(false); }
@@ -54,6 +54,7 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
             </select>
           </div>
           <div className="field"><label htmlFor="years">Years in business</label><input id="years" name="yearsInBusiness" type="number" min={0} max={100} className="input" defaultValue={company.yearsInBusiness ?? ''} /></div>
+          <div className="field"><label htmlFor="founded">Year founded</label><input id="founded" name="foundedYear" type="number" min={1900} max={new Date().getFullYear()} className="input" defaultValue={company.foundedYear ?? ''} placeholder="e.g. 2015" /></div>
         </div>
         <div className="field"><label>Technologies</label><TagInput value={tech} onChange={setTech} suggestions={skills} placeholder="Add a technology and press Enter" /></div>
         <div className="field"><label>Services</label><TagInput value={services} onChange={setServices} suggestions={SERVICE_SUGGESTIONS} placeholder="For example Web app development" /><span className="hint">Shown as a list on your company page.</span></div>

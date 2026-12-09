@@ -14,7 +14,7 @@ import '@/components/company-pages.css';
 interface CompanyData {
   company: {
     id: string; name: string; slug: string; verified: boolean; technologies: string[]; services: string[]; industries: string[]; hasLogo: boolean;
-    about: string | null; website: string | null; location: string | null; teamSize: string | null; yearsInBusiness: number | null;
+    about: string | null; website: string | null; location: string | null; teamSize: string | null; yearsInBusiness: number | null; foundedYear?: number | null;
     createdAt: string; featured: boolean; ratingAvg: number; reviewCount: number; contactPerson?: string;
   };
   reviewBreakdown: ReviewBreakdown;
@@ -59,7 +59,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
     c.location ? { label: 'Location', value: c.location } : null,
     c.teamSize ? { label: 'Team size', value: `${c.teamSize} people` } : null,
     c.yearsInBusiness ? { label: 'In business', value: `${c.yearsInBusiness} years` } : null,
-    { label: 'On the platform since', value: formatDate(c.createdAt) },
+    c.foundedYear ? { label: 'Founded', value: String(c.foundedYear) } : null,
   ].filter(Boolean) as { label: string; value: string }[];
 
   return (
