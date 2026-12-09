@@ -8,8 +8,7 @@ export const metadata: Metadata = { title: 'Admin', robots: { index: false, foll
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  if (!user) redirect('/login?next=/admin');
-  if (user.role !== 'admin') redirect(user.role === 'company' ? '/company' : '/client');
+  if (!user || user.role !== 'admin') redirect('/login');
   const [info, dash] = await Promise.all([getSiteInfo(), api<any>('/api/admin/dashboard')]);
   const can = (p: string) => user.permissions.includes('*') || user.permissions.includes(p);
   const c = dash.counts;
@@ -36,7 +35,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can('admins') && { href: '/admin/admins', label: 'Admin users', icon: 'key', group: 'Settings' },
   ].filter(Boolean) as { href: string; label: string; count?: number; exact?: boolean; icon?: string; group?: string }[];
   return (
-    <AppShell brand={info.site.siteName} logoUrl={info.site.logoUrl} who="Admin panel" sub={user.name} nav={nav} variant="admin">
+    <AppShell brand={info.site.siteName} logoUrl={info.site.logoUrl} who="Admin panel" sub={user.name} nav={nav} variant="admin" siteUrl={process.env.PUBLIC_SITE_URL || 'http://localhost:3000'}>
       {children}
     </AppShell>
   );

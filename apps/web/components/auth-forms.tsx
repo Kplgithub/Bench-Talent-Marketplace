@@ -133,7 +133,7 @@ export function LoginForm() {
     <AuthShell panel="login">
       <form onSubmit={submit} className="card auth-card">
         <h1>Log in</h1>
-        <p className="muted">Clients, companies and admins all log in here.</p>
+        <p className="muted">Clients and companies log in here.</p>
         {(error || (urlError && OAUTH_ERRORS[urlError])) && <div className="form-error">{error ?? OAUTH_ERRORS[urlError!]}</div>}
         <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" className="input" autoComplete="email" required placeholder="name@yourcompany.com" /></div>
         <PasswordField autoComplete="current-password" />

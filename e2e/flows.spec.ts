@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login } from './helpers';
+import { login, ADMIN } from './helpers';
 
 const MSG = `Hello, can we talk tomorrow? My number is 98765 43210 and email me at rahul@client.example.com ${Date.now()}`;
 
@@ -99,11 +99,11 @@ test.describe.serial('client, company and admin flows', () => {
     await page.locator('tr', { hasText: 'Sunrise Infotech' }).getByRole('button', { name: 'Approve' }).click();
     await expect(page.locator('tr', { hasText: 'Sunrise Infotech' })).toHaveCount(0);
     // Put the company back to pending so the visitor directory test stays independent of test order.
-    const list = await page.request.get('/api/admin/companies?q=Sunrise');
+    const list = await page.request.get(ADMIN + '/api/admin/companies?q=Sunrise');
     const sunrise = (await list.json()).companies[0];
-    expect((await page.request.post(`/api/admin/companies/${sunrise.id}/status`, { data: { status: 'pending' } })).ok()).toBeTruthy();
+    expect((await page.request.post(ADMIN + `/api/admin/companies/${sunrise.id}/status`, { data: { status: 'pending' } })).ok()).toBeTruthy();
 
-    await page.goto('/admin/billing');
+    await page.goto(ADMIN + '/admin/billing');
     await page.fill('#b-price', '1299');
     await page.getByRole('button', { name: /save pricing/i }).click();
     await expect(page.locator('.form-success')).toBeVisible();
@@ -127,7 +127,7 @@ test.describe.serial('client, company and admin flows', () => {
 
 test('privacy and auth rules are enforced by the API', async ({ request }) => {
   expect((await request.get('/api/company/me')).status()).toBe(401);
-  expect((await request.get('/api/admin/dashboard')).status()).toBe(401);
+  expect((await request.get(ADMIN + '/api/admin/dashboard')).status()).toBe(401);
   const search = await request.get('/api/public/search?q=Angular');
   const dev = (await search.json()).bestFit[0];
   const s = JSON.stringify(dev);

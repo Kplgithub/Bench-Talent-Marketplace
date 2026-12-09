@@ -19,6 +19,8 @@ export const config = {
   databaseUrl: env('DATABASE_URL', 'postgres://bench:bench@localhost:5432/benchhire'),
   jwtSecret: isProd ? env('JWT_SECRET') : env('JWT_SECRET', 'dev-only-secret-change-me'),
   cookieName: 'bh_session',
+  /** Admin session lives in its own host-only cookie on the admin address, never shared with the website. */
+  adminCookieName: 'bh_admin',
   cookieDomain: process.env.COOKIE_DOMAIN || undefined,
   publicSiteUrl: env('PUBLIC_SITE_URL', 'http://localhost:3000'),
   corsOrigins: env('CORS_ORIGINS', 'http://localhost:3000').split(',').map((s) => s.trim()),

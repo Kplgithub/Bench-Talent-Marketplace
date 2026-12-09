@@ -10,7 +10,7 @@ import { AdminIcon } from './admin/icons';
 export interface NavItem { href: string; label: string; count?: number; exact?: boolean; group?: string; icon?: string }
 
 /** Shared shell for the client area, company area and admin panel: top bar, sidebar on desktop, tabs on mobile. */
-export function AppShell({ brand, logoUrl, who, sub, nav, children, variant }: { brand: string; logoUrl?: string | null; who: string; sub: string; nav: NavItem[]; children: React.ReactNode; variant?: 'admin' }) {
+export function AppShell({ brand, logoUrl, who, sub, nav, children, variant, siteUrl = '/' }: { brand: string; logoUrl?: string | null; who: string; sub: string; nav: NavItem[]; children: React.ReactNode; variant?: 'admin'; siteUrl?: string }) {
   const path = usePathname();
   const router = useRouter();
   const isActive = (n: NavItem) => (n.exact ? path === n.href : path === n.href || path.startsWith(n.href + '/'));
@@ -55,8 +55,8 @@ export function AppShell({ brand, logoUrl, who, sub, nav, children, variant }: {
               <input name="q" type="search" placeholder="Search companies" aria-label="Search companies" className="input" />
             </form>
             <div className="adm-top-actions">
-              <Link href="/" className="btn btn-ghost btn-sm">Website</Link>
-              <button className="btn btn-outline btn-sm" onClick={logout}>Log out</button>
+              <a href={siteUrl} className="btn btn-ghost btn-sm" target="_blank" rel="noopener">Website</a>
+              <button className="btn btn-outline btn-sm" onClick={async () => { await post('/api/auth/logout'); router.push('/login'); router.refresh(); }}>Log out</button>
             </div>
           </header>
           <nav className="app-tabs adm-tabs" aria-label="Sections">

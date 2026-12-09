@@ -60,7 +60,7 @@ export interface SessionUser {
 
 export async function currentUser(): Promise<SessionUser | null> {
   const c = await cookies();
-  if (!c.get('bh_session')) return null;
+  if (!c.get('bh_session') && !c.get('bh_admin')) return null;
   try {
     const r = await api<{ user: SessionUser | null }>('/api/auth/me');
     return r.user;
