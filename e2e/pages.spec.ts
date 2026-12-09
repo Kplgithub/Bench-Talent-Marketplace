@@ -6,7 +6,7 @@ test('pricing is hidden and the footer lists the hiring pages', async ({ page })
   await expect(page.locator('main a[href="/pricing"]')).toHaveCount(0);
   const footer = page.locator('footer.site-footer');
   await expect(footer).toContainText('IT staff augmentation');
-  await expect(footer).toContainText('Hire Azure developers');
+  await expect(footer.locator('a[href="/hire/azure"]')).toHaveCount(1);
   await expect(footer.locator('a[href="/pricing"]')).toHaveCount(0);
 });
 

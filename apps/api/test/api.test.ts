@@ -169,7 +169,12 @@ test('refund runs automatically when the month ends without a hire, once per slo
   const ledger = await q(`SELECT * FROM ledger_entries WHERE refund_id=$1`, [refunds[0].id]);
   assert.equal(ledger.length, 1);
   assert.equal(ledger[0].amount_paise, -refunds[0].amount_paise);
-  const mail = await one(`SELECT 1 FROM email_log WHERE template_key='refund_issued' AND to_email='priya@nimbus.example.com'`);
+  // the email is queued in the background, so give it a moment to land in the log
+  let mail = null;
+  for (let i = 0; i < 40 && !mail; i++) {
+    mail = await one(`SELECT 1 FROM email_log WHERE template_key='refund_issued' AND to_email='priya@nimbus.example.com'`);
+    if (!mail) await new Promise((r) => setTimeout(r, 100));
+  }
   assert.ok(mail);
 });
 
