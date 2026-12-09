@@ -287,7 +287,7 @@ export const SEO_PAGES = [
   { path: '/for-companies', title: 'List your bench developers', description: 'Turn idle bench time into billable projects. List developers, get found by clients and answer chats.' },
   { path: '/how-it-works', title: 'How it works', description: 'How clients find and hire bench developers, and how IT companies list them.' },
   { path: '/about', title: 'About', description: null },
-  { path: '/contact', title: 'Contact', description: null },
+  { path: '/contact', title: 'Contact us: hiring, listing and account help', description: 'Questions about hiring a bench developer, listing your bench or your account? Email us or send a message. We reply within one working day.' },
 ];
 
 /* The full dictionary the seed loads. */
