@@ -856,3 +856,8 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .store-badge { padding: 12px 18px; border-radius: 14px; }
 .footer-copy { margin: 36px 0 0; text-align: center; color: #a9b1c3; font-size: 0.85rem; }
 .footer-strip, .footer-tech { display: none; }
+
+/* Footer layout fixes */
+.footer-cta .footer-cta-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+.site-footer { padding-top: 1px; }
+.footer-banner { margin-top: 44px; }
