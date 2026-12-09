@@ -10,6 +10,7 @@ import { config } from '../config';
 import { CONTENT_DEFAULTS, DEFAULT_SITE, getContent, getSiteSettings, putContent } from '../services/content';
 import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { recomputeCompany } from '../services/company';
+import { recomputeReviewTotals, serializeSource } from '../services/review-sources';
 import { invalidateSkills } from '../services/skills';
 import { refreshSearchVector, devForOwner } from '../services/developers';
 import { executeRefund, processDueSlots } from '../services/billing';
@@ -38,6 +39,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM search_log) AS searches,
             (SELECT COUNT(*) FROM search_log WHERE created_at > now() - interval '7 days') AS searches_7d,
             (SELECT COUNT(*) FROM reviews WHERE status='pending' OR (removal_requested_at IS NOT NULL AND status='approved')) AS pending_reviews,
+            (SELECT COUNT(*) FROM company_review_sources WHERE status='pending') AS pending_review_sources,
             (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
             (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
@@ -141,6 +143,29 @@ adminRouter.post('/developers/:id/verified', requireAdmin('developers'), async (
   const d = await one('UPDATE developers SET verified=$2, updated_at=now() WHERE id=$1 RETURNING id', [req.params.id, verified]);
   if (!d) throw notFound();
   res.json({ ok: true });
+});
+
+/* ---------------- Outside review sites ---------------- */
+
+adminRouter.get('/review-sources', requireAdmin('reviews'), async (req, res) => {
+  const status = z.enum(['pending', 'verified', 'rejected', 'all']).catch('pending').parse(req.query.status);
+  const rows = await q(
+    `SELECT s.*, c.name AS company_name, c.slug AS company_slug, c.website AS company_website FROM company_review_sources s JOIN companies c ON c.id=s.company_id
+      ${status === 'all' ? '' : 'WHERE s.status=$1'} ORDER BY s.submitted_at DESC LIMIT 300`,
+    status === 'all' ? [] : [status],
+  );
+  res.json({ sources: rows.map((r) => ({ ...serializeSource(r), companyId: r.company_id, companyName: r.company_name, companySlug: r.company_slug, companyWebsite: r.company_website })) });
+});
+
+adminRouter.post('/review-sources/:id/status', requireAdmin('reviews'), async (req, res) => {
+  const b = z.object({ status: z.enum(['verified', 'rejected']), note: z.string().trim().max(500).optional() }).parse(req.body);
+  const row = await one(
+    `UPDATE company_review_sources SET status=$2, admin_note=$3, verified_at=CASE WHEN $2='verified' THEN now() ELSE NULL END, verified_by=$4 WHERE id=$1 RETURNING *`,
+    [req.params.id, b.status, b.note || null, req.user!.id],
+  );
+  if (!row) throw notFound();
+  await recomputeReviewTotals(row.company_id);
+  res.json({ source: serializeSource(row) });
 });
 
 /* ---------------- Developers ---------------- */

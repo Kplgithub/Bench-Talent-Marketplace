@@ -2,7 +2,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import { z } from 'zod';
-import { checkWorkEmail, domainMatchesCompany, emailDomain } from '@benchhire/shared';
+import { checkWorkEmail, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
+import { recomputeReviewTotals, serializeSource, SOURCE_STALE_DAYS } from '../services/review-sources';
 import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
 import { one, q, tx } from '../lib/db';
@@ -40,6 +41,7 @@ function ownCompany(c: any) {
   return {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url,
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
+    services: c.services ?? [], industries: c.industries ?? [],
     yearsInBusiness: c.years_in_business, status: c.status, verified: c.verified, completeness: c.completeness,
     verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
     featuredUntil: c.featured_until && new Date(c.featured_until).getTime() > Date.now() ? c.featured_until : null,
@@ -72,12 +74,14 @@ const profileSchema = z.object({
   teamSize: z.string().trim().max(50).optional().nullable(),
   technologies: z.array(z.string().trim().min(1).max(50)).max(40).optional(),
   yearsInBusiness: z.number().int().min(0).max(100).optional().nullable(),
+  services: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  industries: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
 });
 
 companyRouter.put('/me', async (req, res) => {
   const id = companyIdOf(req);
   const b = profileSchema.parse(req.body);
-  const map: Record<string, string> = { name: 'name', contactPerson: 'contact_person', linkedinUrl: 'linkedin_url', about: 'about', website: 'website', location: 'location', teamSize: 'team_size', technologies: 'technologies', yearsInBusiness: 'years_in_business' };
+  const map: Record<string, string> = { name: 'name', contactPerson: 'contact_person', linkedinUrl: 'linkedin_url', about: 'about', website: 'website', location: 'location', teamSize: 'team_size', technologies: 'technologies', yearsInBusiness: 'years_in_business', services: 'services', industries: 'industries' };
   const sets: string[] = [];
   const params: unknown[] = [id];
   for (const [k, col] of Object.entries(map)) {
@@ -99,6 +103,44 @@ companyRouter.post('/me/logo', upload.single('file'), async (req, res) => {
   if (c.logo_key) await deleteFile(c.logo_key);
   await q('UPDATE companies SET logo_key=$2 WHERE id=$1', [id, key]);
   await recomputeCompany(id);
+  res.json({ ok: true });
+});
+
+/* ---------------- Outside review sites ---------------- */
+
+companyRouter.get('/review-sources', async (req, res) => {
+  const rows = await q('SELECT * FROM company_review_sources WHERE company_id=$1', [companyIdOf(req)]);
+  res.json({ sources: rows.map(serializeSource), staleDays: SOURCE_STALE_DAYS });
+});
+
+const sourceSchema = z.object({
+  url: z.string().trim().min(8).max(500),
+  reviewCount: z.number().int().min(1, 'Enter how many reviews you have there.').max(100000),
+  rating: z.number().min(1).max(5),
+});
+
+companyRouter.put('/review-sources/:platform', async (req, res) => {
+  const id = companyIdOf(req);
+  const platform = z.enum(REVIEW_PLATFORM_KEYS).parse(req.params.platform);
+  const b = sourceSchema.parse(req.body);
+  if (!linkMatchesPlatform(platform, b.url)) throw badRequest(`The link must be your ${reviewPlatform(platform)!.name} profile page (${reviewPlatform(platform)!.hosts[0]}).`);
+  const rating = Math.round(b.rating * 10) / 10;
+  // Any change goes back to the admin for a fresh check; the old verified numbers stop counting until then.
+  await q(
+    `INSERT INTO company_review_sources(company_id, platform, url, review_count, rating) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (company_id, platform) DO UPDATE SET url=EXCLUDED.url, review_count=EXCLUDED.review_count, rating=EXCLUDED.rating,
+       status='pending', admin_note=NULL, submitted_at=now(), verified_at=NULL, verified_by=NULL`,
+    [id, platform, b.url, b.reviewCount, rating],
+  );
+  await recomputeReviewTotals(id);
+  const row = await one('SELECT * FROM company_review_sources WHERE company_id=$1 AND platform=$2', [id, platform]);
+  res.json({ source: serializeSource(row) });
+});
+
+companyRouter.delete('/review-sources/:platform', async (req, res) => {
+  const id = companyIdOf(req);
+  await q('DELETE FROM company_review_sources WHERE company_id=$1 AND platform=$2', [id, req.params.platform]);
+  await recomputeReviewTotals(id);
   res.json({ ok: true });
 });
 

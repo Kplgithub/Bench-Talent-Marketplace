@@ -1,25 +1,58 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { REVIEW_PLATFORMS } from '@benchhire/shared';
 import { api, seoFor } from '@/lib/api';
-import { SITE_URL } from '@/lib/brand';
-import { CompanyCard, type CompanySummary } from '@/components/cards';
-import { Empty, JsonLd } from '@/components/ui';
+import { BRAND, SITE_URL } from '@/lib/brand';
+import { Empty, Icon, JsonLd } from '@/components/ui';
+import { PlatformMark, ReviewBadge, type ReviewBreakdown } from '@/components/review-badge';
+import '@/components/company-pages.css';
+
+interface DirectoryCompany {
+  id: string; name: string; slug: string; verified: boolean; technologies: string[]; services: string[]; location: string | null;
+  hasLogo: boolean; featured: boolean; about: string | null; teamSize: string | null; yearsInBusiness: number | null; reviews: ReviewBreakdown;
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await seoFor('/companies');
   return {
-    title: seo?.title || 'IT companies with developers on the bench',
-    description: seo?.description || 'Browse approved IT companies ranked by profile quality and client reviews, and see how many developers each has available.',
+    title: seo?.title || 'IT companies and their client reviews',
+    description: seo?.description || 'Browse approved IT companies with their full profile and client reviews counted across Clutch, GoodFirms, Google and more.',
     alternates: { canonical: `${SITE_URL}/companies` },
     robots: seo?.noindex ? { index: false } : undefined,
   };
 }
 
+function DirectoryCard({ c }: { c: DirectoryCompany }) {
+  const facts = [c.location, c.teamSize ? `${c.teamSize} people` : null, c.yearsInBusiness ? `${c.yearsInBusiness} yrs in business` : null].filter(Boolean) as string[];
+  const tags = (c.services.length ? c.services : c.technologies).slice(0, 4);
+  return (
+    <article className={`dir-card ${c.featured ? 'is-featured' : ''}`}>
+      <div className="dir-card-top">
+        <div className="logo-slot">{c.hasLogo ? <img src={`/api/public/companies/${c.slug}/logo`} alt="" loading="lazy" width={56} height={56} /> : c.name.charAt(0)}</div>
+        <div className="dir-card-title">
+          <h2><Link href={`/companies/${c.slug}`}>{c.name}</Link></h2>
+          <div className="dir-card-badges">
+            {c.verified && <span className="badge badge-ink"><Icon name="shield" size={12} /> Verified</span>}
+            {c.featured && <span className="badge badge-copper">Featured</span>}
+          </div>
+          {facts.length > 0 && <p className="dir-card-facts">{facts.join(' · ')}</p>}
+        </div>
+      </div>
+      {c.about && <p className="dir-card-about">{c.about}</p>}
+      {tags.length > 0 && <div className="chips">{tags.map((t) => <span key={t} className="chip soft">{t}</span>)}</div>}
+      <div className="dir-card-foot">
+        <ReviewBadge data={c.reviews} companyName={c.name} />
+        <Link href={`/companies/${c.slug}`} className="btn btn-outline btn-sm">View company<span className="visually-hidden">: {c.name}</span></Link>
+      </div>
+    </article>
+  );
+}
+
 export default async function CompaniesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const params = new URLSearchParams();
-  for (const k of ['q', 'tech', 'minRating', 'minDevelopers', 'sort', 'page']) if (sp[k]) params.set(k, sp[k]!);
-  const data = await api<{ total: number; page: number; pageSize: number; companies: CompanySummary[]; technologies: string[] }>(`/api/public/companies?${params}`, { revalidate: 30 });
+  for (const k of ['q', 'tech', 'minRating', 'sort', 'page']) if (sp[k]) params.set(k, sp[k]!);
+  const data = await api<{ total: number; page: number; pageSize: number; companies: DirectoryCompany[]; technologies: string[] }>(`/api/public/companies?${params}`, { revalidate: 30 });
   const pages = Math.ceil(data.total / data.pageSize);
   const link = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams(params);
@@ -27,54 +60,54 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Pr
     return `/companies${p.toString() ? `?${p}` : ''}`;
   };
   return (
-    <div className="container" style={{ padding: '32px 20px 60px' }}>
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'ItemList', name: 'Top-rated IT companies', itemListElement: data.companies.map((c, i) => ({ '@type': 'ListItem', position: (data.page - 1) * data.pageSize + i + 1, name: c.name, url: `${SITE_URL}/companies/${c.slug}` })) }} />
-      <div className="page-head">
-        <div>
-          <h1>Companies</h1>
-          <p>Approved IT companies, ranked by profile quality and what clients say about them.</p>
+    <>
+      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'ItemList', name: 'IT companies', itemListElement: data.companies.map((c, i) => ({ '@type': 'ListItem', position: (data.page - 1) * data.pageSize + i + 1, name: c.name, url: `${SITE_URL}/companies/${c.slug}` })) }} />
+      <section className="dir-hero">
+        <div className="container">
+          <p className="dir-eyebrow">Company directory</p>
+          <h1>IT companies, with every review in one place</h1>
+          <p className="dir-lead">See each company&apos;s full profile and its client reviews from {BRAND} and other review sites, added up into one rating. Tap a rating to see where the reviews come from.</p>
+          <ul className="dir-platforms" aria-label="Review sites we count">
+            {REVIEW_PLATFORMS.map((p) => <li key={p.key}><PlatformMark platform={p.key} name={p.name} size={22} /> {p.name}</li>)}
+          </ul>
         </div>
+      </section>
+      <div className="container" style={{ padding: '24px 20px 60px' }}>
+        <form className="toolbar dir-toolbar" method="get" action="/companies">
+          <input className="input" type="search" name="q" defaultValue={sp.q ?? ''} placeholder="Company name, service or technology" aria-label="Search companies" />
+          <select className="select" name="minRating" defaultValue={sp.minRating ?? ''} aria-label="Minimum rating">
+            <option value="">Any rating</option>
+            <option value="4.5">4.5 stars and up</option>
+            <option value="4">4 stars and up</option>
+            <option value="3">3 stars and up</option>
+          </select>
+          <select className="select" name="sort" defaultValue={sp.sort ?? 'best'} aria-label="Sort">
+            <option value="best">Best overall</option>
+            <option value="reviews">Most reviews</option>
+            <option value="rating">Best rated</option>
+            <option value="name">Name</option>
+          </select>
+          {sp.tech && <input type="hidden" name="tech" value={sp.tech} />}
+          <button className="btn btn-primary" type="submit">Apply</button>
+          {(sp.q || sp.tech || sp.minRating) && <Link href="/companies" className="btn btn-ghost">Clear</Link>}
+        </form>
+        {data.technologies.length > 0 && (
+          <div className="chips" style={{ marginBottom: 22 }}>
+            {data.technologies.slice(0, 14).map((t) => <Link key={t} href={link({ tech: sp.tech === t ? undefined : t, page: undefined })} className={`chip ${sp.tech === t ? 'on' : ''}`} aria-current={sp.tech === t ? 'true' : undefined}>{t}</Link>)}
+          </div>
+        )}
+        <p className="small muted">{data.total} compan{data.total === 1 ? 'y' : 'ies'}</p>
+        {data.companies.length === 0 ? (
+          <Empty title="No companies matched" text="Try a different technology or clear the filters." />
+        ) : (
+          <div className="dir-grid">{data.companies.map((c) => <DirectoryCard key={c.id} c={c} />)}</div>
+        )}
+        {pages > 1 && (
+          <nav className="pagination" aria-label="Pages">
+            {Array.from({ length: pages }).map((_, i) => <Link key={i} href={link({ page: String(i + 1) })} className={`btn btn-sm ${data.page === i + 1 ? 'btn-primary' : 'btn-outline'}`}>{i + 1}</Link>)}
+          </nav>
+        )}
       </div>
-      <form className="toolbar" method="get" action="/companies">
-        <input className="input" type="search" name="q" defaultValue={sp.q ?? ''} placeholder="Company name or technology" aria-label="Search companies" />
-        <select className="select" name="minRating" defaultValue={sp.minRating ?? ''} aria-label="Minimum rating">
-          <option value="">Any rating</option>
-          <option value="4">4 stars and up</option>
-          <option value="3">3 stars and up</option>
-        </select>
-        <select className="select" name="minDevelopers" defaultValue={sp.minDevelopers ?? ''} aria-label="Bench size">
-          <option value="">Any bench size</option>
-          <option value="1">1+ developers</option>
-          <option value="3">3+ developers</option>
-          <option value="5">5+ developers</option>
-          <option value="10">10+ developers</option>
-        </select>
-        <select className="select" name="sort" defaultValue={sp.sort ?? 'best'} aria-label="Sort">
-          <option value="best">Best overall</option>
-          <option value="rating">Best rated</option>
-          <option value="developers">Most developers</option>
-          <option value="name">Name</option>
-        </select>
-        {sp.tech && <input type="hidden" name="tech" value={sp.tech} />}
-        <button className="btn btn-primary" type="submit">Apply</button>
-        {(sp.q || sp.tech || sp.minRating || sp.minDevelopers) && <Link href="/companies" className="btn btn-ghost">Clear</Link>}
-      </form>
-      {data.technologies.length > 0 && (
-        <div className="chips" style={{ marginBottom: 22 }}>
-          {data.technologies.slice(0, 14).map((t) => <Link key={t} href={link({ tech: sp.tech === t ? undefined : t, page: undefined })} className={`chip ${sp.tech === t ? 'badge-ink' : ''}`} style={sp.tech === t ? { background: 'var(--ink)', color: '#fff', borderColor: 'var(--ink)' } : undefined}>{t}</Link>)}
-        </div>
-      )}
-      <p className="small muted">{data.total} compan{data.total === 1 ? 'y' : 'ies'}</p>
-      {data.companies.length === 0 ? (
-        <Empty title="No companies matched" text="Try a different technology or clear the filters." />
-      ) : (
-        <div className="grid grid-2">{data.companies.map((c) => <CompanyCard key={c.id} c={c} />)}</div>
-      )}
-      {pages > 1 && (
-        <nav className="pagination" aria-label="Pages">
-          {Array.from({ length: pages }).map((_, i) => <Link key={i} href={link({ page: String(i + 1) })} className={`btn btn-sm ${data.page === i + 1 ? 'btn-primary' : 'btn-outline'}`}>{i + 1}</Link>)}
-        </nav>
-      )}
-    </div>
+    </>
   );
 }

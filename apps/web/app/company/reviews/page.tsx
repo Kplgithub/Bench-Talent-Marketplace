@@ -2,9 +2,10 @@ import { api } from '@/lib/api';
 import { Empty, Stars, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { AskForReview, RequestRemoval } from './actions';
+import { ReviewSites } from './review-sites';
 
 export default async function CompanyReviewsPage() {
-  const [data, ask] = await Promise.all([api<any>('/api/company/reviews'), api<any>('/api/company/review-requests')]);
+  const [data, ask, sites] = await Promise.all([api<any>('/api/company/reviews'), api<any>('/api/company/review-requests'), api<any>('/api/company/review-sources')]);
   return (
     <>
       <div className="page-head"><div><h1>Reviews</h1><p>Ask a client for a review once a developer is hired. Reviews appear on your page as soon as the client posts them.</p></div></div>
@@ -12,6 +13,7 @@ export default async function CompanyReviewsPage() {
         <div className="stat"><div className="value">{data.reviewCount > 0 ? data.ratingAvg.toFixed(1) : 'New'}</div><div className="label">Average rating</div></div>
         <div className="stat"><div className="value">{data.reviewCount}</div><div className="label">Published reviews</div></div>
       </div>
+      <ReviewSites sources={sites.sources} staleDays={sites.staleDays} />
       <section className="card" style={{ margin: '20px 0' }}>
         <h2 style={{ fontSize: '1.2rem' }}>Ask for a review</h2>
         {ask.items.length === 0 ? <p className="muted small" style={{ margin: 0 }}>After you mark a developer as hired, the clients who talked to you about them appear here. We email them and show the request in their account.</p> : (
