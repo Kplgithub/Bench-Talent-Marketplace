@@ -139,8 +139,14 @@ export function LoginForm() {
         <PasswordField autoComplete="current-password" />
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Logging in...' : 'Log in'}</button>
         <SocialLogin role="client" next={next} />
-        <p className="small" style={{ marginTop: 16, textAlign: 'center' }}><Link href="/forgot-password">Forgot your password?</Link></p>
-        <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>New here? <Link href={`/signup/client${next ? `?next=${encodeURIComponent(next)}` : ''}`}>Client sign up</Link> or <Link href="/signup/company">company sign up</Link></p>
+        <p className="auth-forgot"><Link href="/forgot-password">Forgot your password?</Link></p>
+        <div className="auth-alt">
+          <span>New to BenchHire?</span>
+          <div className="auth-alt-btns">
+            <Link href={`/signup/client${next ? `?next=${encodeURIComponent(next)}` : ''}`} className="btn btn-outline">I want to hire</Link>
+            <Link href="/signup/company" className="btn btn-outline">I have a bench</Link>
+          </div>
+        </div>
       </form>
     </AuthShell>
   );
@@ -173,7 +179,10 @@ export function ClientSignupForm() {
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button>
         <SocialLogin role="client" label="Or sign up with" />
         <Legal />
-        <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>Already have an account? <Link href="/login">Log in</Link></p>
+        <div className="auth-alt">
+          <span>Already have an account?</span>
+          <div className="auth-alt-btns"><Link href="/login" className="btn btn-outline">Log in</Link></div>
+        </div>
       </form>
     </AuthShell>
   );
@@ -205,7 +214,10 @@ export function CompanySignupForm() {
         <PasswordField autoComplete="new-password" hint="At least 8 characters." />
         <button className="btn btn-copper btn-block" disabled={busy}>{busy ? 'Creating account...' : 'Create company account'}</button>
         <Legal />
-        <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>Already have an account? <Link href="/login">Log in</Link></p>
+        <div className="auth-alt">
+          <span>Already have an account?</span>
+          <div className="auth-alt-btns"><Link href="/login" className="btn btn-outline">Log in</Link></div>
+        </div>
       </form>
     </AuthShell>
   );
@@ -233,7 +245,10 @@ export function ForgotPasswordForm() {
             <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Sending...' : 'Send reset link'}</button>
           </>
         )}
-        <p className="small" style={{ marginTop: 16, textAlign: 'center' }}><Link href="/login">Back to log in</Link></p>
+        <div className="auth-alt">
+          <span>Remembered it?</span>
+          <div className="auth-alt-btns"><Link href="/login" className="btn btn-outline">Back to log in</Link></div>
+        </div>
       </form>
     </AuthShell>
   );
