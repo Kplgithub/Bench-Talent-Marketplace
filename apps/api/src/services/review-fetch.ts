@@ -118,7 +118,11 @@ async function viaGooglePlaces(company: CompanyRef): Promise<Found> {
     body: JSON.stringify({ textQuery: [company.name, company.location].filter(Boolean).join(', '), pageSize: 5 }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!res.ok) throw new Error(`Google Places answered HTTP ${res.status}`);
+  if (!res.ok) {
+    const err: any = await res.json().catch(() => null);
+    const why = [err?.error?.status, err?.error?.message].filter(Boolean).join(': ').slice(0, 200);
+    throw new Error(`Google Places answered HTTP ${res.status}${why ? ` (${why})` : ''}`);
+  }
   const d: any = await res.json();
   const p = (d.places ?? []).find((x: any) => { const h = hostOf(x.websiteUri); return h && (h === site || h.endsWith(`.${site}`) || site.endsWith(`.${h}`)); });
   if (!p) throw new Error('No Google listing with this company\'s website was found');
