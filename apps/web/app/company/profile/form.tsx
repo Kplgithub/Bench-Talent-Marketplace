@@ -60,12 +60,12 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
         <div className="field"><label>Industries you serve</label><TagInput value={industries} onChange={setIndustries} suggestions={INDUSTRY_SUGGESTIONS} placeholder="For example Healthcare" /></div>
         <button className="btn btn-primary" disabled={busy}>Save profile</button>
       </div>
-      <div style={{ display: 'grid', gap: 18 }}>
+      <div style={{ display: 'grid', gap: 18, gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div className="card">
           <h2 style={{ fontSize: '1.2rem' }}>Logo</h2>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
             <div className="logo-slot" style={{ width: 72, height: 72 }}>{company.hasLogo ? <img src={`/api/public/companies/${company.slug}/logo?${Date.now()}`} alt="Company logo" /> : company.name.charAt(0)}</div>
-            <div><input type="file" accept="image/png,image/jpeg,image/webp" onChange={onLogo} aria-label="Upload logo" /><div className="hint">PNG, JPG or WebP, square works best.</div>{logoMsg && <div className="small" style={{ marginTop: 6 }}>{logoMsg}</div>}</div>
+            <div style={{ minWidth: 0 }}><input type="file" accept="image/png,image/jpeg,image/webp" onChange={onLogo} aria-label="Upload logo" style={{ maxWidth: "100%" }} /><div className="hint">PNG, JPG or WebP, square works best.</div>{logoMsg && <div className="small" style={{ marginTop: 6 }}>{logoMsg}</div>}</div>
           </div>
         </div>
         <div className="card">
