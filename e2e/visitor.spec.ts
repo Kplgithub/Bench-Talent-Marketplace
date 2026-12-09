@@ -40,7 +40,7 @@ test('text search ranks by match percent and hides company names from visitors',
   await page.waitForURL(/\/search\?/);
   const cards = page.locator('.dev-card');
   await expect(cards.first()).toBeVisible();
-  await expect(cards.first().locator('.match')).toContainText('%');
+  await expect(cards.first().locator('.fd-match')).toContainText('%');
   const body = await page.locator('main').innerText();
   expect(body).not.toContain('Nimbus Softworks');
   expect(body).not.toContain('Kestrel Digital');
@@ -81,4 +81,38 @@ test('sitemap and robots are served', async ({ request }) => {
   expect(await sm.text()).toContain('/hire/angular');
   const rb = await request.get('/robots.txt');
   expect(await rb.text()).toContain('Disallow: /developers/');
+});
+
+test('hire page: photo hero, deep sections, rate table and post-role form', async ({ page }) => {
+  await page.goto('/hire/react');
+  await expect(page.locator('.hp-hero h1')).toContainText('React');
+  await expect(page.locator('.hp-hero-media img').first()).toHaveAttribute('src', /\/photos\//);
+  await expect(page.locator('.hp-change')).toHaveCount(6);
+  await expect(page.locator('.hp-table').first()).toBeVisible();
+  await expect(page.locator('.hp-check')).toHaveCount(6);
+  await expect(page.locator('.hp-step img')).toHaveCount(3);
+  await expect(page.locator('.hp-q')).toHaveCount(5);
+  await page.locator('.hp-post button').click();
+  await page.waitForURL(/\/login\?next=/);
+  expect(decodeURIComponent(page.url())).toContain('/client/requirements/new?skill=React');
+});
+
+test('hire page without deep content still renders shared sections', async ({ page }) => {
+  await page.goto('/hire/docker');
+  await expect(page.locator('.hp-hero h1')).toContainText('Docker');
+  await expect(page.locator('.hp-card').first()).toBeVisible();
+  await expect(page.locator('.faq details').first()).toBeVisible();
+});
+
+test('find developers: skill or typed JD, no upload, filters and tech links', async ({ page }) => {
+  await page.goto('/search?q=Java');
+  await expect(page.locator('.fd-hero h1')).toBeVisible();
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.locator('a.fd-row').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Type job description' }).click();
+  await expect(page.locator('.fd-jd textarea')).toBeVisible();
+  await expect(page.locator('.fd-tech').first()).toHaveAttribute('href', /\/hire\//);
+  await page.getByRole('radio', { name: 'Search by skill' }).click();
+  await page.getByRole('radio', { name: 'Senior' }).check();
+  await expect(page).toHaveURL(/level=senior/);
 });
