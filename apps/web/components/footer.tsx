@@ -53,6 +53,10 @@ export function Footer({ info }: { info: SiteInfo }) {
             <Wordmark name={site.siteName} logoUrl={site.logoUrl} />
             <p>{footer.description}</p>
             <a className="footer-mail" href={`mailto:${site.contactEmail}`}><Icon name="mail" size={16} /> {site.contactEmail}</a>
+            <div className="store-badges" aria-label="Mobile apps coming soon">
+              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3.3v17.4c0 .6.6.9 1.1.6l14-8.7c.5-.3.5-.9 0-1.2l-14-8.7C5.600 2.400 5 2.700 5 3.300z" /></svg><span><small>Coming soon on</small>Google Play</span></span>
+              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.400 12.600c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9-.7 0-1.800-.8-3-.8-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7c1.300 0 2.100-1.100 2.800-2.300.9-1.300 1.300-2.600 1.300-2.700 0 0-2.500-1-2.500-3.700zM14.200 5.700c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z" /></svg><span><small>Coming soon on</small>App Store</span></span>
+            </div>
             {social.length > 0 && (
               <div className="social">
                 {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" aria-label={k}><SocialIcon name={k} /></a>)}

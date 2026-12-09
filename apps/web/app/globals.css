@@ -792,3 +792,7 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 @media (min-width: 1200px) { .footer-hire-grid { grid-template-columns: repeat(7, 1fr); gap: 26px 18px; } }
 .footer-cta-btns { flex-wrap: nowrap; }
 @media (max-width: 480px) { .footer-cta-btns { flex-wrap: wrap; } }
+.store-badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.store-badge { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; border: 1px solid #4a5a82; background: rgba(255,255,255,0.05); color: #fff; font-weight: 700; font-size: 0.95rem; line-height: 1.15; }
+.store-badge span { display: grid; }
+.store-badge small { font-size: 0.68rem; font-weight: 500; color: #a9b1c3; letter-spacing: 0.02em; }
