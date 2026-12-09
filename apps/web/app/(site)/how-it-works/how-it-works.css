@@ -1,0 +1,175 @@
+/* How it works page. Everything is scoped under .hiw so nothing leaks into other pages. */
+
+.hiw .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.hiw-eyebrow { display: inline-block; color: var(--copper); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 10px; }
+.hiw-eyebrow.light { color: #e0a98a; }
+.hiw-text { color: var(--muted); font-size: 1.08rem; }
+.hiw-head { max-width: 680px; margin-bottom: 32px; }
+.hiw-head.center { margin-left: auto; margin-right: auto; text-align: center; }
+.hiw-head p { color: var(--muted); font-size: 1.08rem; margin: 0; }
+.hiw-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0; }
+.hiw-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--copper-2); }
+
+/* Photos */
+.hiw-photo { border-radius: var(--radius-lg); overflow: hidden; background: var(--skeleton); border: 1px solid var(--line); }
+.hiw-photo img { width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; }
+.hiw-photo.tall img { object-position: 78% center; }
+
+/* 1. Hero */
+.hiw-hero { padding: 32px 0 48px; position: relative; overflow: hidden; background: radial-gradient(55% 70% at 90% 10%, rgba(176, 100, 58, 0.13), transparent 70%); }
+.hiw-hero-grid { display: grid; gap: 32px; align-items: center; }
+.hiw-hero h1 { max-width: 16ch; }
+.hiw-hero .lede { font-size: 1.15rem; color: var(--muted); max-width: 52ch; margin: 0; }
+.hiw-ticks { list-style: none; padding: 0; margin: 22px 0 0; display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--ink-3); font-weight: 600; font-size: 0.95rem; }
+.hiw-ticks li { display: inline-flex; align-items: center; gap: 6px; }
+.hiw-ticks svg { color: var(--green); }
+.hiw-hero-visual { position: relative; }
+.hiw-hero-visual .hiw-photo { box-shadow: var(--shadow); }
+.hiw-hero-visual .hiw-photo img { aspect-ratio: 4 / 3; }
+.hiw-float { position: absolute; display: inline-flex; align-items: center; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font-weight: 600; font-size: 0.9rem; color: var(--ink); box-shadow: var(--shadow); }
+.hiw-float .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+.hiw-float svg { color: var(--copper); }
+.hiw-float-a { left: 12px; bottom: 14px; }
+.hiw-float-b { right: 12px; top: 14px; }
+
+/* 2 and 7. Split layouts */
+.hiw-split { display: grid; gap: 32px; align-items: center; }
+.hiw-checks { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 14px; }
+.hiw-checks li { display: flex; gap: 12px; align-items: flex-start; }
+.hiw-checks svg { flex: none; margin-top: 4px; color: var(--copper); }
+
+/* 3. Chooser */
+.hiw-choose { display: grid; gap: 18px; }
+.hiw-choice { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 26px; color: var(--text); box-shadow: var(--shadow-sm); transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s; }
+.hiw-choice:hover { text-decoration: none; border-color: var(--ink-3); transform: translateY(-2px); box-shadow: var(--shadow); }
+.hiw-choice p { color: var(--muted); margin: 0 0 14px; }
+.hiw-choice-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--ink); color: var(--ivory); margin-bottom: 14px; }
+.hiw-choice.copper .hiw-choice-icon { background: var(--copper); color: #fff; }
+
+/* 4. Client steps */
+.hiw-client { display: grid; gap: 28px; align-items: start; }
+.hiw-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; position: relative; }
+.hiw-steps li { display: flex; gap: 16px; position: relative; padding-bottom: 22px; }
+.hiw-steps li:not(:last-child)::before { content: ''; position: absolute; left: 19px; top: 40px; bottom: 0; width: 2px; background: var(--line-2); }
+.hiw-steps h3, .hiw-vsteps h3 { display: flex; align-items: center; gap: 8px; font-size: 1.15rem; margin: 6px 0 4px; }
+.hiw-steps h3 svg { color: var(--copper); }
+.hiw-steps p, .hiw-vsteps p { margin: 0; color: var(--muted); }
+.hiw-step-num { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: var(--ivory); font-weight: 700; position: relative; z-index: 1; }
+.hiw-step-num.copper { background: var(--copper-soft); color: var(--copper-2); border: 1px solid #e6c6b2; }
+.hiw-client-photo { display: grid; gap: 16px; justify-items: start; }
+
+/* 5. Match score */
+.hiw-score { display: grid; gap: 32px; align-items: center; }
+.hiw-bars { display: grid; gap: 22px; }
+.hiw-bar-top { display: flex; justify-content: space-between; color: #fff; font-size: 1.05rem; }
+.hiw-bar-top span { font-family: var(--font-serif); font-size: 1.4rem; color: #e0a98a; }
+.hiw-bar-track { height: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); margin: 8px 0; overflow: hidden; }
+.hiw-bar-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c47a4f, #e0a98a); }
+.hiw-bar p { margin: 0; color: #b7bfcf; font-size: 0.95rem; }
+
+/* 6. Company steps */
+.hiw-vsteps { list-style: none; padding: 0; margin: 22px 0 26px; display: grid; gap: 16px; }
+.hiw-vsteps li { display: flex; gap: 14px; align-items: flex-start; }
+
+/* 7. Privacy */
+.hiw-privacy { display: grid; gap: 14px; margin-top: 20px; }
+.hiw-privacy-col { border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; background: var(--ivory); }
+.hiw-privacy-col.open { background: var(--green-soft); border-color: #c3dfcc; }
+.hiw-privacy-col h3 { display: flex; align-items: center; gap: 8px; font-size: 1.1rem; }
+.hiw-privacy-col ul { margin: 0; padding-left: 20px; color: var(--ink-3); }
+.hiw-privacy-col li + li { margin-top: 4px; }
+
+/* 8. Payment */
+.hiw-pay { display: grid; gap: 18px; }
+.hiw-pay-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px; box-shadow: var(--shadow-sm); }
+.hiw-pay-card p { margin: 0; color: var(--muted); }
+.hiw-pay-card.highlight { background: var(--ink); border-color: var(--ink); }
+.hiw-pay-card.highlight h3 { color: #fff; }
+.hiw-pay-card.highlight p { color: #c9cfdb; }
+.hiw-pay-icon { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--copper-soft); color: var(--copper-2); margin-bottom: 14px; }
+.hiw-pay-card.highlight .hiw-pay-icon { background: var(--copper); color: #fff; }
+
+/* 9. Timeline */
+.hiw-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; counter-reset: t; }
+.hiw-timeline li { background: var(--ivory); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 20px; border-top: 4px solid var(--copper); }
+.hiw-timeline h3 { font-size: 1.15rem; margin: 8px 0 4px; }
+.hiw-timeline p { margin: 0; color: var(--muted); }
+.hiw-day { display: inline-block; font-weight: 700; font-size: 0.85rem; color: var(--copper-2); background: var(--copper-soft); border-radius: 999px; padding: 3px 10px; }
+
+/* 10. Who uses it */
+.hiw-who { display: grid; gap: 20px; }
+.hiw-who-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
+.hiw-who-card .hiw-photo { border: 0; border-radius: 0; }
+.hiw-who-card > div:last-child { padding: 18px 20px 22px; }
+.hiw-who-card p { margin: 0; color: var(--muted); }
+
+/* 11. Comparison */
+.hiw-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
+.hiw-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 0.98rem; }
+.hiw-table th, .hiw-table td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.hiw-table tbody tr:last-child th, .hiw-table tbody tr:last-child td { border-bottom: 0; }
+.hiw-table thead th { font-family: var(--font-serif); color: var(--ink); font-size: 1.05rem; background: var(--ivory); }
+.hiw-table tbody th { font-weight: 600; color: var(--ink-3); }
+.hiw-table td { color: var(--muted); }
+.hiw-table .ours { background: var(--copper-soft); color: var(--ink); font-weight: 600; }
+.hiw-table thead .ours { background: var(--copper); color: #fff; }
+
+/* 12. FAQ and call to action */
+.hiw-faq-wrap { display: grid; gap: 24px; margin-bottom: 48px; }
+.hiw-faq { display: grid; gap: 10px; }
+.hiw-faq details { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 18px; }
+.hiw-faq summary { cursor: pointer; list-style: none; padding: 16px 28px 16px 0; font-weight: 600; color: var(--ink); position: relative; }
+.hiw-faq summary::-webkit-details-marker { display: none; }
+.hiw-faq summary::after { content: '+'; position: absolute; right: 0; top: 12px; font-size: 1.4rem; color: var(--copper); line-height: 1.2; }
+.hiw-faq details[open] summary::after { content: '\2212'; }
+.hiw-faq details p { margin: 0 0 16px; color: var(--muted); }
+.hiw-cta { position: relative; border-radius: 20px; overflow: hidden; background: var(--ink); }
+.hiw-cta .hiw-photo { border: 0; border-radius: 0; }
+.hiw-cta .hiw-photo img { aspect-ratio: 16 / 9; }
+.hiw-cta-body { padding: 26px 22px 30px; color: #e9e4da; }
+.hiw-cta-body h2 { color: #fff; }
+.hiw-cta-body p { margin: 0; color: #c9cfdb; }
+.hiw-btn-light { background: #fff; color: var(--ink); }
+.hiw-btn-light:hover { background: var(--ivory); }
+
+@media (max-width: 699px) {
+  .hiw-table-wrap { border: 0; background: none; overflow: visible; }
+  .hiw-table { min-width: 0; }
+  .hiw-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .hiw-table, .hiw-table tbody, .hiw-table tr, .hiw-table th, .hiw-table td { display: block; }
+  .hiw-table tr { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .hiw-table tr + tr { margin-top: 12px; }
+  .hiw-table tbody th { background: var(--ivory); color: var(--ink); font-family: var(--font-serif); font-size: 1.05rem; }
+  .hiw-table td { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; }
+  .hiw-table td::before { content: attr(data-label); font-weight: 600; color: var(--ink-3); }
+  .hiw-table td.ours::before { color: var(--copper-2); }
+  .hiw-table td { text-align: right; }
+  .hiw-table tbody tr:last-child td { border-bottom: 1px solid var(--line); }
+  .hiw-table tbody tr td:last-child { border-bottom: 0; }
+}
+
+@media (min-width: 700px) {
+  .hiw-choose, .hiw-privacy { grid-template-columns: 1fr 1fr; }
+  .hiw-pay, .hiw-who { grid-template-columns: repeat(3, 1fr); }
+  .hiw-timeline { grid-template-columns: 1fr 1fr; }
+}
+
+@media (min-width: 900px) {
+  .hiw-photo.tall img { aspect-ratio: 4 / 5; }
+  .hiw-hero { padding: 48px 0 64px; }
+  .hiw-hero-grid, .hiw-split { grid-template-columns: 1fr 1fr; gap: 56px; }
+  .hiw-split.reverse > :first-child { order: 0; }
+  .hiw-client { grid-template-columns: 1.1fr 0.9fr; gap: 48px; }
+  .hiw-score { grid-template-columns: 0.9fr 1.1fr; gap: 64px; }
+  .hiw-timeline { grid-template-columns: repeat(4, 1fr); }
+  .hiw-faq-wrap { grid-template-columns: 0.8fr 1.2fr; gap: 48px; }
+  .hiw-cta .hiw-photo img { aspect-ratio: 21 / 9; }
+  .hiw-cta-body { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 56px; background: linear-gradient(90deg, rgba(20, 33, 61, 0.95) 0%, rgba(20, 33, 61, 0.85) 42%, rgba(20, 33, 61, 0) 75%); }
+  .hiw-cta-body > * { max-width: 520px; }
+  .hiw-cta { background: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hiw-choice { transition: none; }
+  .hiw-choice:hover { transform: none; }
+}
