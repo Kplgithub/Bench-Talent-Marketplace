@@ -4,11 +4,33 @@ import { expectNoAiWord } from './helpers';
 test('homepage renders all sections with live numbers and no "AI" wording', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('Hire developers');
-  await expect(page.locator('main section')).toHaveCount(25);
+  await expect(page.locator('main section')).toHaveCount(24);
   await expect(page.locator('header .wordmark, header a[aria-label]').first()).toBeVisible();
   await expect(page.locator('footer.site-footer')).toContainText('Privacy');
   await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(3);
   await expectNoAiWord(page);
+});
+
+test('homepage redesign: JD typing option, no upload, company slider, tech tiles, header company search', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /upload jd/i })).toHaveCount(0);
+  await page.getByRole('radio', { name: /type job description/i }).click();
+  await expect(page.locator('.h-search textarea')).toBeVisible();
+  await expect(page.locator('.h-logo-card').first()).toBeVisible();
+  await expect(page.locator('.h-tech img').first()).toBeVisible();
+  await expect(page.locator('.h-meter-row').first()).not.toContainText(/developers?/i);
+  await expect(page.locator('.h-dev').first()).toContainText('View profile');
+  await expect(page.locator('main')).not.toContainText(/pricing/i);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill('#hdr-company-q', 'Nimbus');
+  await page.press('#hdr-company-q', 'Enter');
+  await page.waitForURL(/\/companies\?q=Nimbus/);
+});
+
+test('homepage developer card sends a visitor to login and back to the profile', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.h-dev a', { hasText: 'View profile' }).first().click();
+  await page.waitForURL(/\/login\?next=%2Fdevelopers%2F|\/login\?next=\/developers\//);
 });
 
 test('text search ranks by match percent and hides company names from visitors', async ({ page }) => {

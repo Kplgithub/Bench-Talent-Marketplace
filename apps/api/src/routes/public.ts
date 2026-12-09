@@ -52,9 +52,9 @@ publicRouter.get('/home', async (req, res) => {
               (SELECT COUNT(DISTINCT s) FROM developers d JOIN companies c ON c.id=d.company_id, unnest(d.skill_ids) s WHERE ${VISIBLE_DEV_SQL}) AS skills`,
     ),
     q(`SELECT d.* FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL} AND d.profile_complete ORDER BY c.strength DESC, d.updated_at DESC LIMIT 6`),
-    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.featured_until,
+    q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.featured_until, c.location, c.logo_key,
               (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
-         FROM companies c WHERE c.status='approved' ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 6`),
+         FROM companies c WHERE c.status='approved' ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 12`),
     q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, u.name AS client_name, cl.company_name AS client_company
          FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
         WHERE r.status='approved' ORDER BY r.created_at DESC LIMIT 6`),
