@@ -48,7 +48,8 @@ test('signup rejects a free email and checks the company name against the work e
   await expect(page.locator('#email-hint.hint-error')).toBeVisible();
 });
 
-test('the company slider shows companies on the home page', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.h-logo-box').first()).toBeVisible();
+test('the homepage logo wall only uses companies that have a logo', async ({ request }) => {
+  const home = await (await request.get('/api/public/home')).json();
+  expect(Array.isArray(home.wallCompanies)).toBeTruthy();
+  for (const c of home.wallCompanies) expect(c.hasLogo).toBe(true);
 });
