@@ -8,7 +8,7 @@ import { SearchBox } from '@/components/search-box';
 import { DevCard, CompanyCard } from '@/components/cards';
 import { Icon, JsonLd, SectionHead, Skeleton, SkeletonCards, Stars } from '@/components/ui';
 import { JdDemo } from '@/components/jd-demo';
-import { Cities, CompaniesStrip, ComparisonTable, HeroPreview, RolesGrid, SkillsBench, Spotlight, Timeline } from '@/components/home-extras';
+import { Cities, LogoWall, ComparisonTable, HeroPreview, RolesGrid, SkillsBench, Spotlight, Timeline } from '@/components/home-extras';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +73,6 @@ export default async function HomePage() {
             <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
           </div>
         </div>
-        <div className="container"><CompaniesStrip companies={home.topCompanies} label={c.heroPreview.companiesLabel} /></div>
       </section>
 
       {/* 2. Live numbers strip */}
@@ -84,6 +83,8 @@ export default async function HomePage() {
           </Suspense>
         </div>
       </section>
+
+      <LogoWall companies={home.topCompanies} label="Some of the companies on the bench" />
 
       {/* 3. Popular technologies */}
       <section className="section">

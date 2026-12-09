@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { SiteInfo } from '@/lib/api';
 import { Wordmark } from './header';
 import { Icon } from './ui';
+import { SOLUTIONS } from '@/lib/solutions';
 
 function SocialIcon({ name }: { name: string }) {
   const p = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true };
@@ -21,26 +22,43 @@ export function Footer({ info }: { info: SiteInfo }) {
   return (
     <footer className="site-footer">
       <div className="container">
+        <div className="footer-cta">
+          <div><strong>Need a developer this month?</strong><span>Search the bench of approved IT companies and shortlist for free.</span></div>
+          <Link href="/search" className="btn btn-copper">Find developers</Link>
+        </div>
         <div className="footer-grid">
           <div className="footer-brand">
             <Wordmark name={site.siteName} logoUrl={site.logoUrl} />
             <p style={{ marginTop: 14 }}>{footer.description}</p>
             <ul style={{ marginTop: 10 }}>
               <li><a href={`mailto:${site.contactEmail}`}><Icon name="mail" size={14} /> {site.contactEmail}</a></li>
-              <li><a href={`tel:${site.contactPhone.replace(/\s/g, '')}`}><Icon name="phone" size={14} /> {site.contactPhone}</a></li>
               {site.address && <li className="small" style={{ color: '#a9b1c3' }}>{site.address}</li>}
+            </ul>
+          </div>
+          <div>
+            <h2>Hire developers</h2>
+            <ul>
+              {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
+              <li><Link href="/search">Available developers</Link></li>
+              <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
+            </ul>
+          </div>
+          <div className="footer-wide">
+            <h2>Hire by technology</h2>
+            <ul className="footer-cols">{landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>Hire {s.name} developers</Link></li>)}</ul>
+            <h2 style={{ marginTop: 20 }}>Hire by level</h2>
+            <ul className="footer-cols">
+              <li><Link href="/hire/level/junior">Junior developers</Link></li>
+              <li><Link href="/hire/level/mid-level">Mid-level developers</Link></li>
+              <li><Link href="/hire/level/senior">Senior developers</Link></li>
             </ul>
           </div>
           {footer.columns.map((col) => (
             <div key={col.title}>
               <h2>{col.title}</h2>
-              <ul>{col.links.map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+              <ul>{col.links.filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
             </div>
           ))}
-          <div>
-            <h2>Hire by technology</h2>
-            <ul>{landingSkills.slice(0, 8).map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>Hire {s.name} developers</Link></li>)}</ul>
-          </div>
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} {site.siteName}. All rights reserved.</span>

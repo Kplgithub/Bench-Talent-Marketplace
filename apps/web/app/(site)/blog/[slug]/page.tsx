@@ -6,6 +6,7 @@ import { SITE_URL } from '@/lib/brand';
 import { formatDate } from '@/lib/format';
 import { Breadcrumbs, JsonLd } from '@/components/ui';
 import { PostCard, type PostSummary } from '@/components/blog-cards';
+import { CoverArt } from '@/components/cover-art';
 import { ReadTracker } from './tracker';
 import { ShareButtons } from './share';
 
@@ -40,8 +41,9 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   const p = data.post;
   const url = `${SITE_URL}/blog/${p.slug}`;
   const image = p.hasCover ? `${SITE_URL}/api/public/blog/${p.slug}/cover` : `${SITE_URL}/og.png`;
+  const { html: bodyHtml, toc } = withToc(p.bodyHtml);
   return (
-    <article className="container article" style={{ padding: '32px 20px 60px' }}>
+    <article className="container article wide" style={{ padding: '32px 20px 60px' }}>
       <JsonLd data={{
         '@context': 'https://schema.org', '@type': 'Article', headline: p.title, description: p.excerpt, image: [image], datePublished: p.publishedAt, dateModified: p.updatedAt,
         author: { '@type': 'Organization', name: p.authorName || info.site.siteName }, publisher: { '@type': 'Organization', name: info.site.siteName, logo: { '@type': 'ImageObject', url: `${SITE_URL}/logo-mark.svg` } },
@@ -61,8 +63,10 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
           <span>{p.readingMinutes} min read</span>
         </div>
       </header>
-      {p.hasCover && <figure className="article-cover"><img src={`/api/public/blog/${p.slug}/cover`} alt={p.coverAlt ?? ''} width={1200} height={630} fetchPriority="high" /></figure>}
-      <div id="article-body" className="prose article-body" dangerouslySetInnerHTML={{ __html: p.bodyHtml }} />
+      <figure className="article-cover">{p.hasCover ? <img src={`/api/public/blog/${p.slug}/cover`} alt={p.coverAlt ?? ''} width={1200} height={630} fetchPriority="high" /> : <CoverArt seed={p.slug} label={p.title} size="wide" />}</figure>
+      <div className="article-grid">
+      <div>
+      <div id="article-body" className="prose article-body" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
       <ShareButtons url={url} title={p.title} />
       {p.tags.length > 0 && <div className="chips" style={{ marginTop: 18 }}>{p.tags.map((t) => <Link key={t} href={`/blog?tag=${encodeURIComponent(t)}`} className="chip soft">{t}</Link>)}</div>}
 
@@ -74,15 +78,31 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
         </div>
       </aside>
 
+      </div>
+      <aside className="article-side">
+        {toc.length > 1 && (
+          <nav className="toc" aria-label="On this page">
+            <p className="toc-title">On this page</p>
+            <ul>{toc.map((t) => <li key={t.id}><a href={`#${t.id}`}>{t.text}</a></li>)}</ul>
+          </nav>
+        )}
+        <div className="side-cta">
+          <strong>Hiring developers?</strong>
+          <p className="small">Search the bench of approved IT companies and shortlist for free.</p>
+          <Link href="/search" className="btn btn-copper btn-block">Find developers</Link>
+          <Link href="/for-companies" className="btn btn-outline btn-block" style={{ marginTop: 8 }}>List your bench</Link>
+        </div>
+      </aside>
+      </div>
       <nav className="article-nav" aria-label="More articles">
         {data.prev ? <Link href={`/blog/${data.prev.slug}`}><span className="tiny muted">Older</span><span>{data.prev.title}</span></Link> : <span />}
         {data.next ? <Link href={`/blog/${data.next.slug}`} style={{ textAlign: 'right' }}><span className="tiny muted">Newer</span><span>{data.next.title}</span></Link> : <span />}
       </nav>
 
       {data.related.length > 0 && (
-        <section style={{ marginTop: 40 }}>
-          <h2 style={{ fontSize: '1.5rem' }}>Related articles</h2>
-          <div className="grid grid-3" style={{ marginTop: 12 }}>{data.related.map((r) => <PostCard key={r.id} p={r} />)}</div>
+        <section style={{ marginTop: 40 }} className="blog-section">
+          <div className="blog-section-head"><h2>Related articles</h2><Link href="/blog">All articles <span aria-hidden="true">→</span></Link></div>
+          <div className="grid grid-3">{data.related.map((r) => <PostCard key={r.id} p={r} />)}</div>
         </section>
       )}
       <div className="cta-strip">
@@ -91,4 +111,21 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
       </div>
     </article>
   );
+}
+
+
+/** Gives each h2/h3 an id (so the contents list can link to it) and returns the list of headings. */
+function withToc(html: string): { html: string; toc: { id: string; text: string }[] } {
+  const toc: { id: string; text: string }[] = [];
+  const used = new Set<string>();
+  const out = html.replace(/<h([23])([^>]*)>([\s\S]*?)<\/h\1>/gi, (m, lvl, attrs, inner) => {
+    const text = inner.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').trim();
+    if (!text) return m;
+    let id = text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'section';
+    while (used.has(id)) id += '-x';
+    used.add(id);
+    if (lvl === '2') toc.push({ id, text });
+    return `<h${lvl}${attrs.replace(/\sid="[^"]*"/, '')} id="${id}">${inner}</h${lvl}>`;
+  });
+  return { html: out, toc };
 }

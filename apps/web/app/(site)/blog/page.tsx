@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { api, seoFor } from '@/lib/api';
+import { api, getSiteInfo, seoFor } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
 import { PostCard, type PostSummary } from '@/components/blog-cards';
-import { Icon, SectionHead } from '@/components/ui';
+import { Icon } from '@/components/ui';
 
 interface ListData { total: number; page: number; size: number; posts: PostSummary[]; categories: { name: string; slug: string; count: number }[]; tags: { tag: string; count: number }[] }
 
@@ -21,6 +21,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 
 export default async function BlogPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
+  const siteName = (await getSiteInfo()).site.siteName;
   const qs = new URLSearchParams();
   if (sp.q) qs.set('q', sp.q);
   if (sp.category) qs.set('category', sp.category);
@@ -39,32 +40,50 @@ export default async function BlogPage({ searchParams }: { searchParams: Promise
   const filtered = !!(sp.q || sp.category || sp.tag);
   const [first, ...rest] = data.posts;
 
+  const showSections = !filtered && data.page === 1;
+  const sections = showSections
+    ? await Promise.all(data.categories.slice(0, 4).map(async (c) => ({ c, posts: (await api<ListData>(`/api/public/blog?category=${c.slug}&size=4`, { revalidate: 60 })).posts.filter((x) => x.id !== first?.id).slice(0, 3) })))
+    : [];
+
   return (
-    <div className="container" style={{ padding: '32px 20px 60px' }}>
-      <SectionHead eyebrow="Blog" title={sp.category ? data.categories.find((c) => c.slug === sp.category)?.name ?? 'Blog' : sp.tag ? `Tagged "${sp.tag}"` : 'Guides for hiring from the bench'} text="Short, practical reads for clients hiring contract developers and for companies listing their bench." />
-
-      <div className="blog-toolbar">
-        <form action="/blog" className="search-box" role="search" style={{ margin: 0 }}>
-          {sp.category && <input type="hidden" name="category" value={sp.category} />}
-          <input type="search" name="q" defaultValue={sp.q ?? ''} placeholder="Search articles" aria-label="Search articles" />
-          <div className="actions"><button className="btn btn-copper" type="submit"><Icon name="search" size={16} /> Search</button></div>
-        </form>
-        <nav className="chips" aria-label="Categories">
-          <Link href={link({ category: undefined, tag: undefined })} className={`chip${!sp.category && !sp.tag ? ' on' : ' soft'}`}>All</Link>
-          {data.categories.map((c) => <Link key={c.slug} href={link({ category: c.slug, tag: undefined })} className={`chip${sp.category === c.slug ? ' on' : ' soft'}`}>{c.name} ({c.count})</Link>)}
-        </nav>
-      </div>
-
-      {data.posts.length === 0 ? (
-        <div className="empty"><h3>No articles found</h3><p className="muted" style={{ margin: 0 }}>Try another word or <Link href="/blog">see all articles</Link>.</p></div>
-      ) : (
-        <>
-          {!filtered && data.page === 1 && first && <PostCard p={first} big />}
-          <div className="grid grid-3" style={{ marginTop: 20 }}>
-            {(!filtered && data.page === 1 ? rest : data.posts).map((p) => <PostCard key={p.id} p={p} />)}
-          </div>
-        </>
-      )}
+    <>
+      <section className="blog-hero">
+        <div className="container">
+          <span className="blog-eyebrow">{siteName} blog</span>
+          <h1>{sp.category ? data.categories.find((c) => c.slug === sp.category)?.name ?? 'Blog' : sp.tag ? `Tagged "${sp.tag}"` : 'Insights on hiring bench developers'}</h1>
+          <p>Practical guides on hiring contract developers, rates, remote teams and working with IT companies.</p>
+          <form action="/blog" className="blog-search" role="search">
+            {sp.category && <input type="hidden" name="category" value={sp.category} />}
+            <Icon name="search" size={16} />
+            <input type="search" name="q" defaultValue={sp.q ?? ''} placeholder="Search articles" aria-label="Search articles" />
+          </form>
+          <nav className="blog-chips" aria-label="Categories">
+            <Link href={link({ category: undefined, tag: undefined })} className={!sp.category && !sp.tag ? 'on' : ''}>All <span>{data.categories.reduce((n, c) => n + c.count, 0)}</span></Link>
+            {data.categories.map((c) => <Link key={c.slug} href={link({ category: c.slug, tag: undefined })} className={sp.category === c.slug ? 'on' : ''}>{c.name} <span>{c.count}</span></Link>)}
+          </nav>
+        </div>
+      </section>
+      <div className="container" style={{ padding: '32px 20px 60px' }}>
+        {data.posts.length === 0 ? (
+          <div className="empty"><h3>No articles found</h3><p className="muted" style={{ margin: 0 }}>Try another word or <Link href="/blog">see all articles</Link>.</p></div>
+        ) : (
+          <>
+            {showSections && first && <PostCard p={first} big />}
+            {showSections ? (
+              <>
+                <div className="grid grid-3" style={{ marginTop: 24 }}>{rest.slice(0, 3).map((p) => <PostCard key={p.id} p={p} />)}</div>
+                {sections.filter((x) => x.posts.length > 0).map(({ c, posts }) => (
+                  <section key={c.slug} className="blog-section">
+                    <div className="blog-section-head"><h2>{c.name}</h2><Link href={`/blog?category=${c.slug}`}>All {c.name.toLowerCase()} articles <span aria-hidden="true">→</span></Link></div>
+                    <div className="grid grid-3">{posts.map((p) => <PostCard key={p.id} p={p} />)}</div>
+                  </section>
+                ))}
+              </>
+            ) : (
+              <div className="grid grid-3">{data.posts.map((p) => <PostCard key={p.id} p={p} />)}</div>
+            )}
+          </>
+        )}
 
       {pages > 1 && (
         <nav className="pagination" aria-label="Pages">
@@ -79,6 +98,7 @@ export default async function BlogPage({ searchParams }: { searchParams: Promise
         </div>
       )}
       <p className="tiny muted" style={{ marginTop: 24 }}><Link href="/blog/feed.xml">RSS feed</Link></p>
-    </div>
+      </div>
+    </>
   );
 }

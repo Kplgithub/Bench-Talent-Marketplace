@@ -139,7 +139,7 @@ export const SKILLS: SkillSeed[] = [
     },
   },
   {
-    name: 'AWS', synonyms: ['Amazon Web Services', 'DevOps', 'Cloud engineer'],
+    name: 'AWS', synonyms: ['Amazon Web Services', 'Cloud engineer', 'Cloud'],
     landing: {
       tagline: 'Cloud and DevOps engineers who build, deploy and run systems on AWS.',
       intro: [
@@ -164,16 +164,13 @@ export const SKILLS: SkillSeed[] = [
       related: ['Selenium', 'Playwright', 'Java', 'JavaScript'],
     },
   },
-  { name: 'TypeScript', synonyms: ['TS'] },
   { name: 'JavaScript', synonyms: ['JS', 'ES6', 'ECMAScript'] },
-  { name: 'Next.js', synonyms: ['NextJS', 'Next'] },
   { name: 'HTML', synonyms: ['HTML5'] },
   { name: 'CSS', synonyms: ['CSS3', 'SCSS', 'Sass', 'Tailwind', 'Tailwind CSS', 'Bootstrap'] },
   { name: 'RxJS', synonyms: [] },
   { name: 'NgRx', synonyms: [] },
   { name: 'Redux', synonyms: ['Redux Toolkit'] },
   { name: 'Spring Boot', synonyms: ['Springboot', 'Spring', 'Hibernate'] },
-  { name: 'Terraform', synonyms: [] },
   { name: 'CI/CD', synonyms: ['Jenkins', 'GitHub Actions', 'GitLab CI'] },
   { name: 'Django', synonyms: [] },
   { name: 'Laravel', synonyms: [] },
@@ -187,20 +184,12 @@ export const SKILLS: SkillSeed[] = [
   { name: 'SQL Server', synonyms: ['MSSQL', 'MS SQL', 'T-SQL'] },
   { name: 'Redis', synonyms: [] },
   { name: 'GraphQL', synonyms: ['Apollo'] },
-  { name: 'Docker', synonyms: [] },
-  { name: 'Kubernetes', synonyms: ['K8s'] },
-  { name: 'Azure', synonyms: ['Microsoft Azure'] },
   { name: 'Firebase', synonyms: [] },
   { name: 'Linux', synonyms: ['Ubuntu', 'Shell scripting'] },
   { name: 'Selenium', synonyms: [] },
   { name: 'Playwright', synonyms: [] },
   { name: 'Git', synonyms: ['GitHub', 'GitLab'] },
   { name: 'Power BI', synonyms: ['PowerBI'] },
-  { name: 'Data Engineering', synonyms: ['ETL', 'Airflow', 'Spark', 'PySpark', 'Data engineer'] },
-  { name: 'Machine Learning', synonyms: ['ML', 'Deep learning', 'TensorFlow', 'PyTorch', 'Data scientist'] },
-  { name: 'Salesforce', synonyms: ['SFDC', 'Apex', 'LWC'] },
-  { name: 'SAP', synonyms: ['SAP ABAP', 'ABAP'] },
-  { name: 'Go', synonyms: ['Golang'] },
   { name: 'Ruby on Rails', synonyms: ['Rails', 'Ruby'] },
   { name: 'Shopify', synonyms: ['Liquid'] },
   { name: 'WordPress', synonyms: ['WP'] },
@@ -209,6 +198,38 @@ export const SKILLS: SkillSeed[] = [
   { name: 'Manual Testing', synonyms: ['Manual QA', 'Functional testing'] },
   { name: 'Business Analysis', synonyms: ['Business analyst', 'BA'] },
   { name: 'Project Management', synonyms: ['Scrum master', 'Project manager', 'Agile'] },
+];
+
+
+/** Short landing copy for the remaining technology pages; the shared sections come from buildLanding. */
+function lite(name: string, synonyms: string[], role: string, what: string, uses: string[], look: string[], related: string[], popular = false): SkillSeed {
+  return {
+    name, synonyms, popular,
+    landing: {
+      tagline: `${role} who are available now from approved IT companies.`,
+      intro: [
+        `${what} Teams hire ${name} specialists when a project needs depth quickly, and the bench is where experienced people are free to join within days.`,
+        `The developers below are employed by IT companies and are between projects. Each profile lists years of experience, other skills and past projects, so you can judge real work rather than a keyword list.`,
+      ],
+      useCases: uses, lookFor: look, related,
+    },
+  };
+}
+
+export const MORE_SKILLS: SkillSeed[] = [
+  lite('Azure', ['Microsoft Azure', 'Azure DevOps'], 'Cloud engineers on Microsoft Azure', 'Azure is the cloud of choice for many enterprises that already run on Microsoft software, from App Service and Functions to AKS, Azure SQL and identity with Entra ID.', ['Moving on-premises .NET and SQL Server workloads to Azure', 'Building CI/CD pipelines with Azure DevOps or GitHub Actions', 'Running containers on AKS with monitoring and cost control', 'Setting up networking, identity and access for regulated environments'], ['Hands-on work with App Service, Functions, AKS or Azure SQL, not only certificates', 'Infrastructure as code with Bicep or Terraform', 'Understanding of identity, networking and cost management', 'Monitoring and incident habits with Azure Monitor'], ['AWS', 'Kubernetes', 'Terraform', '.NET'], true),
+  lite('DevOps', ['DevOps engineer', 'SRE', 'Site reliability', 'Platform engineer'], 'DevOps and platform engineers', 'DevOps engineers connect development and operations: build pipelines, environments, releases, monitoring and the habits that keep a product running.', ['Setting up CI/CD pipelines and release automation', 'Containerising services and running them on Kubernetes', 'Infrastructure as code with Terraform and cloud-native tools', 'Monitoring, alerting and on-call practices for production systems'], ['Production experience with at least one major cloud', 'Pipelines written and maintained by them, not just used', 'Comfort with Linux, networking and scripting', 'Security basics: secrets, least privilege and patching'], ['AWS', 'Azure', 'Kubernetes', 'Docker'], true),
+  lite('Docker', [], 'Engineers who containerise and ship applications with Docker', 'Docker packages an application with everything it needs, so it runs the same on a laptop, a test server and production.', ['Containerising existing applications and their dependencies', 'Local development environments with Docker Compose', 'Slimming and securing images for production', 'Preparing services to run on Kubernetes or managed container platforms'], ['Writing clean multi-stage Dockerfiles', 'Experience with Compose and registries', 'Understanding of networking, volumes and image security', 'Practice with CI builds and caching'], ['Kubernetes', 'DevOps', 'AWS', 'Linux']),
+  lite('Kubernetes', ['K8s', 'AKS', 'EKS', 'GKE'], 'Kubernetes engineers', 'Kubernetes runs containers at scale, handling deployment, scaling and recovery across many machines. It also adds real operational complexity, so experience matters.', ['Running microservices on EKS, AKS, GKE or self-managed clusters', 'Helm charts, GitOps and progressive delivery', 'Cluster upgrades, autoscaling and cost tuning', 'Observability with Prometheus, Grafana and logging stacks'], ['Operated a cluster in production, including an upgrade and an incident', 'Helm or Kustomize with a GitOps tool', 'Networking, ingress and RBAC knowledge', 'Capacity and cost awareness'], ['Docker', 'DevOps', 'AWS', 'Terraform'], true),
+  lite('Terraform', [], 'Infrastructure engineers who work with Terraform', 'Terraform describes cloud infrastructure as code, so environments can be built, reviewed and repeated like software.', ['Building cloud foundations: networks, accounts and permissions', 'Modules and pipelines for repeatable environments', 'Importing and tidying infrastructure created by hand', 'Multi-cloud setups across AWS, Azure and Google Cloud'], ['Reusable modules with sensible state management', 'Remote state, locking and review workflows', 'Knowledge of the underlying cloud services', 'Safe change habits: plans, reviews and drift checks'], ['AWS', 'Azure', 'DevOps', 'Kubernetes']),
+  lite('Go', ['Golang'], 'Go developers', 'Go is a compiled language known for simple code, fast builds and good concurrency, popular for APIs, infrastructure tools and high-throughput services.', ['High-throughput APIs and microservices', 'Command-line tools and infrastructure software', 'Concurrent workers, queues and streaming pipelines', 'Rewriting slow services from scripting languages'], ['Idiomatic Go, interfaces and error handling', 'Goroutines and channels used correctly', 'Experience with gRPC or REST and PostgreSQL', 'Testing, profiling and benchmarking habits'], ['Docker', 'Kubernetes', 'PostgreSQL', 'AWS']),
+  lite('Data Engineering', ['ETL', 'Airflow', 'Spark', 'PySpark', 'Data engineer', 'Databricks', 'Snowflake'], 'Data engineers', 'Data engineers build the pipelines and warehouses that turn raw data into something analysts and products can use.', ['ETL and ELT pipelines with Airflow, Spark or dbt', 'Warehouses on Snowflake, BigQuery, Redshift or Databricks', 'Streaming data with Kafka', 'Data quality checks and reporting layers'], ['Strong SQL plus Python or Scala', 'Orchestration experience with Airflow or similar', 'Data modelling and warehouse design', 'Testing and monitoring of pipelines'], ['Python', 'AWS', 'Azure', 'Power BI'], true),
+  lite('Machine Learning', ['ML', 'Deep learning', 'TensorFlow', 'PyTorch', 'Data science', 'Data scientist'], 'Machine learning engineers and data scientists', 'Machine learning engineers train, evaluate and deploy models that predict, classify or recommend, and they work closely with data and product teams.', ['Prediction, scoring and recommendation features inside products', 'Forecasting and anomaly detection on business data', 'Model serving, monitoring and retraining pipelines', 'Computer vision and language tasks with PyTorch or TensorFlow'], ['Projects taken from data to a deployed model', 'Sound evaluation habits and awareness of data leaks', 'Python, pandas and one deep learning framework', 'Experience with model deployment and monitoring'], ['Python', 'Data Engineering', 'AWS', 'Azure']),
+  lite('Salesforce', ['SFDC', 'Apex', 'LWC', 'Salesforce developer', 'Salesforce admin'], 'Salesforce developers and administrators', 'Salesforce developers customise the platform with Apex, Lightning Web Components, flows and integrations to match how a business really sells and serves.', ['Custom objects, flows and automation for sales and service teams', 'Lightning Web Components and Apex development', 'Integrations with ERPs, payment systems and websites', 'Data migrations and org clean-ups'], ['Apex and LWC projects, not only admin work', 'Experience with integrations and governor limits', 'Salesforce certifications that match the work', 'Testing and deployment with source control'], ['JavaScript', 'SAP', 'Business Analysis', 'Project Management']),
+  lite('SAP', ['SAP ABAP', 'ABAP', 'SAP HANA', 'S/4HANA', 'SAP consultant'], 'SAP consultants and ABAP developers', 'SAP runs finance, supply chain and manufacturing for many large companies, and projects often need consultants for a defined phase.', ['S/4HANA migrations and rollouts', 'ABAP development, reports and enhancements', 'Module configuration for finance, materials or sales', 'Integration with third-party systems'], ['Full project cycles in the module they claim', 'ABAP depth or functional configuration depth', 'Experience with migration or support phases', 'Clear documentation habits'], ['Salesforce', 'Business Analysis', 'SQL Server', 'Project Management']),
+  lite('TypeScript', ['TS'], 'TypeScript developers', 'TypeScript adds types to JavaScript, which catches mistakes early and makes large code bases easier to change. It now sits behind most serious React, Angular and Node.js projects.', ['Typed front ends in React, Angular and Vue', 'Node.js APIs with NestJS or Express', 'Shared types between front end and back end', 'Migrating JavaScript code bases to TypeScript'], ['Comfort with generics and utility types', 'Strict mode used in real projects', 'Good testing habits', 'Experience on one front-end and one back-end framework'], ['React', 'Angular', 'Node.js', 'Next.js'], true),
+  lite('Next.js', ['NextJS', 'Next'], 'Next.js developers', 'Next.js builds on React with server rendering, routing and API routes, and is common for marketing sites, e-commerce and SaaS products where speed and search visibility matter.', ['Server-rendered sites with strong SEO and fast pages', 'E-commerce storefronts and content platforms', 'Dashboards with server components and API routes', 'Moving React single-page apps to Next.js'], ['Understanding of server and client rendering', 'Performance work: images, caching and Core Web Vitals', 'TypeScript in daily use', 'Deployment experience on Vercel or containers'], ['React', 'TypeScript', 'Node.js', 'JavaScript']),
+  lite('Google Cloud', ['GCP', 'Google Cloud Platform', 'BigQuery', 'GKE'], 'Google Cloud engineers', 'Google Cloud is strong in data, analytics and Kubernetes, and many teams use it alongside or instead of AWS and Azure.', ['Data platforms on BigQuery and Dataflow', 'Running services on GKE and Cloud Run', 'Migrating workloads from on-premises or other clouds', 'Identity, networking and cost setup'], ['Hands-on with BigQuery, GKE or Cloud Run', 'Infrastructure as code with Terraform', 'Security and networking basics', 'Monitoring and cost habits'], ['AWS', 'Azure', 'Kubernetes', 'Data Engineering']),
 ];
 
 /** Builds the landing page content (600+ words with the shared sections) for a skill. */
@@ -235,14 +256,14 @@ export function buildLanding(s: SkillSeed) {
         heading: 'How hiring works here',
         paragraphs: [
           `Search is open to everyone. Type what you need or upload your job description, and every ${n} developer gets a match score based on the skills you asked for, the role and the years of experience. The two best fits appear first, then the next three, then the longer list.`,
-          'Create a free client account to open full profiles. You will see the company that employs the developer and the name of the contact person, and you can shortlist developers to compare later. From any profile you can message the company directly, ask about availability and rates, and send an interview time with your meeting link. The whole conversation stays in one thread per developer.',
+          'Create a free client account to open full profiles. Shortlisting a developer sends a request to the employing company; when it approves, you see the company name and contact person. You can message the company, ask about availability and rates, and send an interview time with your meeting link. The whole conversation stays in one thread per developer.',
           'You agree commercial terms directly with the company. There is no charge for clients to search, shortlist, chat or interview.',
         ],
       },
       {
         heading: `Why companies list ${n} developers here`,
         paragraphs: [
-          `IT companies pay a fixed price per developer per month to list their bench. They are approved by our team before their developers appear, and clients can review them after a real conversation. A stronger company profile, better reviews and complete developer profiles move a company's developers higher in the results, so companies have every reason to keep their ${n} developer profiles accurate and complete.`,
+          `IT companies list their bench with us and are approved by our team before their developers appear, and clients can review them after a real conversation. A stronger company profile, better reviews and complete developer profiles move a company's developers higher in the results, so companies have every reason to keep their ${n} developer profiles accurate and complete.`,
           'Developer phone numbers, emails and resumes are visible only to the employing company, and company contact details are never shown to clients. Conversations and interview scheduling happen on the platform, so nobody gets unsolicited calls.',
         ],
       },
@@ -252,7 +273,7 @@ export function buildLanding(s: SkillSeed) {
       { q: `Can I interview the ${n} developer before deciding?`, a: 'Yes. Once you have an account, pick a date and time from the chat, add your meeting link, and the company will confirm. You can interview as many shortlisted developers as you like.' },
       { q: `Who do I pay for a ${n} developer?`, a: 'You agree rates and terms directly with the company that employs the developer. We do not take a fee from clients.' },
       { q: `What if the ${n} developer is not the right fit?`, a: 'Talk to the company. Most companies can offer another developer from their bench with similar skills.' },
-      { q: `Do I see the company name before signing up?`, a: 'No. Search results show the developer name, experience, skills and match score. The company name and contact person appear once you sign in as a client.' },
+      { q: `Do I see the company name before signing up?`, a: 'No. Profiles show the developer, experience, skills and match score. The company name and contact person appear after you shortlist and the company approves your request.' },
     ],
     related: L.related,
   };
@@ -268,3 +289,6 @@ export const SEO_PAGES = [
   { path: '/about', title: 'About', description: null },
   { path: '/contact', title: 'Contact', description: null },
 ];
+
+/* The full dictionary the seed loads. */
+export const ALL_SKILLS: SkillSeed[] = [...SKILLS, ...MORE_SKILLS];

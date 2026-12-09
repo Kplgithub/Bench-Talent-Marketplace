@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { formatDate } from '@/lib/format';
+import { CoverArt } from '@/components/cover-art';
 
 export interface PostSummary {
   id: string; title: string; slug: string; excerpt: string; hasCover: boolean; coverAlt: string | null;
@@ -10,7 +11,7 @@ export function PostCard({ p, big }: { p: PostSummary; big?: boolean }) {
   return (
     <Link href={`/blog/${p.slug}`} className={`post-card${big ? ' big' : ''}`}>
       <div className="post-cover">
-        {p.hasCover ? <img src={`/api/public/blog/${p.slug}/cover`} alt={p.coverAlt ?? ''} loading={big ? 'eager' : 'lazy'} decoding="async" width={800} height={450} /> : <span className="post-cover-fallback" aria-hidden="true">{p.title.charAt(0)}</span>}
+        {p.hasCover ? <img src={`/api/public/blog/${p.slug}/cover`} alt={p.coverAlt ?? ''} loading={big ? 'eager' : 'lazy'} decoding="async" width={800} height={450} /> : <CoverArt seed={p.slug} label={p.coverAlt ?? p.title} />}
       </div>
       <div className="post-body">
         <div className="post-meta">

@@ -7,7 +7,7 @@ import { slugify } from '@benchhire/shared';
 import { one, pool, q } from '../lib/db';
 import { hashPassword } from '../lib/auth';
 import { migrate } from './migrate';
-import { buildLanding, SEO_PAGES, SKILLS } from './seed-data';
+import { ALL_SKILLS as SKILLS, buildLanding, SEO_PAGES } from './seed-data';
 import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { resolveSkill, invalidateSkills } from '../services/skills';
 import { refreshSearchVector } from '../services/developers';
