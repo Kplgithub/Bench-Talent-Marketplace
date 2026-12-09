@@ -48,7 +48,7 @@ test('signup rejects a free email and checks the company name against the work e
   await expect(page.locator('#email-hint.hint-error')).toBeVisible();
 });
 
-test('the logo wall shows companies on the home page', async ({ page }) => {
+test('the company slider shows companies on the home page', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.logo-wall .wordmark-logo').first()).toBeVisible();
+  await expect(page.locator('.h-logo-box').first()).toBeVisible();
 });

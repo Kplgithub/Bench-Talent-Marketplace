@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { TagInput } from '@/components/tag-input';
 import { errorMessage, post } from '@/lib/client';
 
-export function RequirementForm({ skillNames }: { skillNames: string[] }) {
+export function RequirementForm({ skillNames, initial }: { skillNames: string[]; initial?: { skills: string[]; minYears: number; engagement: string; title: string } }) {
   const router = useRouter();
-  const [f, setF] = useState({ title: '', description: '', skills: [] as string[], minYears: 2, budget: '', budgetUnit: 'month', engagement: 'full-time', startDate: '', durationMonths: '' });
+  const [f, setF] = useState({ title: initial?.title ?? '', description: '', skills: initial?.skills ?? ([] as string[]), minYears: initial?.minYears ?? 2, budget: '', budgetUnit: 'month', engagement: initial?.engagement ?? 'full-time', startDate: '', durationMonths: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));

@@ -1,67 +1,38 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Icon } from './ui';
 
-/** Hero search: one text box, a JD upload button and a Developers / Companies switch. */
-export function SearchBox({ placeholder, initial = '', mode: initialMode = 'developers', compact }: { placeholder: string; initial?: string; mode?: 'developers' | 'companies'; compact?: boolean }) {
+/** Developer search: a short skill search, or a typed job description. Company search lives in the header. */
+export function SearchBox({ placeholder, initial = '', compact }: { placeholder: string; initial?: string; mode?: 'developers' | 'companies'; compact?: boolean }) {
   const router = useRouter();
-  const [mode, setMode] = useState<'developers' | 'companies'>(initialMode);
+  const [kind, setKind] = useState<'skill' | 'jd'>('skill');
   const [q, setQ] = useState(initial);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [pasting, setPasting] = useState(false);
   const [jd, setJd] = useState('');
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const query = (pasting ? jd : q).trim().slice(0, 1800);
-    if (mode === 'companies') router.push(`/companies${query ? `?q=${encodeURIComponent(query)}` : ''}`);
-    else router.push(`/search${query ? `?q=${encodeURIComponent(query)}` : ''}`);
-  }
-
-  function pickFile() {
-    fileRef.current?.click();
-  }
-
-  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    // Hand the file to the search page through sessionStorage so the upload happens once, there.
-    const buf = await f.arrayBuffer();
-    const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
-    sessionStorage.setItem('jd-file', JSON.stringify({ name: f.name, type: f.type, data: b64 }));
-    router.push('/search?jd=1');
+    const query = (kind === 'jd' ? jd : q).trim().slice(0, 1800);
+    router.push(`/search${query ? `?q=${encodeURIComponent(query)}` : ''}`);
   }
 
   return (
-    <form onSubmit={submit} role="search" aria-label={mode === 'companies' ? 'Search companies' : 'Search developers'}>
+    <form onSubmit={submit} role="search" aria-label="Search developers" className={`h-search ${kind === 'jd' ? 'is-jd' : ''}`}>
       {!compact && (
-        <div className="segmented" role="tablist" aria-label="Search type">
-          <button type="button" role="tab" aria-selected={mode === 'developers'} className={mode === 'developers' ? 'on' : ''} onClick={() => setMode('developers')}>Developers</button>
-          <button type="button" role="tab" aria-selected={mode === 'companies'} className={mode === 'companies' ? 'on' : ''} onClick={() => setMode('companies')}>Companies</button>
+        <div className="h-search-kind" role="radiogroup" aria-label="How do you want to search?">
+          <button type="button" role="radio" aria-checked={kind === 'skill'} className={kind === 'skill' ? 'on' : ''} onClick={() => setKind('skill')}><Icon name="search" size={15} /> Search by skill</button>
+          <button type="button" role="radio" aria-checked={kind === 'jd'} className={kind === 'jd' ? 'on' : ''} onClick={() => setKind('jd')}><Icon name="file" size={15} /> Type job description</button>
         </div>
       )}
       <div className="search-box">
-        {pasting ? (
-          <textarea className="jd-text" value={jd} onChange={(e) => setJd(e.target.value)} placeholder="Paste or type your job description here" aria-label="Job description" rows={3} autoFocus />
-        ) : <input
-          type="search"
-          name="q"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={mode === 'companies' ? 'Search companies by name or technology' : placeholder}
-          aria-label={mode === 'companies' ? 'Company name or technology' : 'Skill, role or experience'}
-        />}
+        {kind === 'jd' ? (
+          <textarea className="jd-text" value={jd} onChange={(e) => setJd(e.target.value)} placeholder="Type or paste the job description: role, skills, years of experience, start date..." aria-label="Job description" rows={4} autoFocus />
+        ) : (
+          <input type="search" name="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label="Skill, role or experience" />
+        )}
         <div className="actions">
-          {mode === 'developers' && (
-            <>
-              <button type="button" className="btn btn-ghost" onClick={() => setPasting((v) => !v)} aria-pressed={pasting}><Icon name="list" size={16} /> {pasting ? 'Short search' : 'Type JD'}</button>
-              <button type="button" className="btn btn-outline" onClick={pickFile}><Icon name="upload" size={16} /> Upload JD</button>
-              <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" hidden onChange={onFile} />
-            </>
-          )}
-          <button type="submit" className="btn btn-copper"><Icon name="search" size={16} /> Search</button>
+          <button type="submit" className="btn btn-copper"><Icon name="search" size={16} /> {kind === 'jd' ? 'Find matches' : 'Search'}</button>
         </div>
       </div>
     </form>

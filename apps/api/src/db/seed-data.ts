@@ -255,7 +255,7 @@ export function buildLanding(s: SkillSeed) {
       {
         heading: 'How hiring works here',
         paragraphs: [
-          `Search is open to everyone. Type what you need or upload your job description, and every ${n} developer gets a match score based on the skills you asked for, the role and the years of experience. The two best fits appear first, then the next three, then the longer list.`,
+          `Search is open to everyone. Type a skill or paste your job description, and every ${n} developer gets a match score based on the skills you asked for, the role and the years of experience. The two best fits appear first, then the next three, then the longer list.`,
           'Create a free client account to open full profiles. Shortlisting a developer sends a request to the employing company; when it approves, you see the company name and contact person. You can message the company, ask about availability and rates, and send an interview time with your meeting link. The whole conversation stays in one thread per developer.',
           'You agree commercial terms directly with the company. There is no charge for clients to search, shortlist, chat or interview.',
         ],

@@ -4,21 +4,44 @@ import { expectNoAiWord } from './helpers';
 test('homepage renders all sections with live numbers and no "AI" wording', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('Hire developers');
-  await expect(page.locator('main section')).toHaveCount(25);
+  await expect(page.locator('main section')).toHaveCount(24);
   await expect(page.locator('header .wordmark, header a[aria-label]').first()).toBeVisible();
   await expect(page.locator('footer.site-footer')).toContainText('Privacy');
   await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(3);
   await expectNoAiWord(page);
 });
 
+test('homepage redesign: JD typing option, no upload, company slider, tech tiles, header company search', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /upload jd/i })).toHaveCount(0);
+  await page.getByRole('radio', { name: /type job description/i }).click();
+  await expect(page.locator('.h-search textarea')).toBeVisible();
+  await expect(page.locator('.h-logo-box').first()).toBeVisible();
+  await expect(page.locator('.h-tech img').first()).toBeVisible();
+  await expect(page.locator('.h-meter-row').first()).not.toContainText(/developers?/i);
+  await expect(page.locator('.h-dev').first()).toContainText('View profile');
+  await expect(page.locator('main')).not.toContainText(/pricing/i);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill('#hdr-company-q', 'Nimbus');
+  await page.press('#hdr-company-q', 'Enter');
+  await page.waitForURL(/\/companies\?q=Nimbus/);
+});
+
+test('homepage developer card sends a visitor to login and back to the profile', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.h-dev a', { hasText: 'View profile' }).first().click();
+  await page.waitForURL(/\/login\?next=%2Fdevelopers%2F|\/login\?next=\/developers\//);
+});
+
 test('text search ranks by match percent and hides company names from visitors', async ({ page }) => {
   await page.goto('/');
+  await page.waitForLoadState('networkidle');
   await page.fill('input[name=q]', 'Hire Angular developer 4 years');
   await page.press('input[name=q]', 'Enter');
   await page.waitForURL(/\/search\?/);
   const cards = page.locator('.dev-card');
   await expect(cards.first()).toBeVisible();
-  await expect(cards.first().locator('.match')).toContainText('%');
+  await expect(cards.first().locator('.fd-match')).toContainText('%');
   const body = await page.locator('main').innerText();
   expect(body).not.toContain('Nimbus Softworks');
   expect(body).not.toContain('Kestrel Digital');
@@ -59,4 +82,38 @@ test('sitemap and robots are served', async ({ request }) => {
   expect(await sm.text()).toContain('/hire/angular');
   const rb = await request.get('/robots.txt');
   expect(await rb.text()).toContain('Disallow: /developers/');
+});
+
+test('hire page: photo hero, deep sections, rate table and post-role form', async ({ page }) => {
+  await page.goto('/hire/react');
+  await expect(page.locator('.hp-hero h1')).toContainText('React');
+  await expect(page.locator('.hp-hero-media img').first()).toHaveAttribute('src', /\/photos\//);
+  await expect(page.locator('.hp-change')).toHaveCount(6);
+  await expect(page.locator('.hp-table').first()).toBeVisible();
+  await expect(page.locator('.hp-check')).toHaveCount(6);
+  await expect(page.locator('.hp-step img')).toHaveCount(3);
+  await expect(page.locator('.hp-q')).toHaveCount(5);
+  await page.locator('.hp-post button').click();
+  await page.waitForURL(/\/login\?next=/);
+  expect(decodeURIComponent(page.url())).toContain('/client/requirements/new?skill=React');
+});
+
+test('hire page without deep content still renders shared sections', async ({ page }) => {
+  await page.goto('/hire/docker');
+  await expect(page.locator('.hp-hero h1')).toContainText('Docker');
+  await expect(page.locator('.hp-tile').first()).toBeVisible();
+  await expect(page.locator('.faq details').first()).toBeVisible();
+});
+
+test('find developers: skill or typed JD, no upload, filters and tech links', async ({ page }) => {
+  await page.goto('/search?q=Java');
+  await expect(page.locator('.fd-hero h1')).toBeVisible();
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.locator('a.fd-row').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Type job description' }).click();
+  await expect(page.locator('.fd-jd textarea')).toBeVisible();
+  await expect(page.locator('.fd-tech').first()).toHaveAttribute('href', /\/hire\//);
+  await page.getByRole('radio', { name: 'Search by skill' }).click();
+  await page.getByRole('radio', { name: 'Senior' }).check();
+  await expect(page).toHaveURL(/level=senior/);
 });

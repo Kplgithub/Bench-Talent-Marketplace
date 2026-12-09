@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Icon } from './ui';
+import './header.css';
 import { post } from '@/lib/client';
 import type { SessionUser } from '@/lib/api';
 
@@ -32,6 +33,19 @@ function areaFor(user: SessionUser | null) {
   return { href: '/client', label: 'My account' };
 }
 
+/** Company search in the header: name or technology, opens the companies directory. */
+function CompanySearch({ onDone, id }: { onDone?: () => void; id: string }) {
+  const router = useRouter();
+  const [q, setQ] = useState('');
+  return (
+    <form className="hdr-search" role="search" aria-label="Search companies" onSubmit={(e) => { e.preventDefault(); router.push(`/companies${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); onDone?.(); }}>
+      <label htmlFor={id} className="visually-hidden">Search companies</label>
+      <Icon name="search" size={16} />
+      <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" />
+    </form>
+  );
+}
+
 export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: string | null; user: SessionUser | null }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
@@ -55,6 +69,8 @@ export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: stri
           ))}
         </nav>
         <div className="header-actions">
+          <CompanySearch id="hdr-company-q" />
+          <Link href="/companies" className="hdr-search-icon" aria-label="Search companies"><Icon name="search" size={17} /></Link>
           {area ? (
             <>
               <Link href={area.href} className="btn btn-outline btn-sm">{area.label}</Link>
@@ -74,6 +90,7 @@ export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: stri
       {open && (
         <div className="mobile-menu">
           <div className="container">
+            <CompanySearch id="hdr-company-q-m" onDone={() => setOpen(false)} />
             {NAV.map((n) => <Link key={n.href} href={n.href} onClick={() => setOpen(false)}>{n.label}</Link>)}
             {area && <Link href={area.href} onClick={() => setOpen(false)}>{area.label}</Link>}
             <div className="actions">

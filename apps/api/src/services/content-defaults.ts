@@ -9,7 +9,7 @@ export const DEFAULT_HOME = {
     eyebrow: 'Bench developers, ready to start',
     title: 'Hire developers who are ready to start this week',
     subtitle:
-      'IT companies list the developers they have on the bench. Search by skill or upload your job description, see who fits, and talk to the company directly.',
+      'IT companies list the developers they have on the bench. Search by skill or type your job description, see who fits, and talk to the company directly.',
     searchPlaceholder: 'Try "Hire Angular developer" or "Senior Java, 5 years"',
     trustPoints: [
       'Every company is checked by our team before it goes live',
@@ -31,7 +31,7 @@ export const DEFAULT_HOME = {
     title: 'How hiring works',
     subtitle: 'Four steps from a search to a developer in your team.',
     steps: [
-      { title: 'Search', body: 'Type the skill you need or upload your job description. Matching developers appear with a match score.' },
+      { title: 'Search', body: 'Type the skill you need or your job description. Matching developers appear with a match score.' },
       { title: 'View profiles', body: 'Create a free account to see education, work history, projects and the company that employs the developer.' },
       { title: 'Chat with the company', body: 'Message the company from the profile. Ask about availability, rates and the developer\'s recent work.' },
       { title: 'Interview and hire', body: 'Send an interview time and meeting link inside the chat, meet the developer and agree terms with the company.' },
@@ -46,9 +46,9 @@ export const DEFAULT_HOME = {
     subtitle: 'Ranked by how complete their profile is and what clients say after working with them.',
   },
   jdMatching: {
-    title: 'Upload a job description, get a ranked shortlist',
+    title: 'Type a job description, get a ranked shortlist',
     subtitle:
-      'Paste your JD or upload it as PDF, DOCX or TXT. We pull out the skills, the role and the years of experience you asked for, then score every developer against them.',
+      'Type or paste your JD. We pull out the skills, the role and the years of experience you asked for, then score every developer against them.',
     points: [
       { title: 'A match score on every developer', body: 'Based on how many of your required skills they cover, how close their role is, and whether their experience fits.' },
       { title: 'Best fit first', body: 'The two strongest matches sit at the top, followed by the next three, so your first five profiles are the ones worth reading.' },

@@ -10,7 +10,7 @@ const ROLE_QUERY: Record<string, string> = { frontend: 'Frontend developer', bac
 export function HeroPreview({ dev, content }: { dev: any | null; content: { caption: string; query: string } }) {
   return (
     <div className="hero-preview" aria-label="Preview of a search result">
-      <div className="hp-bar"><Icon name="search" size={15} /><span>{content.query}</span></div>
+      <div className="hp-bar"><Icon name="search" size={15} /><span>{dev?.skills?.[0] ? `Hire ${dev.skills[0].name} developer, ${Math.max(1, Math.floor(dev.expMonths / 12))}+ years` : content.query}</span></div>
       <div className="hp-card">
         <div className="hp-top">
           <div>
@@ -22,7 +22,7 @@ export function HeroPreview({ dev, content }: { dev: any | null; content: { capt
         <div className="chips">{(dev?.skills ?? [{ name: 'Angular', years: 4 }, { name: 'TypeScript', years: 4 }, { name: 'RxJS', years: 3 }]).slice(0, 4).map((s: any) => <span key={s.name} className="chip soft">{s.name}{s.years ? ` · ${s.years}y` : ''}</span>)}</div>
         <div className="hp-actions"><span className="btn btn-primary btn-sm"><Icon name="chat" size={14} /> Chat with the company</span><span className="btn btn-outline btn-sm"><Icon name="list" size={14} /> Shortlist</span></div>
       </div>
-      <div className="hp-note"><Icon name="lock" size={14} /> Company name and full profile open after a free sign-in</div>
+      <div className="hp-note"><Icon name="lock" size={14} /> Full profile after a free sign-in. Company contact after the company approves.</div>
       <div className="hp-caption">{content.caption}</div>
     </div>
   );
@@ -121,7 +121,7 @@ export function Cities({ cities }: { cities: { location: string; companies: numb
         <Link key={c.location} href={`/companies?q=${encodeURIComponent(c.location.split(',')[0])}`} className="city">
           <span className="pin"><Icon name="pin" size={18} /></span>
           <span className="name">{c.location}</span>
-          <span className="small muted">{c.companies} {c.companies === 1 ? 'company' : 'companies'} · {c.developers} developers</span>
+          <span className="small muted">View companies</span>
         </Link>
       ))}
     </div>
