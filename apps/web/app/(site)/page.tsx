@@ -83,7 +83,6 @@ export default async function HomePage() {
           <div className="container">
             <h2 className="h-wall-title">Some of the companies on BenchHire</h2>
             <CompanySlider companies={home.topCompanies} />
-            <p className="h-wall-more"><Link href="/companies" className="h-link">All companies <Icon name="arrow" size={14} /></Link></p>
           </div>
         </section>
       )}
