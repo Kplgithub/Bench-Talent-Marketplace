@@ -2,7 +2,6 @@ import { BRAND_NAME } from '@benchhire/shared';
 import { one, q } from '../lib/db';
 import { getSetting, SiteSettings } from '../lib/settings';
 import { DEFAULT_FAQ, DEFAULT_FOOTER, DEFAULT_HOME, DEFAULT_LEGAL, DEFAULT_TESTIMONIALS } from './content-defaults';
-import { DEFAULT_FAQ_HI, DEFAULT_HOME_HI, DEFAULT_UI_HI } from './content-hindi';
 
 export const CONTENT_DEFAULTS: Record<string, unknown> = {
   home: DEFAULT_HOME,
@@ -10,9 +9,6 @@ export const CONTENT_DEFAULTS: Record<string, unknown> = {
   footer: DEFAULT_FOOTER,
   testimonials: DEFAULT_TESTIMONIALS,
   legal: DEFAULT_LEGAL,
-  home_hi: DEFAULT_HOME_HI,
-  faq_hi: DEFAULT_FAQ_HI,
-  ui_hi: DEFAULT_UI_HI,
 };
 
 export const DEFAULT_SITE: SiteSettings = {

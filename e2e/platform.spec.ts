@@ -198,17 +198,6 @@ test.describe.serial('blog, hiring and platform features', () => {
     await page.getByRole('button', { name: 'Save' }).click();
   });
 
-  test('Hindi switch changes the homepage and navigation', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: 'हिं' }).first().click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
-    await expect(page.locator('h1')).toContainText('डेवलपर');
-    await expect(page.locator('.nav')).toContainText('डेवलपर खोजें');
-    await expectNoAiWord(page);
-    await page.getByRole('button', { name: 'EN' }).first().click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  });
-
   test('login page works without social keys and the API reports providers', async ({ page, request }) => {
     expect(await (await request.get('/api/auth/providers')).json()).toEqual({ google: false, linkedin: false });
     await page.goto('/login?error=oauth_not_configured');

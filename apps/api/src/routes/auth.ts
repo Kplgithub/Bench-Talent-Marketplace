@@ -16,14 +16,6 @@ export const authRouter = Router();
 /** Which social sign-in buttons to show. */
 authRouter.get('/providers', (_req, res) => res.json(oauthAvailability()));
 
-/** Language preference, stored on the account when logged in and always in a cookie. */
-authRouter.post('/lang', async (req, res) => {
-  const { lang } = z.object({ lang: z.enum(['en', 'hi']) }).parse(req.body);
-  if (req.user) await q('UPDATE users SET lang=$2 WHERE id=$1', [req.user.id, lang]);
-  res.cookie('bh_lang', lang, { path: '/', maxAge: 365 * 24 * 3600 * 1000, sameSite: 'lax', secure: config.isProd });
-  res.json({ ok: true });
-});
-
 const password = z.string().min(8, 'Use at least 8 characters').max(128);
 const phone = z.string().trim().min(8).max(20);
 

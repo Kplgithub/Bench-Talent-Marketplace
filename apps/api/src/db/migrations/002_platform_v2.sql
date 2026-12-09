@@ -2,7 +2,7 @@
 
 -- Users: social login + team members ---------------------------------------
 ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
-ALTER TABLE users ADD COLUMN auth_provider text, ADD COLUMN provider_id text, ADD COLUMN lang text NOT NULL DEFAULT 'en';
+ALTER TABLE users ADD COLUMN auth_provider text, ADD COLUMN provider_id text;
 CREATE UNIQUE INDEX users_provider_idx ON users(auth_provider, provider_id) WHERE auth_provider IS NOT NULL;
 
 CREATE TABLE company_members (

@@ -16,13 +16,10 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 /* ---------------- Site, content, stats ---------------- */
 
 publicRouter.get('/site', async (req, res) => {
-  const hi = req.query.lang === 'hi';
-  const [site, footer, skills, billing, ui] = await Promise.all([getSiteSettings(), getContent('footer'), allSkills(), getBilling(), hi ? getContent('ui_hi') : null]);
+  const [site, footer, skills, billing] = await Promise.all([getSiteSettings(), getContent('footer'), allSkills(), getBilling()]);
   res.json({
     site,
-    footer: hi && ui?.footer ? { ...footer, description: ui.footer.description, columns: ui.footer.columns } : footer,
-    ui: hi ? ui : null,
-    lang: hi ? 'hi' : 'en',
+    footer,
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
     pricing: { pricePerDeveloperPaise: billing.pricePerDeveloperPaise, refundPercent: billing.refundPercent, listingDays: billing.listingDays, gstPercent: billing.gstPercent, maxSlotsPerPurchase: billing.maxSlotsPerPurchase },
@@ -40,15 +37,14 @@ publicRouter.get('/stats', async (_req, res) => {
 
 publicRouter.get('/content/:key', async (req, res) => {
   const key = req.params.key;
-  if (!['home', 'faq', 'footer', 'testimonials', 'legal', 'home_hi', 'faq_hi', 'ui_hi'].includes(key)) throw notFound();
+  if (!['home', 'faq', 'footer', 'testimonials', 'legal'].includes(key)) throw notFound();
   res.json(await getContent(key));
 });
 
 publicRouter.get('/home', async (req, res) => {
-  const hi = req.query.lang === 'hi';
   const [home, faq, testimonials, stats, featured, topCompanies, reviews, skills, skillCounts, roleCounts, cities, spotlight] = await Promise.all([
-    getContent(hi ? 'home_hi' : 'home'),
-    getContent(hi ? 'faq_hi' : 'faq'),
+    getContent('home'),
+    getContent('faq'),
     getContent('testimonials'),
     one<{ developers: string; companies: string; skills: string }>(
       `SELECT (SELECT COUNT(*) FROM developers d JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL}) AS developers,

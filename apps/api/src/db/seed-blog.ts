@@ -40,12 +40,12 @@ export const BLOG_POSTS: DemoPost[] = [
 <p>Listing a developer takes one slot for one month. If the developer is not hired by the end of the month, half the slot fee is refunded automatically.</p>`,
   },
   {
-    title: 'New on the platform: offers, requirements and a Hindi option', category: 'product-updates', tags: ['updates', 'features'], daysAgo: 3, author: 'BenchHire Team',
-    excerpt: 'Clients can now send offers in chat, post requirements for companies to respond to, and read the site in Hindi.',
+    title: 'New on the platform: offers, requirements and a compare view', category: 'product-updates', tags: ['updates', 'features'], daysAgo: 3, author: 'BenchHire Team',
+    excerpt: 'Clients can now send offers in chat, post requirements for companies to respond to, and compare shortlisted developers side by side.',
     body: `<p>Three changes went live this week.</p>
 <h2>Offers in chat</h2><p>A client can send an offer with a start date, duration and monthly rate from any chat. The company accepts or rejects it in one click. An accepted offer marks the developer as hired.</p>
 <h2>Requirements</h2><p>Clients who do not want to search can post a requirement. Companies with matching developers get an email and can send a proposal.</p>
-<h2>Hindi</h2><p>The main pages are now available in Hindi. Use the language switch in the header.</p>
+<h2>Compare</h2><p>Pick two to four shortlisted developers and see them side by side.</p>
 <p>As always, write to us from the contact page if something does not work the way you expect.</p>`,
   },
 ];

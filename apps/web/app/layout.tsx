@@ -15,12 +15,9 @@ export const metadata: Metadata = {
   icons: { icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { url: '/icon-512.png', sizes: '512x512', type: 'image/png' }], apple: '/apple-touch-icon.png' },
 };
 
-import { cookies } from 'next/headers';
-
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const lang = (await cookies()).get('bh_lang')?.value === 'hi' ? 'hi' : 'en';
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang={lang} className={`${fraunces.variable} ${source.variable}`}>
+    <html lang="en" className={`${fraunces.variable} ${source.variable}`}>
       <body>{children}</body>
     </html>
   );

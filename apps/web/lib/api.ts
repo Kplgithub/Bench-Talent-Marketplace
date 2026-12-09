@@ -58,14 +58,6 @@ export interface SessionUser {
   lang?: 'en' | 'hi';
 }
 
-export type Lang = 'en' | 'hi';
-
-/** Language chosen with the header switch (cookie bh_lang). English unless the visitor picked Hindi. */
-export async function currentLang(): Promise<Lang> {
-  const c = await cookies();
-  return c.get('bh_lang')?.value === 'hi' ? 'hi' : 'en';
-}
-
 export async function currentUser(): Promise<SessionUser | null> {
   const c = await cookies();
   if (!c.get('bh_session')) return null;
@@ -83,15 +75,10 @@ export interface SiteInfo {
   landingSkills: { name: string; slug: string }[];
   popularSkills: { name: string; slug: string }[];
   pricing: { pricePerDeveloperPaise: number; refundPercent: number; listingDays: number; gstPercent: number; maxSlotsPerPurchase: number };
-  lang: Lang;
-  /** Hindi UI strings (nav, footer, common). Absent in English. */
-  ui?: { nav: Record<string, string>; footer: { hireByTech: string; hirePrefix: string; hireSuffix: string; rights: string }; common: Record<string, string> } | null;
 }
 
 export async function getSiteInfo(): Promise<SiteInfo> {
-  const lang = await currentLang();
-  const info = await api<SiteInfo>(`/api/public/site${lang === 'hi' ? '?lang=hi' : ''}`, { revalidate: 120 });
-  return { ...info, lang: info.lang ?? lang };
+  return api<SiteInfo>('/api/public/site', { revalidate: 120 });
 }
 
 export async function seoFor(path: string): Promise<{ title?: string | null; description?: string | null; noindex?: boolean } | null> {

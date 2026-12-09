@@ -583,11 +583,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .delta.up { color: var(--green); }
 .delta.down { color: var(--red); }
 
-/* ---------- Language switch ---------- */
-.lang-switch { display: inline-flex; border: 1px solid var(--line-2); border-radius: 999px; overflow: hidden; }
-.lang-switch button { border: none; background: transparent; padding: 5px 10px; font-size: 0.8rem; font-weight: 600; color: var(--muted); cursor: pointer; }
-.lang-switch button.on { background: var(--ink); color: var(--ivory); }
-.lang-switch.compact { margin-right: auto; }
 
 /* ---------- Hiring: availability, rates, filters, offers ---------- */
 .verified-mark { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 0.75rem; font-weight: 600; color: var(--green); background: var(--green-soft); padding: 2px 8px; border-radius: 999px; vertical-align: middle; }

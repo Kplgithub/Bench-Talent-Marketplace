@@ -15,7 +15,6 @@ export interface SessionUser {
   companyId?: string | null;
   companyStatus?: string | null;
   companyRole?: 'owner' | 'member' | null;
-  lang?: string;
 }
 
 declare global {
@@ -53,7 +52,7 @@ export const checkPassword = (p: string, h: string) => bcrypt.compare(p, h);
 
 export async function loadUser(userId: string): Promise<SessionUser | null> {
   const u = await one(
-    `SELECT u.id, u.role, u.name, u.email, u.permissions, u.status, u.lang, c.id AS company_id, c.status AS company_status, cm.member_role
+    `SELECT u.id, u.role, u.name, u.email, u.permissions, u.status, c.id AS company_id, c.status AS company_status, cm.member_role
        FROM users u LEFT JOIN company_members cm ON cm.user_id = u.id LEFT JOIN companies c ON c.id = cm.company_id
       WHERE u.id = $1`,
     [userId],
@@ -61,7 +60,7 @@ export async function loadUser(userId: string): Promise<SessionUser | null> {
   if (!u || u.status !== 'active') return null;
   return {
     id: u.id, role: u.role, name: u.name, email: u.email, permissions: u.permissions ?? [],
-    companyId: u.company_id, companyStatus: u.company_status, companyRole: u.member_role ?? null, lang: u.lang ?? 'en',
+    companyId: u.company_id, companyStatus: u.company_status, companyRole: u.member_role ?? null,
   };
 }
 

@@ -17,7 +17,6 @@ function SocialIcon({ name }: { name: string }) {
 
 export function Footer({ info }: { info: SiteInfo }) {
   const { site, footer, landingSkills } = info;
-  const f = info.lang === 'hi' && info.ui ? info.ui.footer : null;
   const social = Object.entries(site.social ?? {}).filter(([, v]) => v);
   return (
     <footer className="site-footer">
@@ -39,12 +38,12 @@ export function Footer({ info }: { info: SiteInfo }) {
             </div>
           ))}
           <div>
-            <h2>{f?.hireByTech ?? 'Hire by technology'}</h2>
-            <ul>{landingSkills.slice(0, 8).map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{f ? `${s.name} ${f.hireSuffix} ${f.hirePrefix}` : `Hire ${s.name} developers`}</Link></li>)}</ul>
+            <h2>Hire by technology</h2>
+            <ul>{landingSkills.slice(0, 8).map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>Hire {s.name} developers</Link></li>)}</ul>
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} {site.siteName}. {f?.rights ?? 'All rights reserved.'}</span>
+          <span>© {new Date().getFullYear()} {site.siteName}. All rights reserved.</span>
           {social.length > 0 && (
             <div className="social">
               {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" aria-label={k}><SocialIcon name={k} /></a>)}

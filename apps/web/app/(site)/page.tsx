@@ -39,11 +39,11 @@ interface HomeData {
   spotlight: any | null;
 }
 
-const getHome = (lang: string) => api<HomeData>(`/api/public/home${lang === 'hi' ? '?lang=hi' : ''}`, { revalidate: 60 });
+const getHome = () => api<HomeData>('/api/public/home', { revalidate: 60 });
 
 export default async function HomePage() {
   const info = await getSiteInfo();
-  const home = await getHome(info.lang);
+  const home = await getHome();
   const c = home.content;
   const price = info.pricing;
 
@@ -390,19 +390,19 @@ async function Numbers({ labels }: { labels: any }) {
 }
 
 async function Featured() {
-  const home = await getHome('en');
+  const home = await getHome();
   if (home.featured.length === 0) return <p className="muted">Developers will appear here as companies list them.</p>;
   return <>{home.featured.map((d) => <DevCard key={d.id} d={d} />)}</>;
 }
 
 async function TopCompanies() {
-  const home = await getHome('en');
+  const home = await getHome();
   if (home.topCompanies.length === 0) return <p className="muted">Approved companies will appear here.</p>;
   return <>{home.topCompanies.map((c) => <CompanyCard key={c.id} c={c} />)}</>;
 }
 
 async function Reviews({ empty }: { empty: string }) {
-  const home = await getHome('en');
+  const home = await getHome();
   if (home.reviews.length === 0) return <p className="muted" style={{ textAlign: 'center' }}>{empty}</p>;
   return (
     <div className="grid grid-3">

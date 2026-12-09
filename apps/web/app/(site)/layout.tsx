@@ -6,7 +6,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   const [info, user] = await Promise.all([getSiteInfo(), currentUser()]);
   return (
     <>
-      <Header brand={info.site.siteName} logoUrl={info.site.logoUrl} user={user} lang={info.lang} ui={info.ui} />
+      <Header brand={info.site.siteName} logoUrl={info.site.logoUrl} user={user} />
       <main>{children}</main>
       <Footer info={info} />
     </>
