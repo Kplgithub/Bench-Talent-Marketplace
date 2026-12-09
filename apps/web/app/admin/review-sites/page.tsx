@@ -15,7 +15,7 @@ export default async function AdminReviewSites({ searchParams }: { searchParams:
     <>
       <div className="page-head"><div><h1>Review sites</h1><p>Companies add their Clutch, GoodFirms, Google and other review counts. Open the link, check the count and rating match, then verify. Only verified counts are added to the company&apos;s total.</p></div></div>
       <div className="list-search" style={{ marginBottom: 10 }}>
-        <span className="small muted">Review counts are read automatically every night: Google through the Places API, Trustpilot through its API when a key is set, other sites from the rating data on the profile page. A count read this way is verified at once. When a site blocks the check, verify it here by hand.</span>
+        <span className="small muted">Review counts are read automatically every night from the rating data on each profile page (Trustpilot through its API when a key is set). A new link counts only after you verify it here; after that its number updates by itself. Google is not read automatically, and neither is any site that blocks the check: verify those numbers here by hand.</span>
         <ActionButton path="/api/admin/review-sources/check-all" label="Check all now" className="btn btn-outline btn-sm" />
       </div>
       <div className="subtabs" style={{ marginBottom: 14 }}>
