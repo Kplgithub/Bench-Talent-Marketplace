@@ -5,8 +5,8 @@ import { Icon } from '@/components/ui';
 export const metadata: Metadata = { title: 'Sign up', description: 'Create a free client account to hire developers, or a company account to list your bench.' };
 
 const CHOICES = [
-  { href: '/signup/client', tone: 'client', img: '/images/auth-client.svg', title: 'I want to hire developers', body: 'For direct clients and companies looking for developers.', points: ['See full profiles and match scores', 'Shortlist for free and request company details', 'Chat, interview and send offers'], cta: 'Client sign up', btn: 'btn-primary' },
-  { href: '/signup/company', tone: 'company', img: '/images/auth-company.svg', title: 'I have developers on the bench', body: 'For IT companies that want their idle developers hired.', points: ['List developers and get found worldwide', 'Approve client requests, chat and track every conversation', 'Complete profiles rank higher in search'], cta: 'Company sign up', btn: 'btn-copper' },
+  { href: '/signup/client', tone: 'client', img: '/images/auth/choose.jpg', title: 'I want to hire developers', body: 'For direct clients and companies looking for developers.', points: ['See full profiles and match scores', 'Shortlist for free and request company details', 'Chat, interview and send offers'], cta: 'Client sign up', btn: 'btn-primary' },
+  { href: '/signup/company', tone: 'company', img: '/images/auth/company.jpg', title: 'I have developers on the bench', body: 'For IT companies that want their idle developers hired.', points: ['List developers and get found worldwide', 'Approve client requests, chat and track every conversation', 'Complete profiles rank higher in search'], cta: 'Company sign up', btn: 'btn-copper' },
 ];
 
 export default function SignupPage() {

@@ -796,3 +796,20 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .store-badge { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; border: 1px solid #4a5a82; background: rgba(255,255,255,0.05); color: #fff; font-weight: 700; font-size: 0.95rem; line-height: 1.15; }
 .store-badge span { display: grid; }
 .store-badge small { font-size: 0.68rem; font-weight: 500; color: #a9b1c3; letter-spacing: 0.02em; }
+
+/* ---------- Auth photo panel ---------- */
+.auth-panel { display: block; position: relative; padding: 0; min-height: 150px; max-height: 190px; overflow: hidden; background: var(--ink); }
+.auth-panel .auth-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.auth-panel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,33,61,0.05) 30%, rgba(20,33,61,0.78)); }
+.auth-panel .auth-caption { display: none; }
+@media (min-width: 960px) {
+  .auth-panel { display: block; padding: 0; min-height: calc(100vh - 140px); max-height: none; order: 2; }
+  .auth-form-side { order: 1; }
+  .auth-panel::after { background: linear-gradient(180deg, rgba(20,33,61,0) 35%, rgba(20,33,61,0.92)); }
+  .auth-panel .auth-caption { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 40px 48px 44px; }
+  .auth-panel h2 { margin: 0 0 14px; max-width: 520px; font-size: 1.9rem; }
+  .auth-panel ul { max-width: 520px; }
+}
+.choose-art { padding: 0; min-height: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--ink); }
+.choose-card.company .choose-art { background: var(--ink); }
+.choose-art img { max-width: none; width: 100%; height: 100%; object-fit: cover; }
