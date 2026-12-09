@@ -36,13 +36,13 @@ export function SocialLogin({ role, next, label = 'Or continue with' }: { role: 
 }
 
 
-type Panel = { image: string; title: string; points: string[]; alt?: string };
+type Panel = { image: string; pos: string; title: string; points: string[]; alt?: string };
 
 const PANELS: Record<'login' | 'client' | 'company' | 'reset', Panel> = {
-  login: { image: '/images/auth-login.svg', title: 'Welcome back', points: ['Pick up your chats and shortlist where you left off', 'See who has replied and what changed', 'Everything stays on the platform'] },
-  client: { image: '/images/auth-client.svg', title: 'Find the right developer this week', points: ['Search by skill and see a match score for every profile', 'Shortlist for free and ask the company to share details', 'Developers are already employed and vetted by their company'] },
-  company: { image: '/images/auth-company.svg', title: 'Turn your bench into new projects', points: ['List developers and get found by clients worldwide', 'Chat with clients and track every conversation', 'Complete profiles rank higher in search'] },
-  reset: { image: '/images/auth-reset.svg', title: 'Back in a minute', points: ['We email you a secure link', 'The link works for one hour', 'Your chats and shortlist are safe'] },
+  login: { image: '/images/auth/login.jpg', pos: '30% 40%', title: 'Welcome back', points: ['Pick up your chats and shortlist where you left off', 'See who has replied and what changed', 'Everything stays on the platform'] },
+  client: { image: '/images/auth/client.jpg', pos: '55% 40%', title: 'Find the right developer this week', points: ['Search by skill and see a match score for every profile', 'Shortlist for free and ask the company to share details', 'Developers are already employed and vetted by their company'] },
+  company: { image: '/images/auth/company.jpg', pos: '75% 30%', title: 'Turn your bench into new projects', points: ['List developers and get found by clients worldwide', 'Chat with clients and track every conversation', 'Complete profiles rank higher in search'] },
+  reset: { image: '/images/auth/forgot.jpg', pos: '45% 30%', title: 'Back in a minute', points: ['We email you a secure link', 'The link works for one hour', 'Your chats and shortlist are safe'] },
 };
 
 /** Two-column layout: the form on one side, a dark panel with an illustration on the other (hidden on phones). */
@@ -50,12 +50,14 @@ export function AuthShell({ panel, children }: { panel: keyof typeof PANELS; chi
   const p = PANELS[panel];
   return (
     <div className="auth-shell">
-      <div className="auth-form-side">{children}</div>
       <aside className="auth-panel" aria-hidden="true">
-        <img src={p.image} alt="" width={640} height={520} className="auth-art" />
-        <h2>{p.title}</h2>
-        <ul>{p.points.map((t) => <li key={t}><span><Icon name="check" size={14} /></span>{t}</li>)}</ul>
+        <img src={p.image} alt="" width={1400} height={933} className="auth-photo" style={{ objectPosition: p.pos }} loading="eager" decoding="async" />
+        <div className="auth-caption">
+          <h2>{p.title}</h2>
+          <ul>{p.points.map((t) => <li key={t}><span><Icon name="check" size={14} /></span>{t}</li>)}</ul>
+        </div>
       </aside>
+      <div className="auth-form-side">{children}</div>
     </div>
   );
 }
@@ -137,8 +139,14 @@ export function LoginForm() {
         <PasswordField autoComplete="current-password" />
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Logging in...' : 'Log in'}</button>
         <SocialLogin role="client" next={next} />
-        <p className="small" style={{ marginTop: 16, textAlign: 'center' }}><Link href="/forgot-password">Forgot your password?</Link></p>
-        <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>New here? <Link href={`/signup/client${next ? `?next=${encodeURIComponent(next)}` : ''}`}>Client sign up</Link> or <Link href="/signup/company">company sign up</Link></p>
+        <p className="auth-forgot"><Link href="/forgot-password">Forgot your password?</Link></p>
+        <div className="auth-alt">
+          <span>New to BenchHire?</span>
+          <div className="auth-alt-btns">
+            <Link href={`/signup/client${next ? `?next=${encodeURIComponent(next)}` : ''}`} className="btn btn-outline">I want to hire</Link>
+            <Link href="/signup/company" className="btn btn-outline">I have a bench</Link>
+          </div>
+        </div>
       </form>
     </AuthShell>
   );
@@ -171,7 +179,10 @@ export function ClientSignupForm() {
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button>
         <SocialLogin role="client" label="Or sign up with" />
         <Legal />
-        <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>Already have an account? <Link href="/login">Log in</Link></p>
+        <div className="auth-alt">
+          <span>Already have an account?</span>
+          <div className="auth-alt-btns"><Link href="/login" className="btn btn-outline">Log in</Link></div>
+        </div>
       </form>
     </AuthShell>
   );
@@ -203,7 +214,10 @@ export function CompanySignupForm() {
         <PasswordField autoComplete="new-password" hint="At least 8 characters." />
         <button className="btn btn-copper btn-block" disabled={busy}>{busy ? 'Creating account...' : 'Create company account'}</button>
         <Legal />
-        <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>Already have an account? <Link href="/login">Log in</Link></p>
+        <div className="auth-alt">
+          <span>Already have an account?</span>
+          <div className="auth-alt-btns"><Link href="/login" className="btn btn-outline">Log in</Link></div>
+        </div>
       </form>
     </AuthShell>
   );
@@ -231,7 +245,10 @@ export function ForgotPasswordForm() {
             <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Sending...' : 'Send reset link'}</button>
           </>
         )}
-        <p className="small" style={{ marginTop: 16, textAlign: 'center' }}><Link href="/login">Back to log in</Link></p>
+        <div className="auth-alt">
+          <span>Remembered it?</span>
+          <div className="auth-alt-btns"><Link href="/login" className="btn btn-outline">Back to log in</Link></div>
+        </div>
       </form>
     </AuthShell>
   );
