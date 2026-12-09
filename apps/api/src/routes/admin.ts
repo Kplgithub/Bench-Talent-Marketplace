@@ -13,6 +13,7 @@ import { CONTENT_DEFAULTS, DEFAULT_SITE, getContent, getSiteSettings, putContent
 import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { recomputeCompany } from '../services/company';
 import { recomputeReviewTotals, serializeSource } from '../services/review-sources';
+import { checkAllSources, checkSource } from '../services/review-fetch';
 import { invalidateSkills } from '../services/skills';
 import { refreshSearchVector, devForOwner } from '../services/developers';
 import { executeRefund, processDueSlots } from '../services/billing';
@@ -176,6 +177,25 @@ adminRouter.get('/review-sources', requireAdmin('reviews'), async (req, res) => 
     status === 'all' ? [] : [status],
   );
   res.json({ sources: rows.map((r) => ({ ...serializeSource(r), companyId: r.company_id, companyName: r.company_name, companySlug: r.company_slug, companyWebsite: r.company_website })) });
+});
+
+/** Reads the count from the platform now. */
+adminRouter.post('/review-sources/:id/check', requireAdmin('reviews'), async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const row = await checkSource(id);
+  if (!row) throw notFound();
+  res.json({ source: serializeSource(row) });
+});
+
+/** Starts a check of every source in the background (the same run as the nightly job). */
+let checkingAll = false;
+adminRouter.post('/review-sources/check-all', requireAdmin('reviews'), async (_req, res) => {
+  if (!checkingAll) {
+    checkingAll = true;
+    checkAllSources().catch((e) => console.error('[reviews] check-all failed', e)).finally(() => { checkingAll = false; });
+  }
+  res.json({ started: true });
 });
 
 adminRouter.post('/review-sources/:id/status', requireAdmin('reviews'), async (req, res) => {

@@ -10,6 +10,7 @@ export function serializeSource(r: any) {
   return {
     id: r.id, platform: r.platform, name: p?.name ?? r.platform, url: r.url, reviewCount: Number(r.review_count), rating: Number(r.rating),
     status: r.status, adminNote: r.admin_note, submittedAt: r.submitted_at, verifiedAt: r.verified_at,
+    autoCheckedAt: r.auto_checked_at ?? null, autoStatus: r.auto_status ?? null, autoError: r.auto_error ?? null, autoMethod: r.auto_method ?? null,
     stale: r.status === 'verified' && !!r.verified_at && Date.now() - new Date(r.verified_at).getTime() > SOURCE_STALE_DAYS * 86400000,
   };
 }

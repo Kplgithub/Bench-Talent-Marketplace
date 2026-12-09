@@ -7,7 +7,7 @@ import { del, errorMessage, put } from '@/lib/client';
 import { PlatformMark } from '@/components/review-badge';
 import '@/components/company-pages.css';
 
-interface Source { platform: string; url: string; reviewCount: number; rating: number; status: 'pending' | 'verified' | 'rejected'; adminNote: string | null; stale: boolean }
+interface Source { platform: string; url: string; reviewCount: number; rating: number; status: 'pending' | 'verified' | 'rejected'; adminNote: string | null; stale: boolean; autoCheckedAt: string | null; autoStatus: 'ok' | 'failed' | null; autoError: string | null }
 
 function StatusPill({ s }: { s: Source }) {
   if (s.status === 'verified') return s.stale ? <span className="badge badge-amber">Verified, please update</span> : <span className="badge badge-green">Verified</span>;
@@ -26,7 +26,8 @@ function Row({ platform, name, host, source }: { platform: string; name: string;
     const f = new FormData(e.currentTarget);
     setBusy(true); setErr(null);
     try {
-      await put(`/api/company/review-sources/${platform}`, { url: String(f.get('url') ?? '').trim(), reviewCount: Number(f.get('reviewCount')), rating: Number(f.get('rating')) });
+      const n = String(f.get('reviewCount') ?? ''), r = String(f.get('rating') ?? '');
+      await put(`/api/company/review-sources/${platform}`, { url: String(f.get('url') ?? '').trim(), reviewCount: n ? Number(n) : null, rating: r ? Number(r) : null });
       setEditing(false);
       router.refresh();
     } catch (x) { setErr(errorMessage(x)); } finally { setBusy(false); }
@@ -56,12 +57,14 @@ function Row({ platform, name, host, source }: { platform: string; name: string;
           {source.reviewCount} reviews · {source.rating.toFixed(1)} rating · <a href={source.url} target="_blank" rel="noopener noreferrer nofollow">{source.url.replace(/^https?:\/\//, '').slice(0, 60)}</a>
         </p>
       )}
+      {source && !editing && source.autoStatus === 'ok' && source.autoCheckedAt && <p className="tiny muted rs-row-summary">Read automatically from {name} on {new Date(source.autoCheckedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Updated every day.</p>}
+      {source && !editing && source.autoStatus === 'failed' && <p className="tiny muted rs-row-summary">We could not read the count from {name} automatically, so our team will check it by hand.</p>}
       {source?.status === 'rejected' && source.adminNote && !editing && <p className="small rs-note">Our team: {source.adminNote}</p>}
       {editing && (
         <form className="rs-form" onSubmit={save}>
           <div className="field rs-url"><label htmlFor={`${id}-url`}>Profile link</label><input id={`${id}-url`} name="url" type="url" className="input" defaultValue={source?.url ?? ''} placeholder={`https://${host}/...`} required /></div>
-          <div className="field"><label htmlFor={`${id}-n`}>Reviews</label><input id={`${id}-n`} name="reviewCount" type="number" min={1} max={100000} className="input" defaultValue={source?.reviewCount ?? ''} required /></div>
-          <div className="field"><label htmlFor={`${id}-r`}>Rating</label><input id={`${id}-r`} name="rating" type="number" min={1} max={5} step={0.1} className="input" defaultValue={source?.rating ?? ''} placeholder="4.8" required /></div>
+          <div className="field"><label htmlFor={`${id}-n`}>Reviews</label><input id={`${id}-n`} name="reviewCount" type="number" min={0} max={100000} className="input" defaultValue={source?.reviewCount || ''} placeholder="Auto" /></div>
+          <div className="field"><label htmlFor={`${id}-r`}>Rating</label><input id={`${id}-r`} name="rating" type="number" min={0} max={5} step={0.1} className="input" defaultValue={source?.rating || ''} placeholder="Auto" /></div>
           <div className="rs-form-actions">
             <button className="btn btn-primary btn-sm" disabled={busy}>{source ? 'Save and send for check' : 'Add'}</button>
             {source && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>Cancel</button>}
