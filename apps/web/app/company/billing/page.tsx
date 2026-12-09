@@ -2,7 +2,6 @@ import { api } from '@/lib/api';
 import { formatDate, formatINR } from '@/lib/format';
 import { StatusBadge, Empty } from '@/components/ui';
 import { BuySlots, InvoiceLink } from './buy';
-import { FeaturedListing } from './featured';
 
 export default async function CompanyBillingPage() {
   const [b, me] = await Promise.all([api<any>('/api/company/billing'), api<any>('/api/company/me')]);
@@ -19,7 +18,6 @@ export default async function CompanyBillingPage() {
       </div>
 
       <BuySlots price={b.pricePerDeveloperPaise} gst={b.gstPercent} max={b.maxSlotsPerPurchase} mock={b.paymentsMock} />
-      <FeaturedListing pricePaise={b.featured.pricePaise} days={b.featured.days} until={b.featured.until} active={b.featured.active} approved={me.company.status === 'approved'} />
 
       <section className="card" style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: '1.3rem' }}>Active listings</h2>
@@ -36,7 +34,7 @@ export default async function CompanyBillingPage() {
         {b.orders.length === 0 ? <p className="muted">No payments yet.</p> : (
           <table className="table">
             <thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead>
-            <tbody>{b.orders.map((o: any) => <tr key={o.id}><td>{formatDate(o.paidAt ?? o.createdAt, true)}</td><td>{o.purpose === 'featured' ? `Featured ${o.featuredDays} days` : `${o.slots} slot${o.slots === 1 ? '' : 's'}`}</td><td>{formatINR(o.amountPaise)}</td><td><StatusBadge status={o.status} /></td><td className="small muted">{o.paymentId ?? o.razorpayOrderId}</td></tr>)}</tbody>
+            <tbody>{b.orders.map((o: any) => <tr key={o.id}><td>{formatDate(o.paidAt ?? o.createdAt, true)}</td><td>{o.purpose === 'dev_featured' ? `Featured developer ${o.featuredDays} days` : o.purpose === 'verification' ? 'Company verification' : o.purpose === 'featured' ? `Featured ${o.featuredDays} days` : `${o.slots} slot${o.slots === 1 ? '' : 's'}`}</td><td>{formatINR(o.amountPaise)}</td><td><StatusBadge status={o.status} /></td><td className="small muted">{o.paymentId ?? o.razorpayOrderId}</td></tr>)}</tbody>
           </table>
         )}
       </section>

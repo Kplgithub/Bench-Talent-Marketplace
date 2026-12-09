@@ -206,7 +206,7 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     where.push(`EXISTS (SELECT 1 FROM slots s WHERE s.developer_id=d.id AND s.status='active' AND s.starts_at > $${params.length})`);
   }
   const rows = await q(
-    `SELECT d.*, c.strength AS company_strength, c.completeness AS company_completeness, c.verified AS company_verified, (c.featured_until IS NOT NULL AND c.featured_until > now()) AS featured
+    `SELECT d.*, c.strength AS company_strength, c.completeness AS company_completeness, c.verified AS company_verified, ((c.featured_until IS NOT NULL AND c.featured_until > now()) OR (d.featured_until IS NOT NULL AND d.featured_until > now())) AS featured
        FROM developers d JOIN companies c ON c.id = d.company_id
       WHERE ${where.join(' AND ')}
       LIMIT 1000`,

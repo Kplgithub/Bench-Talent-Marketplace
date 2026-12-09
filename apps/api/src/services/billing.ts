@@ -59,6 +59,37 @@ export async function createScreeningOrder(clientUserId: string, developerId: st
   return o;
 }
 
+function withTax(base: number, gst: number) { return base + Math.round((base * gst) / 100); }
+
+/** Per-developer featured listing: that developer moves above similar matches for featuredDays. */
+export async function createDeveloperFeaturedOrder(companyId: string, developerId: string) {
+  const b = await getBilling();
+  if (b.featuredPricePaise <= 0) throw badRequest('Featured listing is not available at the moment.');
+  const d = await one(`SELECT id FROM developers WHERE id=$1 AND company_id=$2 AND status='listed'`, [developerId, companyId]);
+  if (!d) throw badRequest('Only a listed developer of your company can be featured.');
+  const amount = withTax(b.featuredPricePaise, b.gstPercent);
+  const rp = await razorpay.createOrder(amount, `dfeat-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, developerId, purpose: 'dev_featured', days: String(b.featuredDays) });
+  return one(
+    `INSERT INTO orders(company_id, developer_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id, featured_days)
+     VALUES ($1,$2,'dev_featured',0,$3,$4,$5,$6) RETURNING *`,
+    [companyId, developerId, b.featuredPricePaise, amount, rp.id, b.featuredDays],
+  );
+}
+
+/** One-time company verification fee, set by the admin. The company uploads documents after paying. */
+export async function createVerificationOrder(companyId: string) {
+  const b = await getBilling();
+  const price = b.verificationPricePaise ?? 0;
+  if (price <= 0) throw badRequest('Verification is free. Upload your documents directly.');
+  const amount = withTax(price, b.gstPercent);
+  const rp = await razorpay.createOrder(amount, `ver-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, purpose: 'verification' });
+  return one(
+    `INSERT INTO orders(company_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id)
+     VALUES ($1,'verification',0,$2,$3,$4) RETURNING *`,
+    [companyId, price, amount, rp.id],
+  );
+}
+
 export async function createFeaturedOrder(companyId: string) {
   const b = await getBilling();
   if (b.featuredPricePaise <= 0) throw badRequest('Featured listing is not available at the moment.');
@@ -99,6 +130,10 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     } else if (o.purpose === 'featured') {
       // Extends an existing featured period instead of overlapping it.
       await c.query(`UPDATE companies SET featured_until = GREATEST(COALESCE(featured_until, now()), now()) + make_interval(days => $2) WHERE id=$1`, [o.company_id, o.featured_days ?? 30]);
+    } else if (o.purpose === 'dev_featured') {
+      await c.query(`UPDATE developers SET featured_until = GREATEST(COALESCE(featured_until, now()), now()) + make_interval(days => $2) WHERE id=$1`, [o.developer_id, o.featured_days ?? 30]);
+    } else if (o.purpose === 'verification') {
+      await c.query(`UPDATE companies SET verification_paid_at=now() WHERE id=$1`, [o.company_id]);
     } else if (o.purpose === 'screening') {
       await c.query(`UPDATE screenings SET status='paid', paid_at=now() WHERE order_id=$1`, [o.id]);
     } else {
@@ -117,6 +152,10 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     const lines =
       o.purpose === 'slots'
         ? [{ description: `Developer listing slot, 1 month`, quantity: o.slots, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise * o.slots }]
+        : o.purpose === 'dev_featured'
+          ? [{ description: `Featured developer, ${o.featured_days ?? 30} days`, quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
+          : o.purpose === 'verification'
+            ? [{ description: 'Company verification', quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
         : o.purpose === 'screening'
           ? [{ description: 'Developer screening with video', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }]
           : o.purpose === 'featured'
@@ -133,7 +172,7 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     await c.query(
       `INSERT INTO ledger_entries(company_id, client_user_id, kind, amount_paise, order_id, note)
        VALUES ($1,$2,'payment',$3,$4,$5) ON CONFLICT DO NOTHING`,
-      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : o.purpose === 'featured' ? 'Featured listing' : o.purpose === 'screening' ? 'Screening' : 'Hire charge'],
+      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : o.purpose === 'featured' ? 'Featured listing' : o.purpose === 'screening' ? 'Screening' : o.purpose === 'dev_featured' ? 'Featured developer' : o.purpose === 'verification' ? 'Company verification' : 'Hire charge'],
     );
     return { alreadyPaid: false, order: o, invoice: inv };
   });

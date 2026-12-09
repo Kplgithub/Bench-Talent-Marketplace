@@ -9,7 +9,7 @@ export function BillingSettingsForm({ settings }: { settings: any }) {
   const [s, setS] = useState({ ...settings });
   const num = (k: string, scale = 1) => ({ value: s[k] / scale, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: Math.round(Number(e.target.value) * scale) }) });
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); save(() => put('/api/admin/billing/settings', { pricePerDeveloperPaise: s.pricePerDeveloperPaise, refundPercent: s.refundPercent, listingDays: s.listingDays, maxSlotsPerPurchase: s.maxSlotsPerPurchase, clientHireChargeEnabled: s.clientHireChargeEnabled, clientHireChargePaise: s.clientHireChargePaise, gstPercent: s.gstPercent, featuredPricePaise: s.featuredPricePaise, featuredDays: s.featuredDays, screeningEnabled: !!s.screeningEnabled, screeningPricePaise: s.screeningPricePaise ?? 0 })); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); save(() => put('/api/admin/billing/settings', { pricePerDeveloperPaise: s.pricePerDeveloperPaise, refundPercent: s.refundPercent, listingDays: s.listingDays, maxSlotsPerPurchase: s.maxSlotsPerPurchase, clientHireChargeEnabled: s.clientHireChargeEnabled, clientHireChargePaise: s.clientHireChargePaise, gstPercent: s.gstPercent, featuredPricePaise: s.featuredPricePaise, featuredDays: s.featuredDays, verificationPricePaise: s.verificationPricePaise ?? 0, screeningEnabled: !!s.screeningEnabled, screeningPricePaise: s.screeningPricePaise ?? 0 })); }}>
       <h2 style={{ fontSize: '1.2rem' }}>Pricing rules</h2>
       {Msg}
       <div className="grid-3">
@@ -18,7 +18,8 @@ export function BillingSettingsForm({ settings }: { settings: any }) {
         <div className="field"><label htmlFor="b-days">Listing length (days)</label><input id="b-days" type="number" min={1} max={365} className="input" {...num('listingDays')} /></div>
         <div className="field"><label htmlFor="b-max">Max slots per purchase</label><input id="b-max" type="number" min={1} className="input" {...num('maxSlotsPerPurchase')} /></div>
         <div className="field"><label htmlFor="b-gst">GST (%)</label><input id="b-gst" type="number" min={0} max={50} step={0.5} className="input" {...num('gstPercent')} /></div>
-        <div className="field"><label htmlFor="b-fprice">Featured listing price (₹)</label><input id="b-fprice" type="number" min={0} className="input" {...num('featuredPricePaise', 100)} /></div>
+        <div className="field"><label htmlFor="b-fprice">Featured developer price (₹ per developer)</label><input id="b-fprice" type="number" min={0} className="input" {...num('featuredPricePaise', 100)} /></div>
+        <div className="field"><label htmlFor="b-ver">Company verification fee (₹, 0 = free)</label><input id="b-ver" type="number" min={0} className="input" {...num('verificationPricePaise', 100)} /></div>
         <div className="field"><label htmlFor="b-fdays">Featured listing length (days)</label><input id="b-fdays" type="number" min={1} max={365} className="input" {...num('featuredDays')} /></div>
       </div>
       <fieldset className="fieldset">

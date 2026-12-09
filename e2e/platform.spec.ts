@@ -161,12 +161,18 @@ test.describe.serial('blog, hiring and platform features', () => {
     await login(page, 'company', '/company/analytics');
     await expect(page.locator('.stat-row')).toContainText('Search appearances');
     await expect(page.locator('table')).toContainText('Developer');
-    await page.goto('/company/billing');
-    await page.getByRole('button', { name: /Get featured for 30 days/ }).click();
+    // Feature one developer from the developer page (paid, mock payment in test mode).
+    await page.goto('/company/developers?status=listed');
+    await page.locator('table a', { hasText: /\w/ }).first().click();
+    await page.getByRole('button', { name: /Feature for 30 days/ }).click();
     await expect(page.locator('.form-success').filter({ hasText: 'now featured' })).toBeVisible();
-    await expect(page.getByText(/Active until/)).toBeVisible();
+    await expect(page.getByText(/Featured until/)).toBeVisible();
+    // The company-level boost is still available through the API; it keeps the company ranking test below honest.
+    const fo = await (await page.request.post('/api/company/billing/featured')).json();
+    const sig = await (await page.request.post('/api/payments/mock-pay', { data: { razorpayOrderId: fo.order.razorpayOrderId } })).json();
+    expect((await page.request.post('/api/payments/verify', { data: sig })).ok()).toBeTruthy();
     await page.goto('/company/profile');
-    await expect(page.getByRole('heading', { name: /Verified badge/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Verify your company/ })).toBeVisible();
     await page.goto('/company/team');
     await page.fill('#tm-name', 'Team Member E2E');
     await page.fill('#tm-email', `team.${Date.now()}@nimbus.example.com`);

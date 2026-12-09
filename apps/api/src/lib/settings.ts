@@ -11,6 +11,7 @@ export interface BillingSettings {
   gstPercent: number;
   featuredPricePaise: number;      // price of a featured listing (whole company moves up in search)
   featuredDays: number;
+  verificationPricePaise?: number; // one-time charge for company verification; 0 = free
   screeningEnabled?: boolean;      // when OFF the screening button is hidden everywhere
   screeningPricePaise?: number;
 }
@@ -38,6 +39,7 @@ export const DEFAULT_BILLING: BillingSettings = {
   featuredDays: 30,
   screeningEnabled: false,
   screeningPricePaise: 0,
+  verificationPricePaise: 0,
 };
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

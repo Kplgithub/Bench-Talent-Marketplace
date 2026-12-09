@@ -543,6 +543,7 @@ adminRouter.put('/billing/settings', requireAdmin('billing'), async (req, res) =
     gstPercent: z.number().min(0).max(50),
     featuredPricePaise: z.number().int().min(0).max(100000000).default(499900),
     featuredDays: z.number().int().min(1).max(365).default(30),
+    verificationPricePaise: z.number().int().min(0).max(100000000).default(0),
     screeningEnabled: z.boolean().default(false),
     screeningPricePaise: z.number().int().min(0).max(100000000).default(0),
   }).parse(req.body);

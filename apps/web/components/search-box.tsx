@@ -10,10 +10,12 @@ export function SearchBox({ placeholder, initial = '', mode: initialMode = 'deve
   const [mode, setMode] = useState<'developers' | 'companies'>(initialMode);
   const [q, setQ] = useState(initial);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [pasting, setPasting] = useState(false);
+  const [jd, setJd] = useState('');
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const query = q.trim();
+    const query = (pasting ? jd : q).trim().slice(0, 1800);
     if (mode === 'companies') router.push(`/companies${query ? `?q=${encodeURIComponent(query)}` : ''}`);
     else router.push(`/search${query ? `?q=${encodeURIComponent(query)}` : ''}`);
   }
@@ -41,17 +43,20 @@ export function SearchBox({ placeholder, initial = '', mode: initialMode = 'deve
         </div>
       )}
       <div className="search-box">
-        <input
+        {pasting ? (
+          <textarea className="jd-text" value={jd} onChange={(e) => setJd(e.target.value)} placeholder="Paste or type your job description here" aria-label="Job description" rows={3} autoFocus />
+        ) : <input
           type="search"
           name="q"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={mode === 'companies' ? 'Search companies by name or technology' : placeholder}
           aria-label={mode === 'companies' ? 'Company name or technology' : 'Skill, role or experience'}
-        />
+        />}
         <div className="actions">
           {mode === 'developers' && (
             <>
+              <button type="button" className="btn btn-ghost" onClick={() => setPasting((v) => !v)} aria-pressed={pasting}><Icon name="list" size={16} /> {pasting ? 'Short search' : 'Type JD'}</button>
               <button type="button" className="btn btn-outline" onClick={pickFile}><Icon name="upload" size={16} /> Upload JD</button>
               <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" hidden onChange={onFile} />
             </>

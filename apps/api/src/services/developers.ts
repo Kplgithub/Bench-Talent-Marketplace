@@ -69,6 +69,7 @@ export function devForOwner(d: any) {
     rates: ratesOf(d),
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
     profileComplete: d.profile_complete,
+    featuredUntil: d.featured_until && new Date(d.featured_until).getTime() > Date.now() ? d.featured_until : null,
     profileScore: d.company_completeness !== undefined ? profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }) : undefined,
     peidInvitedAt: d.peid_invited_at,
     hiredAt: d.hired_at,

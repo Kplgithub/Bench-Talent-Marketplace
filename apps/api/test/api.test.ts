@@ -311,3 +311,30 @@ test('company developers carry a profile score of 10 / 20 / 70 parts', async () 
   assert.equal(sc.score, sc.parts.verified + sc.parts.company + sc.parts.developer);
   assert.ok(sc.parts.verified <= 10 && sc.parts.company <= 20 && sc.parts.developer <= 70);
 });
+
+test('a company can pay to feature one developer, and pays a fee before verification when the admin sets one', async () => {
+  const cookie = await login('priya@nimbus.example.com');
+  const admin = (await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const cur = (await call('/api/admin/billing', { cookie: admin })).body.settings;
+  await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur, verificationPricePaise: 300000, featuredPricePaise: 199900 }) });
+  const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='priya@nimbus.example.com' AND d.status='listed' LIMIT 1`);
+  assert.ok(dev, 'a listed Nimbus developer');
+  const o = await call(`/api/company/developers/${dev!.id}/feature`, { cookie, method: 'POST' });
+  assert.equal(o.status, 201);
+  const sig = await call('/api/payments/mock-pay', { cookie, method: 'POST', body: JSON.stringify({ razorpayOrderId: o.body.order.razorpayOrderId }) });
+  assert.equal((await call('/api/payments/verify', { cookie, method: 'POST', body: JSON.stringify(sig.body) })).status, 200);
+  const d = await call(`/api/company/developers/${dev!.id}`, { cookie });
+  assert.ok(d.body.developer.featuredUntil, 'featured until is set');
+  // Verification: upload is refused until paid.
+  const co = await one(`SELECT id FROM companies WHERE work_email='priya@nimbus.example.com'`);
+  await q(`UPDATE companies SET verification_paid_at=NULL WHERE id=$1`, [co!.id]);
+  const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'doc.pdf');
+  const up = await fetch(base + '/api/company/verification', { method: 'POST', body: form, headers: { cookie } });
+  assert.equal(up.status, 400);
+  const vo = await call('/api/company/verification/order', { cookie, method: 'POST' });
+  assert.equal(vo.status, 201);
+  const vs = await call('/api/payments/mock-pay', { cookie, method: 'POST', body: JSON.stringify({ razorpayOrderId: vo.body.order.razorpayOrderId }) });
+  assert.equal((await call('/api/payments/verify', { cookie, method: 'POST', body: JSON.stringify(vs.body) })).status, 200);
+  assert.ok((await one(`SELECT verification_paid_at FROM companies WHERE id=$1`, [co!.id]))!.verification_paid_at);
+  await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur }) });
+});

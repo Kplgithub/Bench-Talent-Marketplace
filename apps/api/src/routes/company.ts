@@ -18,7 +18,7 @@ import { decide as decideRequest, listForCompany as listDetailRequests } from '.
 import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
-import { createFeaturedOrder } from '../services/billing';
+import { createDeveloperFeaturedOrder, createFeaturedOrder, createVerificationOrder } from '../services/billing';
 import { config } from '../config';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/auth';
@@ -41,7 +41,7 @@ function ownCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url,
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
     yearsInBusiness: c.years_in_business, status: c.status, verified: c.verified, completeness: c.completeness,
-    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
+    verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
     featuredUntil: c.featured_until && new Date(c.featured_until).getTime() > Date.now() ? c.featured_until : null,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, createdAt: c.created_at, approvedAt: c.approved_at,
   };
@@ -441,6 +441,7 @@ companyRouter.get('/billing', async (req, res) => {
     refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
     ledger: ledger.map((l) => ({ kind: l.kind, amountPaise: l.amount_paise, note: l.note, createdAt: l.created_at })),
     paymentsMock: razorpay.mock,
+    verificationPricePaise: b.verificationPricePaise ?? 0,
     featured: { pricePaise: b.featuredPricePaise, days: b.featuredDays, until: c.featured_until ?? null, active: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()) },
   });
 });
@@ -551,6 +552,7 @@ companyRouter.post('/verification', upload.single('file'), async (req, res) => {
   if (!ext || !['.pdf', '.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload a PDF, PNG, JPG or WebP file.');
   const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
   const c = await loadCompany(id);
+  if ((((await getBilling()).verificationPricePaise ?? 0) > 0) && !c.verification_paid_at) throw badRequest('Pay the verification fee first, then upload your documents.');
   const key = newKey(`verification/${id}`, ext);
   await putFile(key, req.file.buffer, MIME[ext]);
   if (c.verification_doc_key) await deleteFile(c.verification_doc_key);
@@ -575,6 +577,27 @@ companyRouter.post('/billing/featured', async (req, res) => {
   const o = await createFeaturedOrder(id);
   res.status(201).json({
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency, featuredDays: o.featured_days },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email },
+  });
+});
+
+companyRouter.post('/developers/:id/feature', async (req, res) => {
+  const id = companyIdOf(req);
+  const c = await loadCompany(id);
+  if (c.status !== 'approved') throw badRequest('Featured listing is available once your company is approved.');
+  const o = await createDeveloperFeaturedOrder(id, String(req.params.id));
+  res.status(201).json({
+    order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency, featuredDays: o.featured_days },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email },
+  });
+});
+
+companyRouter.post('/verification/order', async (req, res) => {
+  const id = companyIdOf(req);
+  const c = await loadCompany(id);
+  const o = await createVerificationOrder(id);
+  res.status(201).json({
+    order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
     checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email },
   });
 });
