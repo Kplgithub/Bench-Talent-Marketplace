@@ -5,6 +5,8 @@ import { AdminLoginForm } from './form';
 import '../admin/admin.css';
 
 export const metadata: Metadata = { title: 'Admin sign in', robots: { index: false, follow: false } };
+// Rendered on each visit: it reads the site name from the API, which is not running during the build.
+export const dynamic = 'force-dynamic';
 
 export default async function AdminLoginPage() {
   const info = await getSiteInfo();
