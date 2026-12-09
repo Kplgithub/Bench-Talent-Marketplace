@@ -17,11 +17,11 @@ function SocialIcon({ name }: { name: string }) {
 }
 
 const GROUPS: { title: string; names: string[] }[] = [
-  { title: 'Web and full stack', names: ['React', 'Angular', 'Vue.js', 'Next.js', 'Node.js', 'TypeScript', 'PHP'] },
+  { title: 'Web & full stack', names: ['React', 'Angular', 'Vue.js', 'Next.js', 'Node.js', 'TypeScript', 'PHP'] },
   { title: 'Backend', names: ['Java', 'Python', '.NET', 'Go'] },
   { title: 'Mobile', names: ['Flutter', 'React Native'] },
-  { title: 'Data and cloud', names: ['AWS', 'Azure', 'Google Cloud', 'DevOps', 'Docker', 'Kubernetes', 'Terraform', 'Data Engineering', 'Machine Learning'] },
-  { title: 'Enterprise and QA', names: ['SAP', 'Salesforce', 'QA Automation'] },
+  { title: 'AI, data & cloud', names: ['AWS', 'Azure', 'Google Cloud', 'DevOps', 'Docker', 'Kubernetes', 'Terraform', 'Data Engineering', 'Machine Learning'] },
+  { title: 'Enterprise & QA', names: ['SAP', 'Salesforce', 'QA Automation'] },
 ];
 
 export function Footer({ info }: { info: SiteInfo }) {
@@ -34,72 +34,73 @@ export function Footer({ info }: { info: SiteInfo }) {
   if (rest.length) groups.push({ title: 'More technologies', items: rest });
   return (
     <footer className="site-footer">
-      <div className="footer-strip">
-        <div className="container">
-          <span>Have developers between projects?</span>
-          <Link href="/signup/company">List your bench <Icon name="arrow" size={14} /></Link>
+      <div className="container">
+        <div className="footer-banner">
+          <p><strong>Have developers between projects?</strong> List them free and get found by clients who are hiring now.</p>
+          <Link href="/signup/company">For IT companies <Icon name="arrow" size={14} /></Link>
+        </div>
+        <div className="footer-cta">
+          <p><span className="footer-tick" aria-hidden="true"><Icon name="check" size={16} /></span>Find your next developer this week.</p>
+          <div className="footer-cta-btns">
+            <Link href="/search" className="btn footer-pill footer-pill-solid">Find developers</Link>
+            <Link href="/signup/company" className="btn footer-pill">List your bench</Link>
+          </div>
         </div>
       </div>
-      <div className="container">
-        <div className="footer-cta">
-          <div><strong>Need a developer this month?</strong><span>Search the bench of approved IT companies and shortlist for free.</span></div>
-          <div className="footer-cta-btns">
-            <Link href="/search" className="btn btn-copper">Find developers</Link>
-            <Link href="/signup/company" className="btn btn-ghost-light">List your bench</Link>
+      <div className="footer-body">
+        <div className="container">
+          <div className="footer-main">
+            <div className="footer-brand">
+              <Wordmark name={site.siteName} logoUrl={site.logoUrl} />
+              <p>{footer.description}</p>
+              <a className="footer-mail" href={`mailto:${site.contactEmail}`}><Icon name="mail" size={16} /> {site.contactEmail}</a>
+              {social.length > 0 && (
+                <div className="social">
+                  {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" aria-label={k}><SocialIcon name={k} /></a>)}
+                </div>
+              )}
+            </div>
+            <div className="footer-links">
+              {footer.columns.map((col) => (
+                <div key={col.title}>
+                  <h2>{col.title}</h2>
+                  <ul>{col.links.filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-        <div className="footer-main">
-          <div className="footer-brand">
-            <Wordmark name={site.siteName} logoUrl={site.logoUrl} />
-            <p>{footer.description}</p>
-            <a className="footer-mail" href={`mailto:${site.contactEmail}`}><Icon name="mail" size={16} /> {site.contactEmail}</a>
+          <div className="footer-hire">
+            <h2 className="footer-hire-title">Hire developers</h2>
+            <div className="footer-hire-grid">
+              {groups.map((g) => (
+                <div key={g.title}>
+                  <h3>{g.title}</h3>
+                  <ul>{g.items.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}</ul>
+                </div>
+              ))}
+              <div>
+                <h3>Ways to hire</h3>
+                <ul>
+                  {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
+                  <li><Link href="/hire/level/junior">Junior developers</Link></li>
+                  <li><Link href="/hire/level/mid-level">Mid-level developers</Link></li>
+                  <li><Link href="/hire/level/senior">Senior developers</Link></li>
+                  <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div className="footer-app">
+            <div>
+              <h3>Download the App</h3>
+              <p>Mobile apps are on the way. Search developers and chat with companies from your phone.</p>
+            </div>
             <div className="store-badges" aria-label="Mobile apps coming soon">
-              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3.3v17.4c0 .6.6.9 1.1.6l14-8.7c.5-.3.5-.9 0-1.2l-14-8.7C5.600 2.400 5 2.700 5 3.300z" /></svg><span><small>Coming soon on</small>Google Play</span></span>
-              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.400 12.600c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9-.7 0-1.800-.8-3-.8-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7c1.300 0 2.100-1.100 2.800-2.300.9-1.300 1.300-2.600 1.300-2.700 0 0-2.500-1-2.500-3.700zM14.200 5.700c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z" /></svg><span><small>Coming soon on</small>App Store</span></span>
-            </div>
-            {social.length > 0 && (
-              <div className="social">
-                {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" aria-label={k}><SocialIcon name={k} /></a>)}
-              </div>
-            )}
-          </div>
-          <div className="footer-links">
-            {footer.columns.map((col) => (
-              <div key={col.title}>
-                <h2>{col.title}</h2>
-                <ul>{col.links.filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="footer-hire">
-          <h2 className="footer-hire-title">Hire developers</h2>
-          <div className="footer-hire-grid">
-            {groups.map((g) => (
-              <div key={g.title}>
-                <h3>{g.title}</h3>
-                <ul>{g.items.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}</ul>
-              </div>
-            ))}
-            <div>
-              <h3>Ways to hire</h3>
-              <ul>
-                {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
-                <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
-              </ul>
-            </div>
-            <div>
-              <h3>By level</h3>
-              <ul>
-                <li><Link href="/hire/level/junior">Junior developers</Link></li>
-                <li><Link href="/hire/level/mid-level">Mid-level developers</Link></li>
-                <li><Link href="/hire/level/senior">Senior developers</Link></li>
-              </ul>
+              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.400 12.600c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9-.7 0-1.800-.8-3-.8-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7c1.300 0 2.100-1.100 2.800-2.300.9-1.300 1.300-2.600 1.300-2.700 0 0-2.500-1-2.500-3.700zM14.200 5.700c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.7-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z" /></svg><span><small>Coming soon on</small>App Store</span></span>
+              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3.3v17.4c0 .6.6.9 1.1.6l14-8.7c.5-.3.5-.9 0-1.200l-14-8.7C5.600 2.400 5 2.700 5 3.300z" /></svg><span><small>Coming soon on</small>Google Play</span></span>
             </div>
           </div>
-        </div>
-        <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} {site.siteName}. All rights reserved.</span>
+          <p className="footer-copy">© {new Date().getFullYear()} {site.siteName}. All rights reserved.</p>
         </div>
       </div>
     </footer>
