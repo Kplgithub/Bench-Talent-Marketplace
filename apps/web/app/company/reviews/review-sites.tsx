@@ -57,7 +57,8 @@ function Row({ platform, name, host, source }: { platform: string; name: string;
           {source.reviewCount} reviews · {source.rating.toFixed(1)} rating · <a href={source.url} target="_blank" rel="noopener noreferrer nofollow">{source.url.replace(/^https?:\/\//, '').slice(0, 60)}</a>
         </p>
       )}
-      {source && !editing && source.autoStatus === 'ok' && source.autoCheckedAt && <p className="tiny muted rs-row-summary">Read automatically from {name} on {new Date(source.autoCheckedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Updated every day.</p>}
+      {source && !editing && source.autoStatus === 'ok' && source.status === 'pending' && <p className="tiny muted rs-row-summary">Read automatically from {name}. It will show on your page once our team approves this link.</p>}
+      {source && !editing && source.autoStatus === 'ok' && source.status === 'verified' && source.autoCheckedAt && <p className="tiny muted rs-row-summary">Read automatically from {name} on {new Date(source.autoCheckedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Updated every day.</p>}
       {source && !editing && source.autoStatus === 'failed' && <p className="tiny muted rs-row-summary">We could not read the count from {name} automatically, so our team will check it by hand.</p>}
       {source?.status === 'rejected' && source.adminNote && !editing && <p className="small rs-note">Our team: {source.adminNote}</p>}
       {editing && (

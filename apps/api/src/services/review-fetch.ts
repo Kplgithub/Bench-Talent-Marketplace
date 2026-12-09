@@ -3,13 +3,13 @@ import { one, q } from '../lib/db';
 import { recomputeReviewTotals } from './review-sources';
 
 /**
- * Reads review counts automatically, with plain code (no guessing):
+ * Reads review counts automatically, with plain code:
  * - Google: the official Places API (GOOGLE_PLACES_API_KEY), searched by company name and city.
  * - Trustpilot: the official Business Units API when TRUSTPILOT_API_KEY is set.
  * - Every other platform, and Trustpilot without a key: the public profile page the company linked,
  *   read for the schema.org rating data (JSON-LD or microdata) that the page itself publishes.
- * A number found this way replaces the old one and counts at once; when nothing can be read,
- * the old number stays and the admin sees "check failed" with the reason.
+ * A new link counts only after an admin approves it; after that the number updates by itself.
+ * When nothing can be read, the old number stays and the admin sees the reason.
  */
 
 export interface Found { count: number; rating: number; method: string }
@@ -36,20 +36,23 @@ function fromAggregate(a: any): { count: number; rating: number } | null {
   return { count: Math.round(count), rating: Math.round(rating * 10) / 10 };
 }
 
-function walk(node: any, out: { count: number; rating: number }[]) {
+type Agg = { count: number; rating: number; depth: number };
+
+function walk(node: any, out: Agg[], depth = 0) {
   if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) { node.forEach((n) => walk(n, out)); return; }
+  // Arrays and @graph lists hold top-level entities: they do not add depth.
+  if (Array.isArray(node)) { node.forEach((n) => walk(n, out, depth)); return; }
   const type = ([] as string[]).concat(node['@type'] ?? []).map(String);
-  if (type.includes('AggregateRating')) { const r = fromAggregate(node); if (r) out.push(r); }
-  if (node.aggregateRating) { const r = fromAggregate(node.aggregateRating); if (r) out.push(r); }
-  for (const [k, v] of Object.entries(node)) if (k !== 'aggregateRating' && typeof v === 'object') walk(v, out);
+  if (type.includes('AggregateRating')) { const r = fromAggregate(node); if (r) out.push({ ...r, depth }); }
+  if (node.aggregateRating) { const r = fromAggregate(node.aggregateRating); if (r) out.push({ ...r, depth }); }
+  for (const [k, v] of Object.entries(node)) if (k !== 'aggregateRating' && typeof v === 'object') walk(v, out, k === '@graph' ? depth : depth + 1);
 }
 
 const decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
 /** Finds the review count and rating a page publishes for itself. Exported for tests. */
 export function parseRatingFromHtml(html: string): { count: number; rating: number } | null {
-  const found: { count: number; rating: number }[] = [];
+  const found: Agg[] = [];
   // 1. JSON-LD blocks.
   const ld = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   for (let m; (m = ld.exec(html)); ) {
@@ -64,11 +67,13 @@ export function parseRatingFromHtml(html: string): { count: number; rating: numb
       return m ? (m[1] ?? m[2] ?? null) : null;
     };
     const r = fromAggregate({ ratingValue: prop('ratingValue'), reviewCount: prop('reviewCount') ?? prop('ratingCount'), bestRating: prop('bestRating') });
-    if (r) found.push(r);
+    if (r) found.push({ ...r, depth: 0 });
   }
   if (!found.length) return null;
-  // The page's own (largest) aggregate wins over smaller ones for single items on the page.
-  return found.sort((a, b) => b.count - a.count)[0];
+  // The page's main entity wins: the least nested rating, and the first one on the page when tied.
+  // Ratings nested inside other items (related companies, listed services) are ignored.
+  const top = found.reduce((best, f) => (f.depth < best.depth ? f : best));
+  return { count: top.count, rating: top.rating };
 }
 
 /* ---------- Network ---------- */
@@ -100,19 +105,24 @@ async function fetchPage(platform: string, url: string): Promise<string> {
   throw new Error('Too many redirects');
 }
 
-async function viaGooglePlaces(company: { name: string; location: string | null }): Promise<Found> {
+const hostOf = (u: string | null | undefined) => { try { return new URL(/^https?:/i.test(u ?? '') ? u! : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; } };
+
+async function viaGooglePlaces(company: CompanyRef): Promise<Found> {
   const key = process.env.GOOGLE_PLACES_API_KEY;
   if (!key) throw new Error('Google needs GOOGLE_PLACES_API_KEY in the server settings');
+  const site = hostOf(company.website);
+  if (!site) throw new Error('Add the company website first, so the right Google listing can be matched');
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': 'places.displayName,places.rating,places.userRatingCount' },
-    body: JSON.stringify({ textQuery: [company.name, company.location].filter(Boolean).join(', '), pageSize: 1 }),
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': 'places.displayName,places.rating,places.userRatingCount,places.websiteUri' },
+    body: JSON.stringify({ textQuery: [company.name, company.location].filter(Boolean).join(', '), pageSize: 5 }),
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`Google Places answered HTTP ${res.status}`);
   const d: any = await res.json();
-  const p = d.places?.[0];
-  if (!p || p.userRatingCount === undefined) throw new Error('Google has no rating for this company');
+  const p = (d.places ?? []).find((x: any) => { const h = hostOf(x.websiteUri); return h && (h === site || h.endsWith(`.${site}`) || site.endsWith(`.${h}`)); });
+  if (!p) throw new Error('No Google listing with this company\'s website was found');
+  if (p.userRatingCount === undefined) throw new Error('Google has no rating for this company');
   return { count: Number(p.userRatingCount), rating: Math.round(Number(p.rating ?? 0) * 10) / 10, method: 'Google Places API' };
 }
 
@@ -129,7 +139,9 @@ async function viaTrustpilotApi(url: string): Promise<Found | null> {
   return { count, rating: Math.round(Number(d.score?.stars ?? d.score?.trustScore ?? 0) * 10) / 10, method: 'Trustpilot API' };
 }
 
-export async function readSource(platform: string, url: string, company: { name: string; location: string | null }): Promise<Found> {
+type CompanyRef = { name: string; location: string | null; website: string | null };
+
+export async function readSource(platform: string, url: string, company: CompanyRef): Promise<Found> {
   if (platform === 'google') return viaGooglePlaces(company);
   if (platform === 'trustpilot') { const r = await viaTrustpilotApi(url); if (r) return r; }
   const html = await fetchPage(platform, url);
@@ -140,15 +152,25 @@ export async function readSource(platform: string, url: string, company: { name:
 
 /* ---------- Checking sources ---------- */
 
-/** Checks one source and stores the result. Returns the stored row. */
+/**
+ * Checks one source and stores the result. Returns the stored row.
+ * - A rejected link is never read.
+ * - A link an admin has not approved yet stays pending: the number read is stored for the
+ *   admin to see, but counts only after the admin approves the link (so nobody can claim
+ *   another company's profile).
+ * - Once approved, later reads update the number automatically.
+ * - A page that shows 0 reviews never replaces an existing number.
+ */
 export async function checkSource(id: string) {
-  const s = await one(`SELECT s.*, c.name AS company_name, c.location AS company_location FROM company_review_sources s JOIN companies c ON c.id=s.company_id WHERE s.id=$1`, [id]);
-  if (!s) return null;
+  const s = await one(`SELECT s.*, c.name AS company_name, c.location AS company_location, c.website AS company_website FROM company_review_sources s JOIN companies c ON c.id=s.company_id WHERE s.id=$1`, [id]);
+  if (!s || s.status === 'rejected') return s ?? null;
   try {
-    const f = await readSource(s.platform, s.url, { name: s.company_name, location: s.company_location });
+    const f = await readSource(s.platform, s.url, { name: s.company_name, location: s.company_location, website: s.company_website });
+    if (f.count <= 0) throw new Error(Number(s.review_count) > 0 ? 'The page shows no reviews, so the old number was kept' : 'The page shows no reviews yet');
     await q(
-      `UPDATE company_review_sources SET review_count=$2, rating=$3, status='verified', verified_at=now(), verified_by=NULL,
-         auto_checked_at=now(), auto_status='ok', auto_error=NULL, auto_method=$4, admin_note=NULL WHERE id=$1`,
+      `UPDATE company_review_sources SET review_count=$2, rating=$3,
+         verified_at = CASE WHEN status='verified' THEN now() ELSE verified_at END,
+         auto_checked_at=now(), auto_status='ok', auto_error=NULL, auto_method=$4 WHERE id=$1 AND status<>'rejected'`,
       [id, f.count, Math.min(5, Math.max(0, f.rating)), f.method],
     );
   } catch (e: any) {

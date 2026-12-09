@@ -70,4 +70,6 @@ test('review counts are read from the rating data a profile page publishes', asy
   const micro = `<div itemscope itemtype="https://schema.org/AggregateRating"><meta itemprop="ratingValue" content="4.9"><span itemprop="reviewCount">38</span></div>`;
   assert.deepEqual(parseRatingFromHtml(micro), { count: 38, rating: 4.9 });
   assert.equal(parseRatingFromHtml('<html><body>4.9 stars from 38 reviews</body></html>'), null);
+  const related = `<script type="application/ld+json">{"@type":"Organization","name":"Own","aggregateRating":{"ratingValue":5,"reviewCount":3},"subOrganization":[{"@type":"Organization","name":"Other","aggregateRating":{"ratingValue":4.7,"reviewCount":90}}]}</script>`;
+  assert.deepEqual(parseRatingFromHtml(related), { count: 3, rating: 5 });
 });
