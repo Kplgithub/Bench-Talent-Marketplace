@@ -54,6 +54,9 @@ test.describe('contact page on a phone', () => {
     await expect(page.locator('h1')).toHaveText('Contact us');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    // Both boxes render after hydration; boundingBox() returns null until they are in the layout.
+    await expect(page.locator('.ct-form-card')).toBeVisible();
+    await expect(page.locator('.ct-side-box')).toBeVisible();
     const form = await page.locator('.ct-form-card').boundingBox();
     const side = await page.locator('.ct-side-box').boundingBox();
     expect(form!.y).toBeLessThan(side!.y);
