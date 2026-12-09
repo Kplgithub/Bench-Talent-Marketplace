@@ -95,7 +95,7 @@ test.describe.serial('client, company and admin flows', () => {
 
   test('admin approves the pending company and changes the price', async ({ page }) => {
     await login(page, 'admin', '/admin/companies?status=pending');
-    await expect(page.locator('.app-main')).toContainText('Sunrise Infotech');
+    await expect(page.locator('main')).toContainText('Sunrise Infotech');
     await page.locator('tr', { hasText: 'Sunrise Infotech' }).getByRole('button', { name: 'Approve' }).click();
     await expect(page.locator('tr', { hasText: 'Sunrise Infotech' })).toHaveCount(0);
     // Put the company back to pending so the visitor directory test stays independent of test order.

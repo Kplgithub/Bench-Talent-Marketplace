@@ -26,6 +26,14 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
         </div>
       </div>
       {c.status === 'pending' && <RejectForm id={c.id} />}
+      <div className="mini-stats">
+        <div className="kpi"><div className="k-label">Developers</div><div className="k-value">{d.developers.length}</div></div>
+        <div className="kpi"><div className="k-label">Shown in search</div><div className="k-value">{d.activity.appearances}</div><div className="k-sub">{d.activity.appearances30} in 30 days</div></div>
+        <div className="kpi"><div className="k-label">Chats</div><div className="k-value">{d.activity.chats}</div></div>
+        <div className="kpi"><div className="k-label">Shortlisted</div><div className="k-value">{d.activity.shortlisted}</div></div>
+        <div className="kpi"><div className="k-label">Detail requests</div><div className="k-value">{d.activity.detailRequests}</div></div>
+        <div className="kpi"><div className="k-label">Rating</div><div className="k-value">{c.ratingAvg > 0 ? c.ratingAvg.toFixed(1) : '—'}</div><div className="k-sub">{c.reviewCount} reviews</div></div>
+      </div>
       <div className="grid-2">
         <section className="card">
           <h2 style={{ fontSize: '1.2rem' }}>Details</h2>
@@ -33,6 +41,9 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <dt>Contact person</dt><dd>{c.contactPerson}</dd>
             <dt>Work email</dt><dd>{c.workEmail}</dd>
             <dt>Login email</dt><dd>{c.ownerEmail}</dd>
+            <dt>Last login</dt><dd>{d.owner.lastLoginAt ? formatDate(d.owner.lastLoginAt, true) : 'Never'}</dd>
+            <dt>Website</dt><dd>{c.website ? <a href={c.website.startsWith('http') ? c.website : `https://${c.website}`} target="_blank" rel="noopener noreferrer">{c.website}</a> : '—'}</dd>
+            <dt>Location</dt><dd>{c.location ?? '—'}</dd>
             <dt>LinkedIn</dt><dd>{c.linkedinUrl ?? '—'}</dd>
             <dt>Team size</dt><dd>{c.teamSize ?? '—'}</dd>
             <dt>Years in business</dt><dd>{c.yearsInBusiness ?? '—'}</dd>
@@ -68,7 +79,7 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <tbody>
               {d.developers.map((x: any) => (
                 <tr key={x.id}>
-                  <td>{x.name}<br /><span className="small muted">{x.email ?? ''}</span></td>
+                  <td><Link href={`/admin/developers/${x.id}`}>{x.name}</Link><br /><span className="small muted">{x.email ?? ''}</span></td>
                   <td>{x.peid ?? <span className="muted">none</span>}</td><td>{x.roleTitle}</td><td>{formatExperience(x.expMonths)}</td>
                   <td><StatusBadge status={x.status} /></td><td>{x.listing ? formatDate(x.listing.endsAt) : '—'}</td>
                   <td><div className="actions">
@@ -80,6 +91,45 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
                 </tr>
               ))}
               {d.developers.length === 0 && <tr><td colSpan={7} className="muted">No developers added yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <div className="detail-grid" style={{ marginTop: 20 }}>
+        <section className="card">
+          <h2 style={{ fontSize: '1.2rem' }}>Review sites ({d.reviewSources.length})</h2>
+          <div className="table-wrap" style={{ border: 'none' }}>
+            <table className="table">
+              <thead><tr><th>Platform</th><th>Reviews</th><th>Rating</th><th>Status</th></tr></thead>
+              <tbody>
+                {d.reviewSources.map((r: any) => <tr key={r.id}><td><a href={r.url} target="_blank" rel="noopener noreferrer">{r.name}</a></td><td>{r.reviewCount}</td><td>{r.rating ? r.rating.toFixed(1) : '—'}</td><td><StatusBadge status={r.status} /></td></tr>)}
+                {d.reviewSources.length === 0 && <tr><td colSpan={4} className="muted">No review sites added.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <Link href="/admin/review-sites" className="small">Open review sites</Link>
+        </section>
+        <section className="card">
+          <h2 style={{ fontSize: '1.2rem' }}>Client reviews ({d.reviews.length})</h2>
+          <div className="table-wrap" style={{ border: 'none' }}>
+            <table className="table">
+              <thead><tr><th>Client</th><th>Rating</th><th>Title</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>
+                {d.reviews.map((r: any) => <tr key={r.id}><td>{r.clientName}</td><td>{r.rating}★</td><td>{r.title ?? '—'}</td><td><StatusBadge status={r.status} /></td><td>{formatDate(r.createdAt)}</td></tr>)}
+                {d.reviews.length === 0 && <tr><td colSpan={5} className="muted">No client reviews yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <section className="card" style={{ marginTop: 20 }}>
+        <h2 style={{ fontSize: '1.2rem' }}>Chats ({d.chats.length})</h2>
+        <div className="table-wrap" style={{ border: 'none' }}>
+          <table className="table">
+            <thead><tr><th>Client</th><th>Developer</th><th>Messages</th><th>Status</th><th>Last message</th></tr></thead>
+            <tbody>
+              {d.chats.map((t: any) => <tr key={t.id}><td>{t.clientName}</td><td>{t.developerName ?? '—'}</td><td>{t.messages}</td><td><StatusBadge status={t.reported ? 'reported' : t.status} /></td><td>{formatDate(t.lastMessageAt ?? t.createdAt)}</td></tr>)}
+              {d.chats.length === 0 && <tr><td colSpan={5} className="muted">No chats yet.</td></tr>}
             </tbody>
           </table>
         </div>
