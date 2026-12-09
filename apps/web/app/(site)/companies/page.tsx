@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { CompanySuggestInput } from '@/components/company-suggest';
 import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
 import { REVIEW_PLATFORMS } from '@benchhire/shared';
@@ -77,7 +78,7 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Pr
       </section>
       <div className="container" style={{ padding: '24px 20px 60px' }}>
         <form className="toolbar dir-toolbar" method="get" action="/companies">
-          <input className="input" type="search" name="q" defaultValue={sp.q ?? ''} placeholder="Company name, service or technology" aria-label="Search companies" />
+          <CompanySuggestInput className="input" name="q" defaultValue={sp.q ?? ''} placeholder="Company name, service or technology" ariaLabel="Search companies" />
           <select className="select" name="minRating" defaultValue={sp.minRating ?? ''} aria-label="Minimum rating">
             <option value="">Any rating</option>
             <option value="4.5">4.5 stars and up</option>

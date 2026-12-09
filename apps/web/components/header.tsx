@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { CompanySuggestInput } from './company-suggest';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Icon } from './ui';
@@ -37,12 +38,11 @@ function areaFor(user: SessionUser | null) {
 /** Company search in the header: name or technology, opens the companies directory. */
 function CompanySearch({ onDone, id }: { onDone?: () => void; id: string }) {
   const router = useRouter();
-  const [q, setQ] = useState('');
   return (
-    <form className="hdr-search" role="search" aria-label="Search companies" onSubmit={(e) => { e.preventDefault(); router.push(`/companies${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); onDone?.(); }}>
+    <form className="hdr-search" role="search" aria-label="Search companies" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('company') ?? '').trim(); router.push(`/companies${v ? `?q=${encodeURIComponent(v)}` : ''}`); onDone?.(); }}>
       <label htmlFor={id} className="visually-hidden">Search companies</label>
       <Icon name="search" size={16} />
-      <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" />
+      <CompanySuggestInput id={id} name="company" placeholder="Search companies" onPick={onDone} />
     </form>
   );
 }
