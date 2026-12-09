@@ -63,7 +63,25 @@ const MARKS = [
 function markFor(index: number) { return MARKS[index % MARKS.length]; }
 
 /** Logo wall of approved companies: each company once, grey logos without boxes, colour on hover. */
-export function CompanySlider({ companies }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; location?: string | null }[] }) {
+export function CompanySlider({ companies, logos = [] }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; location?: string | null }[]; logos?: { id: string; name: string; link: string | null; url: string }[] }) {
+  if (logos.length > 0) {
+    return (
+      <ul className="h-wall">
+        {logos.map((l) => {
+          const img = <img src={l.url} alt={l.name} loading="lazy" />;
+          return (
+            <li key={l.id}>
+              {!l.link
+                ? <span className="h-logo-box" title={l.name}>{img}</span>
+                : l.link.startsWith('/')
+                  ? <Link href={l.link} className="h-logo-box" title={l.name}>{img}</Link>
+                  : <a href={l.link} className="h-logo-box" title={l.name} target="_blank" rel="noopener">{img}</a>}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   if (companies.length === 0) return null;
   return (
     <ul className="h-wall">

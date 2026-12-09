@@ -23,6 +23,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can('skills') && { href: '/admin/skills', label: 'Skills & synonyms' },
     can('blog') && { href: '/admin/blog', label: 'Blog' },
     can('content') && { href: '/admin/content', label: 'Website content' },
+    can('content') && { href: '/admin/homepage-logos', label: 'Homepage logos' },
     can('content') && { href: '/admin/messages', label: 'Contact messages' },
     can('seo') && { href: '/admin/seo', label: 'SEO' },
     can('emails') && { href: '/admin/emails', label: 'Email templates' },

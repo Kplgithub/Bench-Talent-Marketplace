@@ -294,10 +294,12 @@
 .h-level.lv2 { background: var(--copper-soft); border-color: color-mix(in srgb, var(--copper) 30%, var(--line)); }
 .h-level.lv2 p { color: color-mix(in srgb, var(--copper) 45%, var(--ink)); }
 .h-level.lv3 { background: var(--band); border-color: var(--band); }
+:root[data-theme='dark'] .h-level.lv3 { background: var(--band-3); border-color: var(--line-2); }
 .h-level.lv3 h3 { color: #fff; }
 .h-level.lv3 p { color: #bdb8ae; }
 .h-level-bars { display: flex; gap: 4px; align-items: flex-end; height: 26px; }
 .h-level-bars span { width: 10px; border-radius: 3px; background: rgba(0, 0, 0, 0.15); }
+:root[data-theme='dark'] .h-level-bars span { background: rgba(255, 255, 255, 0.14); }
 .h-level-bars span:nth-child(1) { height: 10px; } .h-level-bars span:nth-child(2) { height: 18px; } .h-level-bars span:nth-child(3) { height: 26px; }
 .h-level.lv1 .h-level-bars .on { background: var(--green); }
 .h-level.lv2 .h-level-bars .on { background: var(--copper); }
@@ -391,3 +393,4 @@
 .h-logo-box img { max-width: 160px; max-height: 48px; object-fit: contain; }
 .h-wall-more { text-align: center; margin: 24px 0 0; }
 @media (max-width: 640px) { .h-wall { gap: 18px 28px; } .h-logo-box { height: 44px; } .h-logo-box img { max-width: 120px; max-height: 38px; } .h-wordmark .t { font-size: 1rem !important; } }
+.h-logo-box:has(img) { filter: none; opacity: 1; }
