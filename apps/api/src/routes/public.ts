@@ -216,6 +216,28 @@ function directoryCompany(c: any, reviews: ReturnType<typeof buildBreakdown>) {
   };
 }
 
+/** Type-ahead for company search: from 3 letters, the best matching approved companies with their rating. */
+publicRouter.get('/companies/suggest', async (req, res) => {
+  const term = String(req.query.q ?? '').trim().slice(0, 80);
+  if (term.length < 3) return res.json({ companies: [] });
+  const like = `%${term.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
+  const rows = await q(
+    `SELECT c.name, c.slug, c.location, c.logo_key, c.verified, c.total_rating, c.total_review_count
+       FROM companies c
+      WHERE c.status='approved' AND (c.name ILIKE $1 OR EXISTS (SELECT 1 FROM unnest(c.technologies || c.services) t WHERE t ILIKE $1))
+      ORDER BY (c.name ILIKE $2) DESC, (c.name ILIKE $1) DESC, c.total_review_count DESC, c.name
+      LIMIT 6`,
+    [like, `${like.slice(1)}`],
+  );
+  res.setHeader('cache-control', 'public, max-age=60');
+  res.json({
+    companies: rows.map((c) => ({
+      name: c.name, slug: c.slug, location: c.location, verified: c.verified, hasLogo: !!c.logo_key,
+      rating: Number(c.total_rating ?? 0), reviews: Number(c.total_review_count ?? 0),
+    })),
+  });
+});
+
 publicRouter.get('/companies', async (req, res) => {
   const p = companyQuery.parse(req.query);
   const where = [`c.status='approved'`];

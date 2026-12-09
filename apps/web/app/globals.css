@@ -950,3 +950,22 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .brand-dark { display: none !important; }
 :root[data-theme='dark'] .brand-light { display: none !important; }
 :root[data-theme='dark'] .brand-dark { display: inline-block !important; }
+
+/* Company type-ahead (header and companies directory). */
+.csg { position: relative; flex: 1; min-width: 0; display: flex; }
+.csg > input { width: 100%; }
+.csg-pop { position: absolute; z-index: 60; top: calc(100% + 8px); left: 0; width: 100%; min-width: min(340px, calc(100vw - 32px)); background: var(--paper); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28); padding: 6px; text-align: left; }
+.csg-list { list-style: none; margin: 0; padding: 0; }
+.csg-list li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.csg-list li.on { background: var(--ivory-2); }
+.csg-logo { flex: none; width: 48px; height: 32px; border-radius: 8px; background: var(--ivory-2); display: grid; place-items: center; font-weight: 700; color: var(--ink); overflow: hidden; }
+.csg-logo img { width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; }
+.csg-main { min-width: 0; display: flex; flex-direction: column; }
+.csg-name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.csg-meta { font-size: 0.82rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.csg-star { color: #d4a12a; }
+.csg-empty { margin: 0; padding: 10px; font-size: 0.9rem; color: var(--muted); }
+.csg-all { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--copper-2); cursor: pointer; border-radius: 0 0 10px 10px; }
+.csg-all:hover { text-decoration: underline; }
+.hdr-search .csg-pop { left: -40px; top: calc(100% + 12px); }
+.mobile-menu .hdr-search .csg-pop { left: -40px; width: calc(100% + 52px); }
