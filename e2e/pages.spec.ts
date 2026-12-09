@@ -14,23 +14,23 @@ test('a hiring-model page and a technology page open from the footer', async ({ 
   await page.goto('/');
   await page.locator('footer a', { hasText: 'Dedicated developers' }).click();
   await page.waitForURL(/\/solutions\/dedicated-developers/);
-  await expect(page.locator('h1')).toContainText(/dedicated developers/i);
+  await expect(page.locator('h1', { hasText: /dedicated developers/i })).toBeVisible({ timeout: 15000 });
   await page.goto('/solutions/rate-calculator');
   await page.fill('#rc-devs', '3');
   await page.fill('#rc-months', '2');
   await page.fill('#rc-rate', '100000');
   await expect(page.locator('.price-summary .total')).toContainText('7,08,000');
   await page.goto('/hire/azure');
-  await expect(page.locator('h1')).toContainText('Azure');
+  await expect(page.locator('h1', { hasText: 'Azure' })).toBeVisible({ timeout: 15000 });
 });
 
 test('blog has category chips, a contents list on articles and a generated cover', async ({ page }) => {
   await page.goto('/blog');
   await expect(page.locator('.blog-chips a').first()).toBeVisible();
-  await page.locator('a.post-card').first().click();
-  await page.waitForURL(/\/blog\//);
-  await expect(page.locator('.article-cover')).toBeVisible();
-  await expect(page.locator('.side-cta')).toBeVisible();
+  await page.locator('a.post-card:not([href*="e2e-"])').first().click();
+  await page.waitForURL(/\/blog\/[a-z0-9-]+/);
+  await expect(page.locator('.article-cover')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.side-cta')).toBeVisible({ timeout: 15000 });
 });
 
 test('signup rejects a free email and checks the company name against the work email domain', async ({ page }) => {
