@@ -13,7 +13,7 @@ import { CONTENT_DEFAULTS, DEFAULT_SITE, getContent, getSiteSettings, putContent
 import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { recomputeCompany } from '../services/company';
 import { recomputeReviewTotals, serializeSource } from '../services/review-sources';
-import { checkAllSources, checkSource } from '../services/review-fetch';
+import { checkAllSources, checkSource, googleCandidates } from '../services/review-fetch';
 import { invalidateSkills } from '../services/skills';
 import { refreshSearchVector, devForOwner } from '../services/developers';
 import { executeRefund, processDueSlots } from '../services/billing';
@@ -185,6 +185,31 @@ adminRouter.post('/review-sources/:id/check', requireAdmin('reviews'), async (re
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
   const row = await checkSource(id);
   if (!row) throw notFound();
+  res.json({ source: serializeSource(row) });
+});
+
+/** Google listings that could belong to this company, for the admin to pick the right one. */
+adminRouter.get('/review-sources/:id/google-listings', requireAdmin('reviews'), async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const s = await one(`SELECT s.platform, s.place_id, c.name, c.location, c.website FROM company_review_sources s JOIN companies c ON c.id=s.company_id WHERE s.id=$1`, [id]);
+  if (!s) throw notFound();
+  if (s.platform !== 'google') throw badRequest('Only Google sources have listings to pick.');
+  try {
+    res.json({ chosen: s.place_id, listings: await googleCandidates({ name: s.name, location: s.location, website: s.website }) });
+  } catch (e: any) {
+    throw badRequest(String(e?.message ?? e));
+  }
+});
+
+/** Saves the Google listing the admin picked and reads its count straight away. */
+adminRouter.post('/review-sources/:id/google-listing', requireAdmin('reviews'), async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const { placeId } = z.object({ placeId: z.string().trim().min(5).max(300).regex(/^[A-Za-z0-9_-]+$/).nullable() }).parse(req.body);
+  const r = await one(`UPDATE company_review_sources SET place_id=$2 WHERE id=$1 AND platform='google' RETURNING id`, [id, placeId]);
+  if (!r) throw notFound();
+  const row = await checkSource(id);
   res.json({ source: serializeSource(row) });
 });
 

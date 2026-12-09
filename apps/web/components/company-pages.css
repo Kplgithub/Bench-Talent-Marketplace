@@ -134,3 +134,9 @@
 .rs-form .rs-url, .rs-form-actions { grid-column: 1 / -1; }
 .rs-form-actions { display: flex; gap: 8px; }
 @media (min-width: 760px) { .rs-form { grid-template-columns: minmax(0, 1fr) 110px 110px; margin-left: 40px; } .rs-form .rs-url { grid-column: auto; } }
+
+/* Admin: pick a company's Google listing */
+.gpick { flex-basis: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 8px; }
+.gpick ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.gpick li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px; border-radius: 8px; background: var(--ivory); }
+.gpick li.on { outline: 2px solid var(--copper); }

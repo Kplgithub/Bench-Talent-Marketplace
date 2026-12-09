@@ -107,27 +107,61 @@ async function fetchPage(platform: string, url: string): Promise<string> {
 
 const hostOf = (u: string | null | undefined) => { try { return new URL(/^https?:/i.test(u ?? '') ? u! : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; } };
 
-async function viaGooglePlaces(company: CompanyRef): Promise<Found> {
+export interface PlaceCandidate { id: string; name: string; address: string | null; website: string | null; count: number; rating: number; websiteMatches: boolean }
+
+/** One Places API call, retried once after a short pause when Google is busy or briefly refuses. */
+async function placesCall(url: string, init: RequestInit): Promise<any> {
   const key = process.env.GOOGLE_PLACES_API_KEY;
   if (!key) throw new Error('Google needs GOOGLE_PLACES_API_KEY in the server settings');
-  const site = hostOf(company.website);
-  if (!site) throw new Error('Add the company website first, so the right Google listing can be matched');
-  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': 'places.displayName,places.rating,places.userRatingCount,places.websiteUri' },
-    body: JSON.stringify({ textQuery: [company.name, company.location].filter(Boolean).join(', '), pageSize: 5 }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), 'x-goog-api-key': key }, signal: AbortSignal.timeout(15000) });
+    if (res.ok) return res.json();
+    if (attempt === 0 && [403, 429, 500, 502, 503].includes(res.status)) { await new Promise((r) => setTimeout(r, 5000)); continue; }
     const err: any = await res.json().catch(() => null);
     const why = [err?.error?.status, err?.error?.message].filter(Boolean).join(': ').slice(0, 200);
     throw new Error(`Google Places answered HTTP ${res.status}${why ? ` (${why})` : ''}`);
   }
-  const d: any = await res.json();
-  const p = (d.places ?? []).find((x: any) => { const h = hostOf(x.websiteUri); return h && (h === site || h.endsWith(`.${site}`) || site.endsWith(`.${h}`)); });
-  if (!p) throw new Error('No Google listing with this company\'s website was found');
-  if (p.userRatingCount === undefined) throw new Error('Google has no rating for this company');
-  return { count: Number(p.userRatingCount), rating: Math.round(Number(p.rating ?? 0) * 10) / 10, method: 'Google Places API' };
+}
+
+const SEARCH_FIELDS = 'places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.websiteUri';
+
+/**
+ * Google listings that could be this company: searched by name with city and by name alone.
+ * A listing counts as a match only when its website is the company's own domain.
+ */
+export async function googleCandidates(company: CompanyRef): Promise<PlaceCandidate[]> {
+  const site = hostOf(company.website);
+  const queries = [...new Set([[company.name, company.location].filter(Boolean).join(', '), company.name])];
+  const seen = new Map<string, PlaceCandidate>();
+  for (const textQuery of queries) {
+    const d = await placesCall('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-fieldmask': SEARCH_FIELDS }, body: JSON.stringify({ textQuery, pageSize: 10 }),
+    });
+    for (const x of d.places ?? []) {
+      if (seen.has(x.id)) continue;
+      const h = hostOf(x.websiteUri);
+      seen.set(x.id, {
+        id: x.id, name: x.displayName?.text ?? '', address: x.formattedAddress ?? null, website: x.websiteUri ?? null,
+        count: Number(x.userRatingCount ?? 0), rating: Math.round(Number(x.rating ?? 0) * 10) / 10,
+        websiteMatches: !!(site && h && (h === site || h.endsWith(`.${site}`) || site.endsWith(`.${h}`))),
+      });
+    }
+  }
+  return [...seen.values()].sort((a, b) => Number(b.websiteMatches) - Number(a.websiteMatches) || b.count - a.count);
+}
+
+async function viaGooglePlaces(company: CompanyRef, placeId: string | null): Promise<Found> {
+  if (placeId) {
+    // The listing an admin picked: read it directly.
+    const p = await placesCall(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, { headers: { 'x-goog-fieldmask': 'id,rating,userRatingCount' } });
+    if (p.userRatingCount === undefined) throw new Error('Google has no rating for the chosen listing');
+    return { count: Number(p.userRatingCount), rating: Math.round(Number(p.rating ?? 0) * 10) / 10, method: 'Google Places API (chosen listing)' };
+  }
+  if (!hostOf(company.website)) throw new Error('Add the company website first, or pick the Google listing here');
+  // Of the listings whose website is the company's own, the one with the most reviews is the main office.
+  const best = (await googleCandidates(company)).find((c) => c.websiteMatches && c.count > 0);
+  if (!best) throw new Error('No Google listing with this company\'s website was found. Pick the listing here.');
+  return { count: best.count, rating: best.rating, method: 'Google Places API' };
 }
 
 async function viaTrustpilotApi(url: string): Promise<Found | null> {
@@ -143,10 +177,10 @@ async function viaTrustpilotApi(url: string): Promise<Found | null> {
   return { count, rating: Math.round(Number(d.score?.stars ?? d.score?.trustScore ?? 0) * 10) / 10, method: 'Trustpilot API' };
 }
 
-type CompanyRef = { name: string; location: string | null; website: string | null };
+export type CompanyRef = { name: string; location: string | null; website: string | null };
 
-export async function readSource(platform: string, url: string, company: CompanyRef): Promise<Found> {
-  if (platform === 'google') return viaGooglePlaces(company);
+export async function readSource(platform: string, url: string, company: CompanyRef, placeId: string | null = null): Promise<Found> {
+  if (platform === 'google') return viaGooglePlaces(company, placeId);
   if (platform === 'trustpilot') { const r = await viaTrustpilotApi(url); if (r) return r; }
   const html = await fetchPage(platform, url);
   const r = parseRatingFromHtml(html);
@@ -164,13 +198,16 @@ export async function readSource(platform: string, url: string, company: Company
  *   another company's profile).
  * - Once approved, later reads update the number automatically.
  * - A page that shows 0 reviews never replaces an existing number.
+ * - A verified number that would drop by more than half is kept; the admin checks it by hand.
  */
 export async function checkSource(id: string) {
   const s = await one(`SELECT s.*, c.name AS company_name, c.location AS company_location, c.website AS company_website FROM company_review_sources s JOIN companies c ON c.id=s.company_id WHERE s.id=$1`, [id]);
   if (!s || s.status === 'rejected') return s ?? null;
   try {
-    const f = await readSource(s.platform, s.url, { name: s.company_name, location: s.company_location, website: s.company_website });
+    const f = await readSource(s.platform, s.url, { name: s.company_name, location: s.company_location, website: s.company_website }, s.place_id ?? null);
     if (f.count <= 0) throw new Error(Number(s.review_count) > 0 ? 'The page shows no reviews, so the old number was kept' : 'The page shows no reviews yet');
+    const old = Number(s.review_count ?? 0);
+    if (s.status === 'verified' && old > 0 && f.count < old / 2) throw new Error(`New count ${f.count} is less than half of ${old}, so the old number was kept. Check it by hand.`);
     await q(
       `UPDATE company_review_sources SET review_count=$2, rating=$3,
          verified_at = CASE WHEN status='verified' THEN now() ELSE verified_at END,
