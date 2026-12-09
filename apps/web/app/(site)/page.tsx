@@ -8,7 +8,7 @@ import { SearchBox } from '@/components/search-box';
 import { DevCard, CompanyCard } from '@/components/cards';
 import { Icon, JsonLd, SectionHead, Skeleton, SkeletonCards, Stars } from '@/components/ui';
 import { JdDemo } from '@/components/jd-demo';
-import { Cities, CompaniesStrip, ComparisonTable, HeroPreview, RolesGrid, SkillsBench, Spotlight, Timeline } from '@/components/home-extras';
+import { Cities, LogoWall, ComparisonTable, HeroPreview, RolesGrid, SkillsBench, Spotlight, Timeline } from '@/components/home-extras';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,9 +42,9 @@ interface HomeData {
 const getHome = () => api<HomeData>('/api/public/home', { revalidate: 60 });
 
 export default async function HomePage() {
-  const [home, info] = await Promise.all([getHome(), getSiteInfo()]);
+  const info = await getSiteInfo();
+  const home = await getHome();
   const c = home.content;
-  const price = info.pricing;
 
   return (
     <>
@@ -68,9 +68,11 @@ export default async function HomePage() {
               {c.hero.trustPoints.map((t: string) => <li key={t}><Icon name="check" size={16} />{t}</li>)}
             </ul>
           </div>
-          <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
+          <div className="hero-visual">
+            <img className="hero-art" src="/images/hero-art.svg" alt="" width={800} height={560} loading="eager" decoding="async" />
+            <HeroPreview dev={home.featured[0] ?? null} content={c.heroPreview} />
+          </div>
         </div>
-        <div className="container"><CompaniesStrip companies={home.topCompanies} label={c.heroPreview.companiesLabel} /></div>
       </section>
 
       {/* 2. Live numbers strip */}
@@ -81,6 +83,8 @@ export default async function HomePage() {
           </Suspense>
         </div>
       </section>
+
+      <LogoWall companies={home.topCompanies} label="Some of the companies on the bench" />
 
       {/* 3. Popular technologies */}
       <section className="section">
@@ -168,7 +172,7 @@ export default async function HomePage() {
             <SectionHead eyebrow="Job description matching" title={c.jdMatching.title} text={c.jdMatching.subtitle} />
             <div className="grid" style={{ gap: 14 }}>
               {c.jdMatching.points.map((p: any, i: number) => (
-                <div className="feature" key={p.title}><span className="num">{i + 1}</span><div><h4>{p.title}</h4><p>{p.body}</p></div></div>
+                <div className="feature" key={p.title}><span className="num">{i + 1}</span><div><h3>{p.title}</h3><p>{p.body}</p></div></div>
               ))}
             </div>
             <div style={{ marginTop: 22 }}><Link href="/search?jd=1" className="btn btn-primary"><Icon name="upload" size={16} /> Upload a job description</Link></div>
@@ -232,24 +236,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 12. Plans for companies */}
-      <section className="section alt">
-        <div className="container split">
-          <div>
-            <SectionHead eyebrow="Pricing" title={c.plans.title} text={c.plans.subtitle} />
-            <ul className="check-list">
-              {c.plans.points.map((p: string) => <li key={p}><Icon name="check" size={16} />{p.replace('half the fee', `${price.refundPercent}% of the fee`)}</li>)}
-            </ul>
-          </div>
-          <div className="price-card">
-            <span className="eyebrow" style={{ color: 'var(--copper)', fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.12em', textTransform: 'uppercase' }}>Per developer</span>
-            <div className="price" style={{ marginTop: 8 }}>{formatINR(price.pricePerDeveloperPaise)} <small>/ developer / month</small></div>
-            <p className="muted" style={{ marginTop: 10 }}>Choose how many developers to list. Pay at checkout, add more slots any time from your Billing tab.</p>
-            <Link href="/pricing" className="btn btn-primary">See pricing details</Link>
-          </div>
-        </div>
-      </section>
-
       {/* 13. Hire by technology */}
       <section className="section">
         <div className="container">
@@ -257,7 +243,7 @@ export default async function HomePage() {
           <div className="grid grid-4" style={{ gap: 12 }}>
             {home.landingSkills.map((s) => (
               <Link key={s.slug} href={`/hire/${s.slug}`} className="card flat tech-card">
-                <span className="tech-mark" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>
+                <img className="tech-icon" src={`/icons/tech/${s.slug}.svg`} alt="" width={48} height={48} loading="lazy" />
                 <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Hire {s.name} developers</span>
               </Link>
             ))}
@@ -302,11 +288,16 @@ export default async function HomePage() {
       {/* 16. Privacy and trust */}
       <section className="section alt">
         <div className="container">
-          <SectionHead eyebrow="Privacy and trust" title={c.privacy.title} />
-          <div className="grid grid-3">
-            {c.privacy.points.map((p: any, i: number) => (
-              <div className="point" key={p.title}><span className="icon"><Icon name={(['lock', 'shield', 'star'] as const)[i % 3]} /></span><h3>{p.title}</h3><p>{p.body}</p></div>
-            ))}
+          <div className="split privacy-split">
+            <img className="privacy-art" src="/images/privacy.svg" alt="" width={400} height={400} loading="lazy" />
+            <div>
+              <SectionHead eyebrow="Privacy and trust" title={c.privacy.title} />
+              <div className="grid" style={{ gap: 14 }}>
+                {c.privacy.points.map((p: any, i: number) => (
+                  <div className="point" key={p.title}><span className="icon"><Icon name={(['lock', 'shield', 'star'] as const)[i % 3]} /></span><h3>{p.title}</h3><p>{p.body}</p></div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </section>

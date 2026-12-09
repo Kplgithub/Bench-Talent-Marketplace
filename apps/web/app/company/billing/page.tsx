@@ -4,24 +4,24 @@ import { StatusBadge, Empty } from '@/components/ui';
 import { BuySlots, InvoiceLink } from './buy';
 
 export default async function CompanyBillingPage() {
-  const b = await api<any>('/api/company/billing');
+  const [b, me] = await Promise.all([api<any>('/api/company/billing'), api<any>('/api/company/me')]);
   return (
     <>
       <div className="page-head">
-        <div><h1>Billing</h1><p>One slot lists one developer for {b.listingDays} days. If the developer is not hired by the end of the month, {b.refundPercent}% comes back to you automatically.</p></div>
+        <div><h1>Billing</h1><p>Listing a developer is free. You pay for a developer (one slot, {b.listingDays} days) when you approve a client's request. If the developer is not hired by the end of the month, {b.refundPercent}% comes back to you automatically.</p></div>
       </div>
 
       <div className="stat-row">
         <div className="stat card"><div className="label">Price per developer</div><div className="value">{formatINR(b.pricePerDeveloperPaise)}</div><div className="sub">per month{b.gstPercent ? ` + ${b.gstPercent}% GST` : ''}</div></div>
-        <div className="stat card"><div className="label">Free slots</div><div className="value">{b.slots.available}</div><div className="sub">ready to list a developer</div></div>
-        <div className="stat card"><div className="label">Active listings</div><div className="value">{b.slots.active}</div><div className="sub">developers live this month</div></div>
+        <div className="stat card"><div className="label">Free slots</div><div className="value">{b.slots.available}</div><div className="sub">prepaid, used on your next approval</div></div>
+        <div className="stat card"><div className="label">Active listings</div><div className="value">{b.slots.active}</div><div className="sub">developers in a paid month</div></div>
       </div>
 
       <BuySlots price={b.pricePerDeveloperPaise} gst={b.gstPercent} max={b.maxSlotsPerPurchase} mock={b.paymentsMock} />
 
       <section className="card" style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: '1.3rem' }}>Active listings</h2>
-        {b.activeListings.length === 0 ? <p className="muted">No developer is listed right now. Buy a slot, then list a developer from the Developers tab.</p> : (
+        {b.activeListings.length === 0 ? <p className="muted">No developer is in a paid month right now. A month starts when you approve a client request.</p> : (
           <table className="table">
             <thead><tr><th>Developer</th><th>Listed on</th><th>Month ends</th><th>Paid</th></tr></thead>
             <tbody>{b.activeListings.map((s: any) => <tr key={s.id}><td>{s.developerName ?? '—'}</td><td>{formatDate(s.startsAt)}</td><td>{formatDate(s.endsAt)}</td><td>{formatINR(s.pricePaise)}</td></tr>)}</tbody>
@@ -33,8 +33,8 @@ export default async function CompanyBillingPage() {
         <h2 style={{ fontSize: '1.3rem' }}>Payments</h2>
         {b.orders.length === 0 ? <p className="muted">No payments yet.</p> : (
           <table className="table">
-            <thead><tr><th>Date</th><th>Slots</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead>
-            <tbody>{b.orders.map((o: any) => <tr key={o.id}><td>{formatDate(o.paidAt ?? o.createdAt, true)}</td><td>{o.slots}</td><td>{formatINR(o.amountPaise)}</td><td><StatusBadge status={o.status} /></td><td className="small muted">{o.paymentId ?? o.razorpayOrderId}</td></tr>)}</tbody>
+            <thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead>
+            <tbody>{b.orders.map((o: any) => <tr key={o.id}><td>{formatDate(o.paidAt ?? o.createdAt, true)}</td><td>{o.purpose === 'dev_featured' ? `Featured developer ${o.featuredDays} days` : o.purpose === 'verification' ? 'Company verification' : o.purpose === 'featured' ? `Featured ${o.featuredDays} days` : `${o.slots} slot${o.slots === 1 ? '' : 's'}`}</td><td>{formatINR(o.amountPaise)}</td><td><StatusBadge status={o.status} /></td><td className="small muted">{o.paymentId ?? o.razorpayOrderId}</td></tr>)}</tbody>
           </table>
         )}
       </section>

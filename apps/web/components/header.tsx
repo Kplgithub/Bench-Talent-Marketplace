@@ -12,13 +12,14 @@ const NAV = [
   { href: '/companies', label: 'Companies' },
   { href: '/how-it-works', label: 'How it works' },
   { href: '/for-companies', label: 'For companies' },
+  { href: '/blog', label: 'Blog' },
 ];
 
 export function Wordmark({ name, logoUrl }: { name: string; logoUrl?: string | null }) {
   return (
     <Link href="/" className="wordmark" aria-label={`${name} home`}>
-      {/* Logo slot: replace the mark with the final logo once it is supplied. */}
-      {logoUrl ? <img src={logoUrl} alt="" style={{ height: 30, width: 'auto' }} /> : <span className="mark" aria-hidden="true">{name.charAt(0)}</span>}
+      {/* Admin can upload a custom logo; otherwise the brand mark from /public is used. */}
+      <img src={logoUrl || '/logo-mark.svg'} alt="" width={30} height={30} className="mark-img" style={logoUrl ? { height: 30, width: 'auto' } : undefined} />
       <span>{name}</span>
     </Link>
   );
@@ -57,12 +58,12 @@ export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: stri
           {area ? (
             <>
               <Link href={area.href} className="btn btn-outline btn-sm">{area.label}</Link>
-              <button className="btn btn-ghost btn-sm" onClick={logout}>Log out</button>
+              <button className="btn btn-ghost btn-sm" onClick={logout}>{'Log out'}</button>
             </>
           ) : (
             <>
-              <Link href="/login" className="btn btn-ghost btn-sm">Login</Link>
-              <Link href="/signup" className="btn btn-primary btn-sm">Sign up</Link>
+              <Link href="/login" className="btn btn-ghost btn-sm">{'Login'}</Link>
+              <Link href="/signup" className="btn btn-primary btn-sm">{'Sign up'}</Link>
             </>
           )}
         </div>
@@ -77,11 +78,11 @@ export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: stri
             {area && <Link href={area.href} onClick={() => setOpen(false)}>{area.label}</Link>}
             <div className="actions">
               {area ? (
-                <button className="btn btn-outline" onClick={logout}>Log out</button>
+                <button className="btn btn-outline" onClick={logout}>{'Log out'}</button>
               ) : (
                 <>
-                  <Link href="/login" className="btn btn-outline" onClick={() => setOpen(false)}>Login</Link>
-                  <Link href="/signup" className="btn btn-primary" onClick={() => setOpen(false)}>Sign up</Link>
+                  <Link href="/login" className="btn btn-outline" onClick={() => setOpen(false)}>{'Login'}</Link>
+                  <Link href="/signup" className="btn btn-primary" onClick={() => setOpen(false)}>{'Sign up'}</Link>
                 </>
               )}
             </div>

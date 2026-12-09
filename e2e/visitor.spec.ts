@@ -24,12 +24,12 @@ test('text search ranks by match percent and hides company names from visitors',
   expect(body).not.toContain('Kestrel Digital');
 });
 
-test('developer profile asks a visitor to log in and is noindex', async ({ page }) => {
+test('developer profile sends a visitor to the login page', async ({ page }) => {
   await page.goto('/search?q=React');
   const href = await page.locator('a.dev-card').first().getAttribute('href');
   await page.goto(href!);
-  await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
-  await expect(page.locator('main')).toContainText(/sign in|create a free client account/i);
+  await page.waitForURL(/\/login\?next=/);
+  await expect(page.locator('main')).toContainText(/sign in|log in|welcome back/i);
 });
 
 test('technology landing page has 600+ words, FAQ and schema', async ({ page }) => {

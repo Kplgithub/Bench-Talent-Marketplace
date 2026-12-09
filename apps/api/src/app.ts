@@ -7,12 +7,14 @@ import { config } from './config';
 import { sessionMiddleware } from './lib/auth';
 import { errorHandler } from './lib/errors';
 import { authRouter } from './routes/auth';
+import { oauthRouter } from './routes/oauth';
 import { publicRouter } from './routes/public';
 import { companyRouter } from './routes/company';
 import { clientRouter } from './routes/client';
 import { chatRouter } from './routes/chat';
 import { paymentsRouter, webhookBodyParser, webhookHandler } from './routes/payments';
 import { adminRouter } from './routes/admin';
+import { blogPublicRouter } from './routes/blog-public';
 
 export function createApp() {
   const app = express();
@@ -34,9 +36,11 @@ export function createApp() {
   app.get('/api/health', (_req, res) => res.json({ ok: true, name: config.brandName }));
   // Only credential endpoints are rate-limited; /me and /logout are called on every page render.
   app.use(['/api/auth/login', '/api/auth/signup', '/api/auth/forgot-password', '/api/auth/reset-password'], authLimiter);
+  app.use('/api/auth/oauth', oauthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/public/search', searchLimiter);
   app.use('/api/public/contact', authLimiter);
+  app.use('/api/public/blog', blogPublicRouter);
   app.use('/api/public', publicRouter);
   app.use('/api/company', companyRouter);
   app.use('/api/client', clientRouter);

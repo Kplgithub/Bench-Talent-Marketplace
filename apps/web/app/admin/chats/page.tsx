@@ -8,6 +8,7 @@ export default async function AdminReportedChats() {
   return (
     <>
       <div className="page-head"><div><h1>Reported chats</h1><p>Chats are private. Only a conversation that one side reported can be opened here.</p></div></div>
+      <div className="subtabs" style={{ marginBottom: 14 }}><Link href="/admin/chats/all">all</Link><Link href="/admin/chats/all?status=active">active</Link><Link href="/admin/chats/all?status=closed">closed</Link><Link href="/admin/chats" className="active">reported</Link></div>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Client</th><th>Company</th><th>Developer</th><th>Reported by</th><th>Reason</th><th>Reported</th><th></th></tr></thead>

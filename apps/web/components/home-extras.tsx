@@ -127,3 +127,28 @@ export function Cities({ cities }: { cities: { location: string; companies: numb
     </div>
   );
 }
+
+const WORDMARK_STYLES = ['wm-serif', 'wm-caps', 'wm-heavy', 'wm-light', 'wm-mono', 'wm-italic'];
+
+/** A dark band of approved companies, two rows sliding in opposite directions. Each shows a grey wordmark that turns to full colour on hover. */
+export function LogoWall({ companies, label }: { companies: { id: string; name: string; slug: string; verified: boolean }[]; label: string }) {
+  if (companies.length === 0) return null;
+  const fill = (list: typeof companies) => { let out = list; while (out.length < 8) out = [...out, ...list]; return out; };
+  const rows = [fill(companies.filter((_, i) => i % 2 === 0).length ? companies.filter((_, i) => i % 2 === 0) : companies), fill(companies.filter((_, i) => i % 2 === 1).length ? companies.filter((_, i) => i % 2 === 1) : companies)];
+  return (
+    <section className="logo-wall" aria-label={label}>
+      <div className="container"><p className="logo-wall-label">{label}</p></div>
+      {rows.map((row, r) => (
+        <div className={`logo-row ${r === 1 ? 'rev' : ''}`} key={r}>
+          <ul className="logo-track">
+            {[...row, ...row].map((c, i) => (
+              <li key={`${c.id}-${i}`} aria-hidden={i >= row.length ? true : undefined}>
+                <Link href={`/companies/${c.slug}`} tabIndex={i >= row.length ? -1 : undefined} className={`wordmark-logo ${WORDMARK_STYLES[(c.name.length + c.name.charCodeAt(0)) % WORDMARK_STYLES.length]}`}><span className="wm-mark">{c.name[0]}</span><span>{c.name}</span></Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}

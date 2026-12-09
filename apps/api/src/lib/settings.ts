@@ -9,6 +9,11 @@ export interface BillingSettings {
   clientHireChargePaise: number;
   currency: 'INR';
   gstPercent: number;
+  featuredPricePaise: number;      // price of a featured listing (whole company moves up in search)
+  featuredDays: number;
+  verificationPricePaise?: number; // one-time charge for company verification; 0 = free
+  screeningEnabled?: boolean;      // when OFF the screening button is hidden everywhere
+  screeningPricePaise?: number;
 }
 
 export interface SiteSettings {
@@ -30,6 +35,11 @@ export const DEFAULT_BILLING: BillingSettings = {
   clientHireChargePaise: 0,
   currency: 'INR',
   gstPercent: 0,
+  featuredPricePaise: 499900,
+  featuredDays: 30,
+  screeningEnabled: false,
+  screeningPricePaise: 0,
+  verificationPricePaise: 0,
 };
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

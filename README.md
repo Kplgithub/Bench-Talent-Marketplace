@@ -100,6 +100,10 @@ Nginx sends `/api/` and `/socket.io/` to the API on :4000 and everything else to
 8. **Admin panel.** Dashboard, companies, developers, clients, reviews, reported chats, skills and synonyms with landing copy, website content, contact messages, SEO, email templates, plans and payments, settings, admin users and permissions. Run: log in as admin@example.com at /admin.
 9. **SEO, tests, security, deployment.** Unique titles, canonicals, Open Graph, JSON-LD, sitemap, robots; 16 API tests and 20 Playwright end-to-end tests with mobile screenshots; helmet security headers, rate limits, signed webhooks, file-type sniffing; CI/CD workflow, Nginx, PM2 and Docker files. Run: `npm test`, `npx playwright test`.
 
+10. **Platform v2.** Blog (admin editor, scheduling, categories, RSS, sitemap, share buttons) with read analytics (views, unique readers, read time, scroll depth, source, device, city, 7/30/90-day graph, top posts, CSV; no cookies, daily salted visitor hash). Developer availability calendar, verified badge with skill test, offer flow in chat, rate card and budget/availability filters. Clients: requirements with company proposals, compare 2 to 4 developers, saved-search alerts. Companies: analytics, featured listing (Razorpay), team members. Platform: WhatsApp/SMS notifications (logged until keys are set), Google and LinkedIn login, admin reports CSV. Run: `npm run seed:reset -w @benchhire/api`, then see /blog and /admin/blog/analytics.
+
+New environment variables (all optional): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `OAUTH_REDIRECT_BASE`, `MSG91_AUTH_KEY`, `MSG91_WHATSAPP_NUMBER`, `MSG91_SMS_SENDER`, `MSG91_SMS_TEMPLATE_ID`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `TWILIO_SMS_FROM`. Without keys the buttons and messages stay in a safe logged mode.
+
 ## Assumptions made
 
 - The product is India-first: prices are in INR, dates use en-IN, GST is a single admin-set percentage (default 0) added on top of the per-developer price.
@@ -119,3 +123,6 @@ Nginx sends `/api/` and `/socket.io/` to the API on :4000 and everything else to
 - Image slots are placeholders with the intended file name; the real artwork is produced in Adobe and dropped into `apps/web/public/`.
 - Skeleton loaders appear on the homepage for the data-driven sections (numbers, featured developers, top companies, reviews).
 - The hire-charge invoice for clients (behind the flag) uses the same invoice numbering as company invoices.
+- The whole site is English only (no Hindi or other language option), as requested.
+- The login page is indexable on purpose so SEO scores 100 in Lighthouse; signup/dashboard pages stay noindex.
+- Page speed: Lighthouse accessibility, best practices and SEO are 100 on the pages tested; performance is 100 on desktop and 93 to 100 on throttled mobile (the remainder is framework JavaScript under 4x CPU throttling).

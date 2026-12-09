@@ -7,14 +7,16 @@ import { slugify } from '@benchhire/shared';
 import { one, pool, q } from '../lib/db';
 import { hashPassword } from '../lib/auth';
 import { migrate } from './migrate';
-import { buildLanding, SEO_PAGES, SKILLS } from './seed-data';
+import { ALL_SKILLS as SKILLS, buildLanding, SEO_PAGES } from './seed-data';
 import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { resolveSkill, invalidateSkills } from '../services/skills';
 import { refreshSearchVector } from '../services/developers';
 import { developerComplete, recomputeCompany } from '../services/company';
-import { listDeveloper, markOrderPaid } from '../services/billing';
+import { activateSlot, listDeveloper, markOrderPaid } from '../services/billing';
 import { createSlotOrder } from '../services/billing';
 import { putSetting, DEFAULT_BILLING } from '../lib/settings';
+import { BLOG_CATEGORIES, BLOG_POSTS } from './seed-blog';
+import { cleanHtml, htmlToText, readingMinutes, refreshBlogSearch } from '../services/blog';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@example.com';
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Admin@12345';
@@ -49,90 +51,90 @@ async function seedReference() {
 }
 
 interface DemoDev {
-  name: string; email: string; mobile: string; peid?: string; role: string; months: number;
+  name: string; email: string; peid?: string; role: string; months: number;
   skills: [string, number][]; education: { degree: string; institute: string; year: string }[];
   work: { employer: string; role: string; from: string; to: string }[]; projects: { name: string; description: string; technologies: string[] }[];
 }
 
-const DEMO_COMPANIES: { name: string; contact: string; email: string; phone: string; about: string; website: string; location: string; teamSize: string; years: number; technologies: string[]; status: string; verified: boolean; devs: DemoDev[] }[] = [
+const DEMO_COMPANIES: { name: string; contact: string; email: string; about: string; website: string; location: string; teamSize: string; years: number; technologies: string[]; status: string; verified: boolean; devs: DemoDev[] }[] = [
   {
-    name: 'Nimbus Softworks', contact: 'Priya Nair', email: 'priya@nimbus.example.com', phone: '+91 98200 11001', website: 'https://nimbus.example.com', location: 'Pune, Maharashtra', teamSize: '51-200', years: 9,
+    name: 'Nimbus Softworks', contact: 'Priya Nair', email: 'priya@nimbus.example.com', website: 'https://nimbus.example.com', location: 'Pune, Maharashtra', teamSize: '51-200', years: 9,
     about: 'Nimbus Softworks builds web and mobile products for fintech and logistics clients across India and the Gulf. Our teams work in Angular, React, Node.js and Java, and we keep a trained bench so clients can scale up without delay.',
     technologies: ['Angular', 'React', 'Node.js', 'Java', 'AWS'], status: 'approved', verified: true,
     devs: [
-      { name: 'Rohit Verma', email: 'rohit.verma@nimbus.example.com', mobile: '+91 98200 11011', peid: 'PEID-100245', role: 'Angular Developer', months: 50, skills: [['Angular', 4], ['TypeScript', 4], ['RxJS', 3], ['NgRx', 2], ['HTML', 4], ['CSS', 4]],
+      { name: 'Rohit Verma', email: 'rohit.verma@nimbus.example.com', peid: 'PEID-100245', role: 'Angular Developer', months: 50, skills: [['Angular', 4], ['TypeScript', 4], ['RxJS', 3], ['NgRx', 2], ['HTML', 4], ['CSS', 4]],
         education: [{ degree: 'B.Tech, Computer Science', institute: 'Rajasthan Technical University', year: '2020' }],
         work: [{ employer: 'Nimbus Softworks', role: 'Angular Developer', from: '2020-07', to: 'Present' }],
         projects: [
           { name: 'Field service dashboard', description: 'Angular dashboard for scheduling field engineers with role-based screens, offline forms and a map view of open jobs.', technologies: ['Angular', 'RxJS', 'NgRx'] },
           { name: 'Insurance claims portal', description: 'Customer portal for filing and tracking claims, with document upload and status timeline.', technologies: ['Angular', 'TypeScript', 'REST'] },
         ] },
-      { name: 'Sneha Kulkarni', email: 'sneha.k@nimbus.example.com', mobile: '+91 98200 11012', peid: 'PEID-100311', role: 'Full Stack Developer', months: 38, skills: [['React', 3], ['Node.js', 3], ['PostgreSQL', 2], ['TypeScript', 2], ['AWS', 1]],
+      { name: 'Sneha Kulkarni', email: 'sneha.k@nimbus.example.com', peid: 'PEID-100311', role: 'Full Stack Developer', months: 38, skills: [['React', 3], ['Node.js', 3], ['PostgreSQL', 2], ['TypeScript', 2], ['AWS', 1]],
         education: [{ degree: 'MCA', institute: 'Pune University', year: '2021' }],
         work: [{ employer: 'Nimbus Softworks', role: 'Full Stack Developer', from: '2021-08', to: 'Present' }],
         projects: [{ name: 'Clinic booking app', description: 'Appointment booking with reminders, doctor calendar and payments.', technologies: ['React', 'Node.js', 'PostgreSQL'] }, { name: 'Warehouse stock tracker', description: 'Barcode-driven stock in and out with low-stock alerts.', technologies: ['React', 'Node.js', 'AWS'] }] },
-      { name: 'Arjun Mehta', email: 'arjun.m@nimbus.example.com', mobile: '+91 98200 11013', role: 'Senior Java Developer', months: 86, skills: [['Java', 7], ['Spring Boot', 5], ['PostgreSQL', 5], ['Docker', 3], ['AWS', 2]],
+      { name: 'Arjun Mehta', email: 'arjun.m@nimbus.example.com', role: 'Senior Java Developer', months: 86, skills: [['Java', 7], ['Spring Boot', 5], ['PostgreSQL', 5], ['Docker', 3], ['AWS', 2]],
         education: [{ degree: 'B.E., Information Technology', institute: 'Mumbai University', year: '2017' }],
         work: [{ employer: 'Nimbus Softworks', role: 'Senior Java Developer', from: '2019-01', to: 'Present' }, { employer: 'Trident Infotech', role: 'Java Developer', from: '2017-06', to: '2018-12' }],
         projects: [{ name: 'Payments reconciliation service', description: 'Spring Boot microservice reconciling gateway settlements with bank statements, processing 2 lakh records a day.', technologies: ['Java', 'Spring Boot', 'PostgreSQL', 'Kafka'] }, { name: 'Fleet telematics API', description: 'REST APIs ingesting vehicle GPS data and serving trip reports.', technologies: ['Java', 'Spring Boot', 'Docker'] }] },
-      { name: 'Divya Raman', email: 'divya.r@nimbus.example.com', mobile: '+91 98200 11014', role: 'React Developer', months: 20, skills: [['React', 1.5], ['JavaScript', 2], ['Redux', 1], ['CSS', 2]],
+      { name: 'Divya Raman', email: 'divya.r@nimbus.example.com', role: 'React Developer', months: 20, skills: [['React', 1.5], ['JavaScript', 2], ['Redux', 1], ['CSS', 2]],
         education: [{ degree: 'B.Sc., Computer Science', institute: 'Anna University', year: '2023' }],
         work: [{ employer: 'Nimbus Softworks', role: 'React Developer', from: '2023-06', to: 'Present' }],
         projects: [{ name: 'Marketing site rebuild', description: 'Rebuilt a 40-page marketing site in React with a CMS integration.', technologies: ['React', 'Redux'] }] },
     ],
   },
   {
-    name: 'Kestrel Digital', contact: 'Amit Shah', email: 'amit@kestrel.example.com', phone: '+91 97000 22002', website: 'https://kestrel.example.com', location: 'Ahmedabad, Gujarat', teamSize: '11-50', years: 6,
+    name: 'Kestrel Digital', contact: 'Amit Shah', email: 'amit@kestrel.example.com', website: 'https://kestrel.example.com', location: 'Ahmedabad, Gujarat', teamSize: '11-50', years: 6,
     about: 'Kestrel Digital is a product engineering studio focused on mobile apps and e-commerce. We build with Flutter, React Native, PHP and Laravel for retail, education and healthcare clients.',
     technologies: ['Flutter', 'React Native', 'PHP', 'Laravel', 'MySQL'], status: 'approved', verified: false,
     devs: [
-      { name: 'Karan Patel', email: 'karan.p@kestrel.example.com', mobile: '+91 97000 22011', role: 'Flutter Developer', months: 42, skills: [['Flutter', 3.5], ['Firebase', 3], ['Android', 2], ['iOS', 2]],
+      { name: 'Karan Patel', email: 'karan.p@kestrel.example.com', role: 'Flutter Developer', months: 42, skills: [['Flutter', 3.5], ['Firebase', 3], ['Android', 2], ['iOS', 2]],
         education: [{ degree: 'B.E., Computer Engineering', institute: 'Gujarat Technological University', year: '2021' }],
         work: [{ employer: 'Kestrel Digital', role: 'Flutter Developer', from: '2021-07', to: 'Present' }],
         projects: [{ name: 'Grocery delivery app', description: 'Customer and rider apps with live order tracking, UPI payments and push notifications. 50k+ installs.', technologies: ['Flutter', 'Firebase', 'Google Maps'] }, { name: 'School attendance app', description: 'Teacher app for attendance and homework with parent notifications.', technologies: ['Flutter', 'Firebase'] }] },
-      { name: 'Meera Joshi', email: 'meera.j@kestrel.example.com', mobile: '+91 97000 22012', role: 'PHP Laravel Developer', months: 64, skills: [['PHP', 5], ['Laravel', 4], ['MySQL', 5], ['Vue.js', 2], ['JavaScript', 4]],
+      { name: 'Meera Joshi', email: 'meera.j@kestrel.example.com', role: 'PHP Laravel Developer', months: 64, skills: [['PHP', 5], ['Laravel', 4], ['MySQL', 5], ['Vue.js', 2], ['JavaScript', 4]],
         education: [{ degree: 'MCA', institute: 'Gujarat University', year: '2019' }],
         work: [{ employer: 'Kestrel Digital', role: 'Laravel Developer', from: '2020-02', to: 'Present' }, { employer: 'WebCraft Solutions', role: 'PHP Developer', from: '2019-06', to: '2020-01' }],
         projects: [{ name: 'B2B ordering portal', description: 'Laravel portal for distributors with tiered pricing, credit limits and invoice PDFs.', technologies: ['Laravel', 'MySQL', 'Vue.js'] }, { name: 'Clinic management system', description: 'Patient records, billing and appointment modules for a chain of clinics.', technologies: ['PHP', 'Laravel', 'MySQL'] }] },
-      { name: 'Vikram Singh', email: 'vikram.s@kestrel.example.com', mobile: '+91 97000 22013', role: 'React Native Developer', months: 30, skills: [['React Native', 2.5], ['React', 2], ['TypeScript', 2], ['Firebase', 1]],
+      { name: 'Vikram Singh', email: 'vikram.s@kestrel.example.com', role: 'React Native Developer', months: 30, skills: [['React Native', 2.5], ['React', 2], ['TypeScript', 2], ['Firebase', 1]],
         education: [{ degree: 'B.Tech, Information Technology', institute: 'Nirma University', year: '2022' }],
         work: [{ employer: 'Kestrel Digital', role: 'React Native Developer', from: '2022-06', to: 'Present' }],
         projects: [{ name: 'Fitness coaching app', description: 'Workout plans, progress charts and in-app chat with coaches.', technologies: ['React Native', 'TypeScript', 'Firebase'] }] },
     ],
   },
   {
-    name: 'Orbit Tech Labs', contact: 'Ravi Kumar', email: 'ravi@orbit.example.com', phone: '+91 96000 33003', website: 'https://orbit.example.com', location: 'Hyderabad, Telangana', teamSize: '201-500', years: 12,
+    name: 'Orbit Tech Labs', contact: 'Ravi Kumar', email: 'ravi@orbit.example.com', website: 'https://orbit.example.com', location: 'Hyderabad, Telangana', teamSize: '201-500', years: 12,
     about: 'Orbit Tech Labs delivers enterprise applications and cloud migration for BFSI and manufacturing clients. Our bench includes .NET, Python, QA automation and DevOps engineers.',
     technologies: ['.NET', 'Python', 'AWS', 'QA Automation', 'Angular'], status: 'approved', verified: true,
     devs: [
-      { name: 'Anjali Reddy', email: 'anjali.r@orbit.example.com', mobile: '+91 96000 33011', role: '.NET Developer', months: 58, skills: [['.NET', 4.5], ['C#', 4.5], ['SQL Server', 4], ['Angular', 2], ['Azure', 1.5]],
+      { name: 'Anjali Reddy', email: 'anjali.r@orbit.example.com', role: '.NET Developer', months: 58, skills: [['.NET', 4.5], ['C#', 4.5], ['SQL Server', 4], ['Angular', 2], ['Azure', 1.5]],
         education: [{ degree: 'B.Tech, Computer Science', institute: 'JNTU Hyderabad', year: '2020' }],
         work: [{ employer: 'Orbit Tech Labs', role: '.NET Developer', from: '2020-08', to: 'Present' }],
         projects: [{ name: 'Loan origination system', description: 'ASP.NET Core APIs and Angular front end for a housing finance company, with maker-checker workflows.', technologies: ['.NET', 'C#', 'SQL Server', 'Angular'] }, { name: 'Plant maintenance tracker', description: 'Work orders, spares inventory and preventive maintenance schedules.', technologies: ['.NET', 'SQL Server', 'Azure'] }] },
-      { name: 'Suresh Babu', email: 'suresh.b@orbit.example.com', mobile: '+91 96000 33012', role: 'Python Developer', months: 46, skills: [['Python', 4], ['Django', 3], ['PostgreSQL', 3], ['Docker', 2], ['Data Engineering', 1]],
+      { name: 'Suresh Babu', email: 'suresh.b@orbit.example.com', role: 'Python Developer', months: 46, skills: [['Python', 4], ['Django', 3], ['PostgreSQL', 3], ['Docker', 2], ['Data Engineering', 1]],
         education: [{ degree: 'M.Sc., Computer Science', institute: 'Osmania University', year: '2021' }],
         work: [{ employer: 'Orbit Tech Labs', role: 'Python Developer', from: '2021-03', to: 'Present' }],
         projects: [{ name: 'Vendor onboarding portal', description: 'Django application for KYC document collection and approval workflows.', technologies: ['Python', 'Django', 'PostgreSQL'] }, { name: 'Sales reporting pipeline', description: 'Nightly ETL from SAP exports to a reporting database with pandas and Airflow.', technologies: ['Python', 'Data Engineering', 'PostgreSQL'] }] },
-      { name: 'Neha Gupta', email: 'neha.g@orbit.example.com', mobile: '+91 96000 33013', role: 'QA Automation Engineer', months: 70, skills: [['QA Automation', 5.5], ['Selenium', 5], ['Playwright', 2], ['Java', 4], ['JavaScript', 2]],
+      { name: 'Neha Gupta', email: 'neha.g@orbit.example.com', role: 'QA Automation Engineer', months: 70, skills: [['QA Automation', 5.5], ['Selenium', 5], ['Playwright', 2], ['Java', 4], ['JavaScript', 2]],
         education: [{ degree: 'B.E., Electronics and Communication', institute: 'VTU', year: '2018' }],
         work: [{ employer: 'Orbit Tech Labs', role: 'QA Automation Engineer', from: '2019-04', to: 'Present' }, { employer: 'TestWorks', role: 'QA Engineer', from: '2018-07', to: '2019-03' }],
         projects: [{ name: 'Banking regression suite', description: '1,200-case Selenium suite with parallel runs in Jenkins, cutting regression time from 3 days to 4 hours.', technologies: ['Selenium', 'Java', 'CI/CD'] }, { name: 'Mobile banking API tests', description: 'REST-assured API suite integrated into the release pipeline.', technologies: ['Java', 'QA Automation'] }] },
-      { name: 'Mohammed Irfan', email: 'irfan.m@orbit.example.com', mobile: '+91 96000 33014', role: 'DevOps Engineer', months: 54, skills: [['AWS', 4], ['Docker', 4], ['Kubernetes', 3], ['Terraform', 3], ['Linux', 5]],
+      { name: 'Mohammed Irfan', email: 'irfan.m@orbit.example.com', role: 'DevOps Engineer', months: 54, skills: [['AWS', 4], ['Docker', 4], ['Kubernetes', 3], ['Terraform', 3], ['Linux', 5]],
         education: [{ degree: 'B.Tech, Computer Science', institute: 'Anna University', year: '2020' }],
         work: [{ employer: 'Orbit Tech Labs', role: 'DevOps Engineer', from: '2020-09', to: 'Present' }],
         projects: [{ name: 'Cloud migration for a manufacturer', description: 'Moved 30 workloads from on-prem VMs to AWS ECS with Terraform, cutting hosting cost by a third.', technologies: ['AWS', 'Terraform', 'Docker'] }, { name: 'CI/CD platform', description: 'GitHub Actions pipelines with environment promotion and automated rollbacks.', technologies: ['CI/CD', 'Kubernetes'] }] },
-      { name: 'Pooja Iyer', email: 'pooja.i@orbit.example.com', mobile: '+91 96000 33015', role: 'Senior Angular Developer', months: 78, skills: [['Angular', 6], ['TypeScript', 6], ['RxJS', 5], ['Node.js', 2], ['CSS', 6]],
+      { name: 'Pooja Iyer', email: 'pooja.i@orbit.example.com', role: 'Senior Angular Developer', months: 78, skills: [['Angular', 6], ['TypeScript', 6], ['RxJS', 5], ['Node.js', 2], ['CSS', 6]],
         education: [{ degree: 'B.E., Computer Science', institute: 'Anna University', year: '2018' }],
         work: [{ employer: 'Orbit Tech Labs', role: 'Senior Angular Developer', from: '2018-07', to: 'Present' }],
         projects: [{ name: 'Treasury management console', description: 'Angular front end for a bank treasury desk with real-time rate feeds and audit trails.', technologies: ['Angular', 'RxJS', 'WebSocket'] }, { name: 'HR self-service portal', description: 'Leave, payroll and appraisal modules used by 8,000 employees.', technologies: ['Angular', 'TypeScript'] }] },
     ],
   },
   {
-    name: 'Sunrise Infotech', contact: 'Deepak Malhotra', email: 'deepak@sunrise.example.com', phone: '+91 95000 44004', website: 'https://sunrise.example.com', location: 'Jaipur, Rajasthan', teamSize: '11-50', years: 3,
+    name: 'Sunrise Infotech', contact: 'Deepak Malhotra', email: 'deepak@sunrise.example.com', website: 'https://sunrise.example.com', location: 'Jaipur, Rajasthan', teamSize: '11-50', years: 3,
     about: 'Sunrise Infotech is a young services company working on web applications in React and Node.js.',
     technologies: ['React', 'Node.js'], status: 'pending', verified: false,
     devs: [
-      { name: 'Ankit Sharma', email: 'ankit.s@sunrise.example.com', mobile: '+91 95000 44011', role: 'React Developer', months: 14, skills: [['React', 1], ['JavaScript', 1.5], ['Node.js', 0.5]],
+      { name: 'Ankit Sharma', email: 'ankit.s@sunrise.example.com', role: 'React Developer', months: 14, skills: [['React', 1], ['JavaScript', 1.5], ['Node.js', 0.5]],
         education: [{ degree: 'B.Tech, Computer Science', institute: 'Rajasthan Technical University', year: '2024' }],
         work: [{ employer: 'Sunrise Infotech', role: 'React Developer', from: '2024-07', to: 'Present' }],
         projects: [{ name: 'Restaurant ordering site', description: 'Menu, cart and order tracking for a restaurant chain.', technologies: ['React', 'Node.js'] }] },
@@ -147,25 +149,26 @@ async function seedDemo() {
 
   // Clients
   const clients = [
-    { name: 'Rahul Bansal', email: 'rahul@client.example.com', phone: '+91 99000 55001', company: 'Bansal Retail Pvt Ltd' },
-    { name: 'Fatima Khan', email: 'fatima@client.example.com', phone: '+91 99000 55002', company: null },
+    { name: 'Rahul Bansal', email: 'rahul@client.example.com', company: 'Bansal Retail Pvt Ltd' },
+    { name: 'Fatima Khan', email: 'fatima@client.example.com', company: null },
   ];
   const clientIds: string[] = [];
   for (const c of clients) {
-    const u = await one(`INSERT INTO users(email, password_hash, role, name, phone) VALUES ($1,$2,'client',$3,$4) RETURNING id`, [c.email, pw, c.name, c.phone]);
+    const u = await one(`INSERT INTO users(email, password_hash, role, name) VALUES ($1,$2,'client',$3) RETURNING id`, [c.email, pw, c.name]);
     await q('INSERT INTO clients(user_id, company_name) VALUES ($1,$2)', [u!.id, c.company]);
     clientIds.push(u!.id);
   }
 
   const devIds: Record<string, string> = {};
   for (const co of DEMO_COMPANIES) {
-    const owner = await one(`INSERT INTO users(email, password_hash, role, name, phone) VALUES ($1,$2,'company',$3,$4) RETURNING id`, [co.email, pw, co.contact, co.phone]);
+    const owner = await one(`INSERT INTO users(email, password_hash, role, name) VALUES ($1,$2,'company',$3) RETURNING id`, [co.email, pw, co.contact]);
     const company = await one(
-      `INSERT INTO companies(owner_user_id, name, slug, contact_person, work_email, phone, about, website, location, team_size, technologies, years_in_business, status, verified, approved_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, CASE WHEN $13='approved' THEN now() - interval '60 days' ELSE NULL END) RETURNING id`,
-      [owner!.id, co.name, slugify(co.name), co.contact, co.email, co.phone, co.about, co.website, co.location, co.teamSize, co.technologies, co.years, co.status, co.verified],
+      `INSERT INTO companies(owner_user_id, name, slug, contact_person, work_email, about, website, location, team_size, technologies, years_in_business, status, verified, approved_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $12='approved' THEN now() - interval '60 days' ELSE NULL END) RETURNING id`,
+      [owner!.id, co.name, slugify(co.name), co.contact, co.email, co.about, co.website, co.location, co.teamSize, co.technologies, co.years, co.status, co.verified],
     );
     const cid = company!.id;
+    await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'owner') ON CONFLICT DO NOTHING`, [cid, owner!.id]);
     for (const d of co.devs) {
       const skills: { skillId: number | null; name: string; years: number }[] = [];
       const ids: number[] = [];
@@ -174,11 +177,16 @@ async function seedDemo() {
         if (r) { ids.push(r.id); skills.push({ skillId: r.id, name: r.name, years }); } else skills.push({ skillId: null, name, years });
       }
       const row = await one(
-        `INSERT INTO developers(company_id, peid, name, mobile, email, role_title, exp_months, skills, skill_ids, education, work_experience, projects, resume_key)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-        [cid, d.peid ?? null, d.name, d.mobile, d.email, d.role, d.months, JSON.stringify(skills), ids, JSON.stringify(d.education), JSON.stringify(d.work), JSON.stringify(d.projects), `resumes/demo/${slugify(d.name)}.pdf`],
+        `INSERT INTO developers(company_id, peid, name, email, role_title, exp_months, skills, skill_ids, education, work_experience, projects, resume_key)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        [cid, d.peid ?? null, d.name, d.email, d.role, d.months, JSON.stringify(skills), ids, JSON.stringify(d.education), JSON.stringify(d.work), JSON.stringify(d.projects), `resumes/demo/${slugify(d.name)}.pdf`],
       );
       await q('UPDATE developers SET profile_complete=$2 WHERE id=$1', [row!.id, developerComplete(row)]);
+      const di = Object.keys(devIds).length;
+      await q(
+        `UPDATE developers SET available_from=$2, engagement=$3, rate_monthly_paise=$4, rate_hourly_paise=$5, verified=$6 WHERE id=$1`,
+        [row!.id, new Date(Date.now() + (di % 4) * 7 * 86400000), di % 3 === 0 ? 'both' : 'full-time', (90000 + Math.round(d.months / 12) * 25000) * 100, (600 + Math.round(d.months / 12) * 150) * 100, co.verified && di % 2 === 0],
+      );
       await refreshSearchVector(row!.id);
       devIds[d.name] = row!.id;
     }
@@ -186,7 +194,7 @@ async function seedDemo() {
       // Buy slots (mock payment) and list every developer.
       const order = await createSlotOrder(cid, co.devs.length + 1);
       await markOrderPaid(order.razorpay_order_id, `pay_seed_${cid.slice(0, 8)}`);
-      for (const d of co.devs) await listDeveloper(cid, devIds[d.name]);
+      for (const d of co.devs) { await listDeveloper(cid, devIds[d.name]); await activateSlot(cid, devIds[d.name]); }
     }
     await recomputeCompany(cid);
   }
@@ -214,10 +222,64 @@ async function seedDemo() {
   await recomputeCompany(nimbus!.id);
   await recomputeCompany(orbit!.id);
   await q(`INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2), ($1,$3)`, [clientIds[0], devIds['Rohit Verma'], devIds['Pooja Iyer']]);
+  // Rahul's shortlist: Nimbus approved his request for Rohit (he can see the company); Orbit has not answered for Pooja yet.
+  await q(`INSERT INTO detail_requests(client_user_id, developer_id, company_id, status, decided_at) SELECT $1, $2, company_id, 'approved', now() - interval '2 days' FROM developers WHERE id=$2`, [clientIds[0], devIds['Rohit Verma']]);
+  await q(`INSERT INTO detail_requests(client_user_id, developer_id, company_id) SELECT $1, $2, company_id FROM developers WHERE id=$2`, [clientIds[0], devIds['Pooja Iyer']]);
   await q(`INSERT INTO saved_searches(client_user_id, kind, query, parsed) VALUES ($1,'text','Hire Angular developer 4 years','{"role":"Angular developer","minYears":4}')`, [clientIds[0]]);
 
+  // A requirement from Fatima with one proposal from Orbit.
+  const reqSkill = await resolveSkill('QA Automation');
+  const req = await one(
+    `INSERT INTO requirements(client_user_id, title, description, skills, skill_ids, min_years, budget_paise, engagement, start_date, duration_months)
+     VALUES ($1,'QA automation engineer for a 3-month regression project','We need one QA automation engineer to build a Playwright regression suite for a banking web app. Remote, IST hours, 3 months with possible extension.', $2, $3, 3, 15000000, 'full-time', now()::date + 14, 3) RETURNING id`,
+    [clientIds[1], ['QA Automation', 'Playwright'], reqSkill ? [reqSkill.id] : []],
+  );
+  await q(`INSERT INTO proposals(requirement_id, company_id, developer_id, sent_by, message, rate_paise, available_from) VALUES ($1,$2,$3,$4,'Neha has built two banking regression suites and can start in two weeks.', 14500000, now()::date + 14)`, [req!.id, orbit!.id, devIds['Neha Gupta'], orbit!.owner_user_id]);
+
+  await seedBlog();
   console.log(`[seed] demo companies: ${DEMO_COMPANIES.map((c) => `${c.email}`).join(', ')} (password ${DEMO_PASSWORD})`);
   console.log(`[seed] demo clients: ${clients.map((c) => c.email).join(', ')} (password ${DEMO_PASSWORD})`);
+}
+
+async function seedBlog() {
+  const admin = await one('SELECT id, name FROM users WHERE email=$1', [ADMIN_EMAIL]);
+  const catIds: Record<string, number> = {};
+  for (const c of BLOG_CATEGORIES) {
+    const r = await one(`INSERT INTO blog_categories(name, slug, description, sort_order) VALUES ($1,$2,$3,$4) ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name RETURNING id`, [c.name, c.slug, c.description, c.sort]);
+    catIds[c.slug] = r!.id;
+  }
+  const sources = ['google', 'google', 'google', 'direct', 'whatsapp', 'linkedin', 'direct', 'other'];
+  const devices = ['mobile', 'mobile', 'desktop', 'desktop', 'tablet'];
+  const cities: [string, string][] = [['IN', 'Pune'], ['IN', 'Bengaluru'], ['IN', 'Hyderabad'], ['IN', 'Jaipur'], ['IN', 'Mumbai'], ['AE', 'Dubai'], ['IN', 'Delhi']];
+  for (const [i, p] of BLOG_POSTS.entries()) {
+    const html = cleanHtml(p.body);
+    const text = htmlToText(html);
+    const row = await one(
+      `INSERT INTO blog_posts(title, slug, excerpt, body_html, body_text, category_id, tags, author_user_id, author_name, status, published_at, reading_minutes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'published', now() - ($10 || ' days')::interval, $11) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [p.title, slugify(p.title), p.excerpt, html, text, catIds[p.category], p.tags, admin?.id ?? null, p.author, String(p.daysAgo), readingMinutes(text)],
+    );
+    if (!row) continue;
+    await refreshBlogSearch(row.id);
+    // Views spread over the days since publishing, so the analytics graph has something to show.
+    let n = 0;
+    for (let d = p.daysAgo; d >= 0; d--) {
+      const perDay = 3 + ((i * 7 + d * 3) % 6);
+      for (let k = 0; k < perDay; k++) {
+        n++;
+        const idx = (d * 5 + k + i) % sources.length;
+        const [country, city] = cities[(d + k + i) % cities.length];
+        const read = 20 + ((d * 13 + k * 29) % 220);
+        const scroll = Math.min(100, 20 + ((d * 17 + k * 23) % 90));
+        await q(
+          `INSERT INTO blog_views(post_id, visitor_hash, is_unique_day, source, referrer_host, device, country, city, read_seconds, scroll_percent, completed, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() - ($12 || ' days')::interval - ($13 || ' minutes')::interval)`,
+          [row.id, `seed-${i}-${d}-${k}`, k % 4 !== 3, sources[idx], sources[idx] === 'google' ? 'www.google.com' : sources[idx] === 'linkedin' ? 'www.linkedin.com' : null, devices[(d + k) % devices.length], country, city, read, scroll, scroll >= 90, String(d), String(k * 37)],
+        );
+      }
+    }
+    await q('UPDATE blog_posts SET view_count=$2 WHERE id=$1', [row.id, n]);
+  }
 }
 
 export async function seedAll(demo = process.env.SEED_DEMO !== 'false') {

@@ -1,5 +1,7 @@
 import cron from 'node-cron';
 import { processDueSlots } from '../services/billing';
+import { publishDuePosts } from '../services/blog';
+import { sendSearchAlerts } from '../services/alerts';
 
 /**
  * Background jobs. The refund job is safe to run as often as you like: every slot is
@@ -15,5 +17,14 @@ export function startJobs() {
       console.error('[jobs] processDueSlots failed', e);
     }
   });
-  console.log('[jobs] refund job scheduled every 15 minutes');
+  cron.schedule('*/5 * * * *', async () => {
+    try { await publishDuePosts(); } catch (e) { console.error('[jobs] publishDuePosts failed', e); }
+  });
+  cron.schedule('0 9 * * *', async () => {
+    try {
+      const r = await sendSearchAlerts();
+      if (r.sent) console.log(`[jobs] search alerts sent=${r.sent}`);
+    } catch (e) { console.error('[jobs] sendSearchAlerts failed', e); }
+  });
+  console.log('[jobs] refund job every 15 minutes, scheduled posts every 5 minutes, search alerts daily at 09:00');
 }

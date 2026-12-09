@@ -8,12 +8,12 @@ export default async function AdminReviews({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const status = sp.status ?? 'pending';
   const d = await api<any>(`/api/admin/reviews?status=${status === 'all' ? '' : status}`);
-  const tabs = ['pending', 'approved', 'reported', 'removed', 'all'];
+  const tabs = ['pending', 'removal', 'approved', 'reported', 'removed', 'all'];
   return (
     <>
       <div className="page-head"><div><h1>Reviews</h1><p>Only clients who actually chatted with a company can leave a review. Approve them before they show on the company page.</p></div></div>
       <div className="subtabs" style={{ marginBottom: 14 }}>
-        {tabs.map((t) => <Link key={t} href={`/admin/reviews?status=${t}`} className={status === t ? 'active' : ''}>{t}</Link>)}
+        {tabs.map((t) => <Link key={t} href={`/admin/reviews?status=${t}`} className={status === t ? 'active' : ''}>{t === 'removal' ? 'removal requests' : t}</Link>)}
       </div>
       <div className="stack">
         {d.reviews.map((r: any) => (
@@ -27,6 +27,11 @@ export default async function AdminReviews({ searchParams }: { searchParams: Pro
               <StatusBadge status={r.status} />
             </div>
             <p style={{ whiteSpace: 'pre-wrap' }}>{r.body}</p>
+            {r.removalRequested && (
+              <div className="notice" style={{ marginBottom: 12 }}>
+                <strong>The company asked us to remove this review:</strong> {r.removalReason}
+              </div>
+            )}
             {r.reports.length > 0 && (
               <div className="notice" style={{ marginBottom: 12 }}>
                 <strong>Reported by the company:</strong>
@@ -36,7 +41,7 @@ export default async function AdminReviews({ searchParams }: { searchParams: Pro
             <div className="actions">
               {r.status !== 'approved' && <ActionButton path={`/api/admin/reviews/${r.id}/status`} body={{ status: 'approved' }} label="Approve" className="btn btn-primary btn-sm" />}
               {r.status !== 'removed' && <ActionButton path={`/api/admin/reviews/${r.id}/status`} body={{ status: 'removed' }} label="Remove" confirm="Confirm remove" />}
-              {r.status === 'approved' && r.reports.some((x: any) => !x.resolved) && <ActionButton path={`/api/admin/reviews/${r.id}/status`} body={{ status: 'approved' }} label="Keep and close report" />}
+              {r.status === 'approved' && (r.removalRequested || r.reports.some((x: any) => !x.resolved)) && <ActionButton path={`/api/admin/reviews/${r.id}/status`} body={{ status: 'approved' }} label="Keep review" />}
             </div>
           </article>
         ))}

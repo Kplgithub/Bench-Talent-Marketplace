@@ -1,18 +1,35 @@
+import { profileScore } from './company';
 import type { Viewer } from '@benchhire/shared';
 import { q } from '../lib/db';
 
 /** Fields a visitor may see. Everything else is removed in the API, not only hidden in the page. */
+export function availabilityOf(d: any) {
+  return {
+    availableFrom: d.available_from ?? null,
+    engagement: d.engagement ?? 'full-time',
+    availableNow: !d.available_from || new Date(d.available_from).getTime() <= Date.now(),
+  };
+}
+
+export function ratesOf(d: any) {
+  return { monthlyPaise: d.rate_monthly_paise ?? null, hourlyPaise: d.rate_hourly_paise ?? null };
+}
+
 export function devForVisitor(d: any, matchPercent?: number) {
   return {
     id: d.id,
     name: d.name,
     expMonths: d.exp_months,
     skills: (d.skills ?? []).map((s: any) => ({ name: s.name, years: s.years })),
+    verified: !!d.verified,
+    featured: !!d.featured,
+    availability: availabilityOf(d),
+    rates: ratesOf(d),
     ...(matchPercent !== undefined ? { matchPercent } : {}),
   };
 }
 
-export function devForClient(d: any, company: any, matchPercent?: number) {
+export function devForClient(d: any, company: any, matchPercent?: number, revealed = true) {
   return {
     ...devForVisitor(d, matchPercent),
     platformId: d.platform_id,
@@ -22,9 +39,13 @@ export function devForClient(d: any, company: any, matchPercent?: number) {
     workExperience: d.work_experience ?? [],
     projects: d.projects ?? [],
     status: d.status,
-    company: company
-      ? { id: company.id, name: company.name, slug: company.slug, contactPerson: company.contact_person, ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified }
-      : null,
+    skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
+    companyRevealed: revealed,
+    company: !company
+      ? null
+      : !revealed
+        ? { ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) }
+        : { id: company.id, name: company.name, slug: company.slug, contactPerson: company.contact_person, ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) },
   };
 }
 
@@ -34,7 +55,6 @@ export function devForOwner(d: any) {
     platformId: d.platform_id,
     peid: d.peid,
     name: d.name,
-    mobile: d.mobile,
     email: d.email,
     roleTitle: d.role_title,
     expMonths: d.exp_months,
@@ -44,7 +64,13 @@ export function devForOwner(d: any) {
     projects: d.projects ?? [],
     hasResume: !!d.resume_key,
     status: d.status,
+    verified: !!d.verified,
+    availability: availabilityOf(d),
+    rates: ratesOf(d),
+    skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
     profileComplete: d.profile_complete,
+    featuredUntil: d.featured_until && new Date(d.featured_until).getTime() > Date.now() ? d.featured_until : null,
+    profileScore: d.company_completeness !== undefined ? profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }) : undefined,
     peidInvitedAt: d.peid_invited_at,
     hiredAt: d.hired_at,
     createdAt: d.created_at,
@@ -53,9 +79,9 @@ export function devForOwner(d: any) {
   };
 }
 
-export function serializeDeveloper(viewer: Viewer, d: any, company: any, opts: { isOwner: boolean; matchPercent?: number }) {
+export function serializeDeveloper(viewer: Viewer, d: any, company: any, opts: { isOwner: boolean; matchPercent?: number; revealed?: boolean }) {
   if (opts.isOwner) return devForOwner(d);
-  if (viewer === 'client' || viewer === 'admin') return devForClient(d, company, opts.matchPercent);
+  if (viewer === 'client' || viewer === 'admin') return devForClient(d, company, opts.matchPercent, viewer === 'admin' || (opts.revealed ?? false));
   return devForVisitor(d, opts.matchPercent);
 }
 

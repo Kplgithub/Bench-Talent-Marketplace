@@ -45,6 +45,64 @@ export async function createClientHireOrder(clientUserId: string, developerId: s
   return o;
 }
 
+export async function createScreeningOrder(clientUserId: string, developerId: string, focus: string | null) {
+  const b = await getBilling();
+  if (!b.screeningEnabled) throw forbidden('Screening is not available right now.');
+  if (!b.screeningPricePaise || b.screeningPricePaise <= 0) throw badRequest('The screening price has not been set up yet.');
+  const rp = await razorpay.createOrder(b.screeningPricePaise, `scr-${clientUserId.slice(0, 8)}-${Date.now()}`, { clientUserId, developerId, purpose: 'screening' });
+  const o = await one(
+    `INSERT INTO orders(client_user_id, developer_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id)
+     VALUES ($1,$2,'screening',0,$3,$3,$4) RETURNING *`,
+    [clientUserId, developerId, b.screeningPricePaise, rp.id],
+  );
+  await q(`INSERT INTO screenings(client_user_id, developer_id, order_id, focus) VALUES ($1,$2,$3,$4)`, [clientUserId, developerId, o.id, focus]);
+  return o;
+}
+
+function withTax(base: number, gst: number) { return base + Math.round((base * gst) / 100); }
+
+/** Per-developer featured listing: that developer moves above similar matches for featuredDays. */
+export async function createDeveloperFeaturedOrder(companyId: string, developerId: string) {
+  const b = await getBilling();
+  if (b.featuredPricePaise <= 0) throw badRequest('Featured listing is not available at the moment.');
+  const d = await one(`SELECT id FROM developers WHERE id=$1 AND company_id=$2 AND status='listed'`, [developerId, companyId]);
+  if (!d) throw badRequest('Only a listed developer of your company can be featured.');
+  const amount = withTax(b.featuredPricePaise, b.gstPercent);
+  const rp = await razorpay.createOrder(amount, `dfeat-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, developerId, purpose: 'dev_featured', days: String(b.featuredDays) });
+  return one(
+    `INSERT INTO orders(company_id, developer_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id, featured_days)
+     VALUES ($1,$2,'dev_featured',0,$3,$4,$5,$6) RETURNING *`,
+    [companyId, developerId, b.featuredPricePaise, amount, rp.id, b.featuredDays],
+  );
+}
+
+/** One-time company verification fee, set by the admin. The company uploads documents after paying. */
+export async function createVerificationOrder(companyId: string) {
+  const b = await getBilling();
+  const price = b.verificationPricePaise ?? 0;
+  if (price <= 0) throw badRequest('Verification is free. Upload your documents directly.');
+  const amount = withTax(price, b.gstPercent);
+  const rp = await razorpay.createOrder(amount, `ver-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, purpose: 'verification' });
+  return one(
+    `INSERT INTO orders(company_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id)
+     VALUES ($1,'verification',0,$2,$3,$4) RETURNING *`,
+    [companyId, price, amount, rp.id],
+  );
+}
+
+export async function createFeaturedOrder(companyId: string) {
+  const b = await getBilling();
+  if (b.featuredPricePaise <= 0) throw badRequest('Featured listing is not available at the moment.');
+  const amount = b.featuredPricePaise + Math.round((b.featuredPricePaise * b.gstPercent) / 100);
+  const rp = await razorpay.createOrder(amount, `feat-${companyId.slice(0, 8)}-${Date.now()}`, { companyId, purpose: 'featured', days: String(b.featuredDays) });
+  const o = await one(
+    `INSERT INTO orders(company_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id, featured_days)
+     VALUES ($1,'featured',0,$2,$3,$4,$5) RETURNING *`,
+    [companyId, b.featuredPricePaise, amount, rp.id, b.featuredDays],
+  );
+  return o;
+}
+
 async function nextInvoiceNumber(c: PoolClient) {
   const r = await c.query(`SELECT nextval('invoice_seq') AS n`);
   const y = new Date().getFullYear();
@@ -69,6 +127,15 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
          SELECT $1, $2, $3 FROM generate_series(1, $4)`,
         [o.company_id, o.id, o.unit_price_paise, o.slots],
       );
+    } else if (o.purpose === 'featured') {
+      // Extends an existing featured period instead of overlapping it.
+      await c.query(`UPDATE companies SET featured_until = GREATEST(COALESCE(featured_until, now()), now()) + make_interval(days => $2) WHERE id=$1`, [o.company_id, o.featured_days ?? 30]);
+    } else if (o.purpose === 'dev_featured') {
+      await c.query(`UPDATE developers SET featured_until = GREATEST(COALESCE(featured_until, now()), now()) + make_interval(days => $2) WHERE id=$1`, [o.developer_id, o.featured_days ?? 30]);
+    } else if (o.purpose === 'verification') {
+      await c.query(`UPDATE companies SET verification_paid_at=now() WHERE id=$1`, [o.company_id]);
+    } else if (o.purpose === 'screening') {
+      await c.query(`UPDATE screenings SET status='paid', paid_at=now() WHERE order_id=$1`, [o.id]);
     } else {
       await c.query(`UPDATE client_hires SET status='paid' WHERE order_id=$1`, [o.id]);
     }
@@ -85,7 +152,15 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     const lines =
       o.purpose === 'slots'
         ? [{ description: `Developer listing slot, 1 month`, quantity: o.slots, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise * o.slots }]
-        : [{ description: 'Developer hire charge', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }];
+        : o.purpose === 'dev_featured'
+          ? [{ description: `Featured developer, ${o.featured_days ?? 30} days`, quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
+          : o.purpose === 'verification'
+            ? [{ description: 'Company verification', quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
+        : o.purpose === 'screening'
+          ? [{ description: 'Developer screening with video', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }]
+          : o.purpose === 'featured'
+          ? [{ description: `Featured listing, ${o.featured_days ?? 30} days`, quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
+          : [{ description: 'Developer hire charge', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }];
     const subtotal = lines.reduce((a, l) => a + l.totalPaise, 0);
     const inv = (
       await c.query(
@@ -97,14 +172,15 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     await c.query(
       `INSERT INTO ledger_entries(company_id, client_user_id, kind, amount_paise, order_id, note)
        VALUES ($1,$2,'payment',$3,$4,$5) ON CONFLICT DO NOTHING`,
-      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : 'Hire charge'],
+      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : o.purpose === 'featured' ? 'Featured listing' : o.purpose === 'screening' ? 'Screening' : o.purpose === 'dev_featured' ? 'Featured developer' : o.purpose === 'verification' ? 'Company verification' : 'Hire charge'],
     );
     return { alreadyPaid: false, order: o, invoice: inv };
   });
 
   if (!result.alreadyPaid && result.order.company_id) {
     const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [result.order.company_id]);
-    if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number });
+    if (co && result.order.purpose === 'featured') sendLater('featured_activated', co.email, { name: co.owner_name, companyName: co.name, days: result.order.featured_days ?? 30, amount: formatINR(result.order.amount_paise), invoiceNumber: result.invoice.number });
+    else if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number });
   }
   return { alreadyPaid: result.alreadyPaid, orderId: result.order.id };
 }
@@ -128,31 +204,35 @@ export async function slotSummary(companyId: string) {
   return { available: Number(r?.available ?? 0), active: Number(r?.active ?? 0), total: Number(r?.total ?? 0) };
 }
 
-/**
- * Lists a developer by using one available slot. The month starts now.
- * Blocked when the company has no free slot left.
- */
+/** Listing is free: the developer shows up in search. Payment happens when the company approves a client's request. */
 export async function listDeveloper(companyId: string, developerId: string) {
+  const dev = await one('SELECT status FROM developers WHERE id=$1 AND company_id=$2', [developerId, companyId]);
+  if (!dev) throw notFound('Developer not found.');
+  if (dev.status === 'removed') throw badRequest('This developer was removed.');
+  if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
+  await q(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
+  await recomputeCompany(companyId);
+}
+
+/**
+ * Starts the paid month for a developer by using one available slot. Does nothing when the month is already running
+ * (a second client asking for the same developer does not cost again). Throws 402 when the company has no free slot.
+ */
+export async function activateSlot(companyId: string, developerId: string) {
   const b = await getBilling();
   await tx(async (c) => {
     const dev = (await c.query('SELECT * FROM developers WHERE id=$1 AND company_id=$2 FOR UPDATE', [developerId, companyId])).rows[0];
     if (!dev) throw notFound('Developer not found.');
-    if (dev.status === 'removed') throw badRequest('This developer was removed.');
-    if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
     const active = (await c.query(`SELECT id FROM slots WHERE developer_id=$1 AND status='active'`, [developerId])).rows[0];
-    if (active) {
-      await c.query(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
-      return;
-    }
+    if (active) return;
     const slot = (
       await c.query(`SELECT id FROM slots WHERE company_id=$1 AND status='available' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, [companyId])
     ).rows[0];
-    if (!slot) throw new HttpError(402, 'You have used all your developer slots. Buy more slots in the Billing tab to list this developer.', 'no_slots');
+    if (!slot) throw new HttpError(402, 'Pay for this developer to approve the request.', 'payment_required');
     await c.query(
       `UPDATE slots SET status='active', developer_id=$2, starts_at=now(), ends_at=now() + make_interval(days => $3) WHERE id=$1`,
       [slot.id, developerId, b.listingDays],
     );
-    await c.query(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
   });
   await recomputeCompany(companyId);
 }

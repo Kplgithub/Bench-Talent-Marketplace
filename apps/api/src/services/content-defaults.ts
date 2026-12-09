@@ -233,6 +233,7 @@ export const DEFAULT_FOOTER = {
     ] },
     { title: 'Company', links: [
       { label: 'About', href: '/about' },
+      { label: 'Blog', href: '/blog' },
       { label: 'Contact', href: '/contact' },
     ] },
     { title: 'Legal', links: [
@@ -317,6 +318,24 @@ export const DEFAULT_EMAIL_TEMPLATES: { key: string; name: string; subject: stri
     placeholders: ['name', 'companyName', 'rating'],
   },
 ];
+
+export const DEFAULT_EMAIL_TEMPLATES_V2: typeof DEFAULT_EMAIL_TEMPLATES = [
+  { key: 'search_alert', name: 'Saved search alert', subject: 'New developers match {{query}}', body: 'Hi {{name}},\n\n{{count}} new developer(s) listed since your last alert match {{query}}:\n\n{{developers}}\n\nRun the search again: {{searchUrl}}\n\nYou get this email because alerts are on for this saved search. Turn them off from Saved searches in your account.\n\nThe {{siteName}} team', placeholders: ['name', 'query', 'count', 'developers', 'searchUrl'] },
+  { key: 'offer_received', name: 'Offer received (company)', subject: '{{clientName}} sent an offer for {{developerName}}', body: 'Hi {{name}},\n\n{{clientName}} has sent an offer for {{developerName}}: start {{startDate}}, {{duration}} month(s). Open the conversation to accept or decline it. Accepting marks the developer as hired.\n\n{{threadUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'clientName', 'developerName', 'startDate', 'duration', 'threadUrl'] },
+  { key: 'offer_accepted', name: 'Offer accepted (client)', subject: 'Your offer for {{developerName}} was accepted', body: 'Hi {{name}},\n\nGood news: the company accepted your offer for {{developerName}}. {{note}}\n\nThe developer is now marked as hired. Agree the paperwork with the company in the chat:\n{{threadUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'developerName', 'note', 'threadUrl'] },
+  { key: 'offer_rejected', name: 'Offer declined (client)', subject: 'Your offer for {{developerName}} was declined', body: 'Hi {{name}},\n\nThe company declined your offer for {{developerName}}. {{note}}\n\nYou can send a new offer from the chat or look at other developers:\n{{threadUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'developerName', 'note', 'threadUrl'] },
+  { key: 'requirement_posted', name: 'New requirement (company)', subject: 'A client needs: {{title}}', body: 'Hi {{name}},\n\nA client posted a requirement that matches developers on {{companyName}}\'s bench.\n\n{{title}}\nSkills: {{skills}}\n\nSend a proposal with one of your developers:\n{{url}}\n\nThe {{siteName}} team', placeholders: ['name', 'companyName', 'title', 'skills', 'url'] },
+  { key: 'proposal_received', name: 'Proposal received (client)', subject: '{{companyName}} proposed {{developerName}} for {{title}}', body: 'Hi {{name}},\n\n{{companyName}} has proposed {{developerName}} for your requirement "{{title}}".\n\nSee the proposal, shortlist the developer or start a chat:\n{{url}}\n\nThe {{siteName}} team', placeholders: ['name', 'companyName', 'developerName', 'title', 'url'] },
+  { key: 'team_invite', name: 'Team member invite', subject: '{{inviterName}} added you to {{companyName}} on {{siteName}}', body: 'Hi {{name}},\n\n{{inviterName}} added you to the {{companyName}} account on {{siteName}}. Set your password to start:\n\n{{setPasswordUrl}}\n\nThe link works for 7 days.\n\nThe {{siteName}} team', placeholders: ['name', 'inviterName', 'companyName', 'setPasswordUrl'] },
+  { key: 'featured_activated', name: 'Featured listing activated', subject: '{{companyName}} is now featured for {{days}} days', body: 'Hi {{name}},\n\nThanks for your payment of {{amount}} (invoice {{invoiceNumber}}). {{companyName}} now appears above other companies in search results and on the companies page for {{days}} days.\n\nThe {{siteName}} team', placeholders: ['name', 'companyName', 'days', 'amount', 'invoiceNumber'] },
+  { key: 'company_verified', name: 'Company verified', subject: '{{companyName}} is now verified', body: 'Hi {{name}},\n\nOur team has checked your documents and {{companyName}} now carries the Verified mark on the platform.\n\nThe {{siteName}} team', placeholders: ['name', 'companyName'] },
+  { key: 'review_request', name: 'Review request (client)', subject: '{{companyName}} would like your review', body: 'Hi {{name}},\n\n{{companyName}} has marked {{developerName}} as hired. Thank you for choosing them! Could you share a short review of your experience (1 to 5 stars and a few words)?\n\nLeave your review: {{reviewUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'companyName', 'developerName', 'reviewUrl'] },
+  { key: 'details_requested', name: 'Details requested (company)', subject: '{{clientName}} wants to know more about {{developerName}}', body: 'Hi {{name}},\n\n{{clientName}} from {{clientCompany}} shortlisted {{developerName}} and asked for your details.\n\nApprove or decline here: {{requestsUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'clientName', 'clientCompany', 'developerName', 'requestsUrl'] },
+  { key: 'details_approved', name: 'Details approved (client)', subject: '{{companyName}} approved your request for {{developerName}}', body: 'Hi {{name}},\n\n{{companyName}} approved your request. You can now see the company name and contact for {{developerName}}.\n\nOpen your shortlist: {{shortlistUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'companyName', 'developerName', 'shortlistUrl'] },
+  { key: 'details_declined', name: 'Details declined (client)', subject: 'Your request for {{developerName}} was declined', body: 'Hi {{name}},\n\nThe company declined your request for {{developerName}}. There are many more developers on the bench; keep searching.\n\n{{shortlistUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'developerName', 'shortlistUrl'] },
+  { key: 'screening_ready', name: 'Screening ready (client)', subject: 'Your screening of {{developerName}} is ready', body: 'Hi {{name}},\n\nWe screened {{developerName}}. Watch the video: {{videoUrl}}\n\nQuestions we asked:\n{{questions}}\n\n{{note}}\n\nAll screenings: {{screeningUrl}}\n\nThe {{siteName}} team', placeholders: ['name', 'developerName', 'videoUrl', 'questions', 'note', 'screeningUrl'] },
+];
+DEFAULT_EMAIL_TEMPLATES.push(...DEFAULT_EMAIL_TEMPLATES_V2);
 
 export const DEFAULT_LEGAL = {
   privacy: {

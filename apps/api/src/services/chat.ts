@@ -7,6 +7,9 @@ import { one, q, tx } from '../lib/db';
 import { loadUser, readToken, SessionUser } from '../lib/auth';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { sendLater } from '../lib/email';
+import { recordEvent } from './events';
+import { getNotificationSettings, notifyLater, phoneOfCompany, phoneOfUser } from './notify';
+import { markHired } from './billing';
 
 let io: Server | null = null;
 
@@ -17,6 +20,15 @@ function parseCookies(header: string | undefined): Record<string, string> {
     if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
   }
   return out;
+}
+
+const HIDDEN_COMPANY = { id: '', name: 'The company', slug: '' };
+
+/** Until the company approves the client's request, the client does not learn who the company is. */
+async function companyHiddenFrom(user: SessionUser, developerId: string): Promise<boolean> {
+  if (user.role !== 'client') return false;
+  const r = await one(`SELECT 1 FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 AND status='approved'`, [user.id, developerId]);
+  return !r;
 }
 
 export function sideOf(user: SessionUser): 'client' | 'company' {
@@ -42,26 +54,37 @@ export async function listThreads(user: SessionUser) {
       WHERE ${mine} ORDER BY t.last_message_at DESC NULLS LAST`,
     [user.role === 'client' ? user.id : user.companyId, sideOf(user)],
   );
+  const revealed = user.role === 'client' ? new Set((await q(`SELECT developer_id FROM detail_requests WHERE client_user_id=$1 AND status='approved'`, [user.id])).map((r) => r.developer_id)) : null;
   return rows.map((t) => ({
     id: t.id,
     developer: { id: t.developer_id, name: t.developer_name, roleTitle: t.role_title, status: t.developer_status },
-    company: { id: t.company_id, name: t.company_name, slug: t.company_slug },
+    company: revealed && !revealed.has(t.developer_id) ? HIDDEN_COMPANY : { id: t.company_id, name: t.company_name, slug: t.company_slug },
     client: { name: t.client_name, companyName: t.client_company },
     lastMessageAt: t.last_message_at,
     lastPreview: t.last_kind === 'interview' ? 'Interview scheduled' : t.last_body,
     unread: Number(t.unread),
     reported: t.reported,
+    status: t.status as 'active' | 'closed',
   }));
 }
 
+/** Sends a message to both sides. A client who has not been approved yet gets a version without the company person's name. */
+async function emitMessage(t: any, shaped: ReturnType<typeof shapeMessage>) {
+  const approved = await one(`SELECT 1 FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 AND status='approved'`, [t.client_user_id, t.developer_id]);
+  const forClient = !approved && shaped.senderSide === 'company' ? { ...shaped, senderName: 'Company' } : shaped;
+  io?.to(`user:${t.client_user_id}`).emit('message', forClient);
+  io?.to(`company:${t.company_id}`).emit('message', shaped);
+}
+
 export function shapeMessage(m: any) {
-  return { id: m.id, threadId: m.thread_id, senderSide: m.sender_side, senderName: m.sender_name, kind: m.kind, body: m.body, interview: m.interview, createdAt: m.created_at };
+  return { id: m.id, threadId: m.thread_id, senderSide: m.sender_side, senderName: m.sender_name, kind: m.kind, body: m.body, interview: m.interview, offer: m.offer ?? null, offerId: m.offer_id ?? null, createdAt: m.created_at };
 }
 
 export async function getMessages(user: SessionUser, threadId: string) {
   const t = await threadFor(user, threadId);
+  const hidden = await companyHiddenFrom(user, t.developer_id);
   const [messages, info] = await Promise.all([
-    q(`SELECT m.*, u.name AS sender_name FROM messages m JOIN users u ON u.id=m.sender_user_id WHERE m.thread_id=$1 ORDER BY m.created_at ASC LIMIT 500`, [threadId]),
+    q(`SELECT m.*, u.name AS sender_name, CASE WHEN m.offer_id IS NULL THEN NULL ELSE (SELECT ${OFFER_JSON} FROM offers o WHERE o.id=m.offer_id) END AS offer FROM messages m JOIN users u ON u.id=m.sender_user_id WHERE m.thread_id=$1 ORDER BY m.created_at ASC LIMIT 500`, [threadId]),
     one(`SELECT d.name AS developer_name, d.role_title, d.status AS developer_status, c.name AS company_name, c.slug AS company_slug, c.id AS company_id, u.name AS client_name, cl.company_name AS client_company
            FROM threads t JOIN developers d ON d.id=t.developer_id JOIN companies c ON c.id=t.company_id JOIN users u ON u.id=t.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id WHERE t.id=$1`, [threadId]),
   ]);
@@ -70,26 +93,30 @@ export async function getMessages(user: SessionUser, threadId: string) {
   io?.to(`thread:${threadId}`).emit('seen', { threadId, side: sideOf(user), at: new Date().toISOString() });
   return {
     thread: {
-      id: t.id, reported: t.reported,
+      id: t.id, reported: t.reported, status: t.status as 'active' | 'closed',
       developer: { id: t.developer_id, name: info?.developer_name, roleTitle: info?.role_title, status: info?.developer_status },
-      company: { id: info?.company_id, name: info?.company_name, slug: info?.company_slug },
+      company: hidden ? HIDDEN_COMPANY : { id: info?.company_id, name: info?.company_name, slug: info?.company_slug },
       client: { name: info?.client_name, companyName: info?.client_company },
       otherSideSeenAt: user.role === 'client' ? t.company_last_read_at : t.client_last_read_at,
     },
-    messages: messages.map(shapeMessage),
+    messages: messages.map((m) => shapeMessage(hidden && m.sender_side === 'company' ? { ...m, sender_name: 'Company' } : m)),
   };
 }
+
+export const OFFER_JSON = `json_build_object('id', o.id, 'status', o.status, 'startDate', o.start_date, 'durationMonths', o.duration_months, 'engagement', o.engagement, 'ratePaise', o.rate_paise, 'rateUnit', o.rate_unit, 'note', o.note, 'responseNote', o.response_note, 'createdAt', o.created_at, 'respondedAt', o.responded_at)`;
 
 /** One thread per client and developer. Created the first time a client messages from a profile. */
 export async function openThread(user: SessionUser, developerId: string) {
   if (user.role !== 'client') throw forbidden('Only clients can start a conversation.');
   const d = await one(`SELECT d.id, d.company_id FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id=$1 AND d.status='listed' AND c.status='approved'`, [developerId]);
   if (!d) throw notFound('This developer is not available.');
+  const existing = await one('SELECT id FROM threads WHERE client_user_id=$1 AND developer_id=$2', [user.id, developerId]);
   const t = await one(
     `INSERT INTO threads(client_user_id, company_id, developer_id) VALUES ($1,$2,$3)
-     ON CONFLICT (client_user_id, developer_id) DO UPDATE SET developer_id=EXCLUDED.developer_id RETURNING *`,
+     ON CONFLICT (client_user_id, developer_id) DO UPDATE SET status='active', closed_at=NULL, closed_by=NULL RETURNING *`,
     [user.id, d.company_id, developerId],
   );
+  if (!existing) recordEvent(d.company_id, 'chat_started', developerId, user.id);
   return t;
 }
 
@@ -97,6 +124,7 @@ const interviewSchema = z.object({ scheduledAt: z.string().datetime({ offset: tr
 
 export async function postMessage(user: SessionUser, threadId: string, input: { body?: string; interview?: unknown }) {
   const t = await threadFor(user, threadId);
+  if (t.status === 'closed') throw badRequest('This chat is closed.');
   const side = sideOf(user);
   let kind: 'text' | 'interview' = 'text';
   let body = (input.body ?? '').toString().trim();
@@ -125,11 +153,98 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
     return r.rows[0];
   });
   const shaped = shapeMessage({ ...m, sender_name: user.name });
-  io?.to(`thread:${threadId}`).emit('message', shaped);
+  await emitMessage(t, shaped);
   io?.to(`user:${t.client_user_id}`).emit('thread-activity', { threadId });
   io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId });
+  if (kind === 'interview') recordEvent(t.company_id, 'interview', t.developer_id, user.id);
   await notifyOtherSide(t, side, user.name, kind === 'interview' ? 'Interview scheduled' : body);
   return shaped;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Offers: a client sends terms, the company accepts or rejects              */
+/* ------------------------------------------------------------------------ */
+
+const offerSchema = z.object({
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  durationMonths: z.number().int().min(1).max(60),
+  engagement: z.enum(['full-time', 'part-time']).default('full-time'),
+  ratePaise: z.number().int().min(0).max(100000000000),
+  rateUnit: z.enum(['month', 'hour']).default('month'),
+  note: z.string().trim().max(1000).optional(),
+});
+
+async function postSystemMessage(t: any, user: SessionUser, kind: 'offer' | 'system', body: string, offerId: string | null) {
+  const side = sideOf(user);
+  const m = await tx(async (c) => {
+    const r = await c.query(`INSERT INTO messages(thread_id, sender_user_id, sender_side, kind, body, offer_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [t.id, user.id, side, kind, body, offerId]);
+    await c.query(`UPDATE threads SET last_message_at=now(), ${side === 'client' ? 'client_messages=client_messages+1, client_last_read_at=now()' : 'company_messages=company_messages+1, company_last_read_at=now()'} WHERE id=$1`, [t.id]);
+    return r.rows[0];
+  });
+  const offer = offerId ? await one(`SELECT ${OFFER_JSON} AS o FROM offers o WHERE o.id=$1`, [offerId]) : null;
+  const shaped = shapeMessage({ ...m, sender_name: user.name, offer: offer?.o ?? null });
+  await emitMessage(t, shaped);
+  io?.to(`user:${t.client_user_id}`).emit('thread-activity', { threadId: t.id });
+  io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId: t.id });
+  return shaped;
+}
+
+export async function sendOffer(user: SessionUser, threadId: string, input: unknown) {
+  if (user.role !== 'client') throw forbidden('Only clients send offers.');
+  const t = await threadFor(user, threadId);
+  if (t.status === 'closed') throw badRequest('This chat is closed.');
+  const b = offerSchema.parse(input);
+  const dev = await one(`SELECT d.name, d.status FROM developers d WHERE d.id=$1`, [t.developer_id]);
+  if (!dev || dev.status !== 'listed') throw badRequest('This developer is not listed any more.');
+  const open = await one(`SELECT id FROM offers WHERE thread_id=$1 AND status='sent'`, [t.id]);
+  if (open) throw badRequest('You already have an offer waiting for a reply in this conversation.');
+  const o = await one(
+    `INSERT INTO offers(thread_id, client_user_id, company_id, developer_id, start_date, duration_months, engagement, rate_paise, rate_unit, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [t.id, user.id, t.company_id, t.developer_id, b.startDate, b.durationMonths, b.engagement, b.ratePaise, b.rateUnit, b.note ? maskContactDetails(b.note) : null],
+  );
+  const shaped = await postSystemMessage(t, user, 'offer', 'Offer sent', o!.id);
+  recordEvent(t.company_id, 'offer', t.developer_id, user.id);
+  const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [t.company_id]);
+  if (co) {
+    sendLater('offer_received', co.email, { name: co.owner_name, clientName: user.name, developerName: dev.name, startDate: b.startDate, duration: b.durationMonths, threadUrl: `${config.publicSiteUrl}/company/inbox/${t.id}` });
+    const ns = await getNotificationSettings();
+    if (ns.notifyOnOffer) notifyLater('offer_received', null, `${co.name}: ${user.name} sent an offer for ${dev.name} (start ${b.startDate}, ${b.durationMonths} months). Reply in your inbox: ${config.publicSiteUrl}/company/inbox/${t.id}`);
+  }
+  return shaped;
+}
+
+export async function respondOffer(user: SessionUser, offerId: string, decision: 'accepted' | 'rejected' | 'withdrawn', note?: string) {
+  const o = await one('SELECT * FROM offers WHERE id=$1', [offerId]);
+  if (!o) throw notFound('Offer not found.');
+  const t = await threadFor(user, o.thread_id);
+  if (o.status !== 'sent') throw badRequest('This offer has already been answered.');
+  if (decision === 'withdrawn' && user.role !== 'client') throw forbidden('Only the client can withdraw an offer.');
+  if (decision !== 'withdrawn' && user.role !== 'company') throw forbidden('Only the company can accept or reject an offer.');
+  await q(`UPDATE offers SET status=$2, response_note=$3, responded_at=now() WHERE id=$1`, [o.id, decision, note ? maskContactDetails(note) : null]);
+  if (decision === 'accepted') {
+    // Accepting an offer is the hire: the developer is marked hired and the slot closes with no refund.
+    await markHired(o.company_id, o.developer_id);
+    recordEvent(o.company_id, 'hired', o.developer_id, user.id);
+  }
+  const label = decision === 'accepted' ? 'Offer accepted' : decision === 'rejected' ? 'Offer declined' : 'Offer withdrawn';
+  const shaped = await postSystemMessage(t, user, 'offer', label, o.id);
+  const dev = await one('SELECT name FROM developers WHERE id=$1', [o.developer_id]);
+  if (decision !== 'withdrawn') {
+    const client = await one('SELECT name, email FROM users WHERE id=$1', [o.client_user_id]);
+    if (client) {
+      sendLater(decision === 'accepted' ? 'offer_accepted' : 'offer_rejected', client.email, { name: client.name, developerName: dev?.name ?? 'the developer', note: note ?? '', threadUrl: `${config.publicSiteUrl}/client/chats/${t.id}` });
+      const ns = await getNotificationSettings();
+      if (ns.notifyOnOffer) notifyLater(`offer_${decision}`, null, `Your offer for ${dev?.name ?? 'the developer'} was ${decision}. ${config.publicSiteUrl}/client/chats/${t.id}`);
+    }
+  }
+  return shaped;
+}
+
+export async function listOffers(user: SessionUser) {
+  const mine = user.role === 'client' ? 'o.client_user_id=$1' : 'o.company_id=$1';
+  const rows = await q(`SELECT o.*, d.name AS developer_name, c.name AS company_name, u.name AS client_name FROM offers o JOIN developers d ON d.id=o.developer_id JOIN companies c ON c.id=o.company_id JOIN users u ON u.id=o.client_user_id WHERE ${mine} ORDER BY o.created_at DESC LIMIT 200`, [user.role === 'client' ? user.id : user.companyId]);
+  const revealedOffers = user.role === 'client' ? new Set((await q(`SELECT developer_id FROM detail_requests WHERE client_user_id=$1 AND status='approved'`, [user.id])).map((r) => r.developer_id)) : null;
+  return rows.map((o) => ({ id: o.id, threadId: o.thread_id, status: o.status, startDate: o.start_date, durationMonths: o.duration_months, engagement: o.engagement, ratePaise: o.rate_paise, rateUnit: o.rate_unit, note: o.note, responseNote: o.response_note, createdAt: o.created_at, respondedAt: o.responded_at, developer: { id: o.developer_id, name: o.developer_name }, companyName: revealedOffers && !revealedOffers.has(o.developer_id) ? 'The company' : o.company_name, clientName: o.client_name }));
 }
 
 /** Emails the other side, throttled per thread so a quick back-and-forth does not flood an inbox. */
@@ -151,9 +266,24 @@ async function notifyOtherSide(t: any, senderSide: 'client' | 'company', senderN
   const fresh = await one(`SELECT ${readCol} AS r FROM threads WHERE id=$1 AND ${readCol} > now() - interval '30 seconds'`, [t.id]);
   if (fresh) return;
   const base = senderSide === 'client' ? '/company/inbox' : '/client/chats';
+  const approved = senderSide === 'company' ? await one(`SELECT 1 FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 AND status='approved'`, [t.client_user_id, t.developer_id]) : true;
+  if (!approved) senderName = 'the company';
   sendLater('chat_new_message', recipient.email, {
     name: recipient.name, senderName, developerName: dev?.name ?? 'a developer', preview: preview.slice(0, 160), threadUrl: `${config.publicSiteUrl}${base}/${t.id}`,
   });
+  const ns = await getNotificationSettings();
+  if (ns.notifyOnChat) {
+    const phone = senderSide === 'client' ? await phoneOfCompany(t.company_id) : await phoneOfUser(t.client_user_id);
+    notifyLater('chat_new_message', phone, `New message from ${senderName} about ${dev?.name ?? 'a developer'}: "${preview.slice(0, 80)}" Reply: ${config.publicSiteUrl}${base}/${t.id}`);
+  }
+}
+
+/** Either side can close a chat. It stays visible but no one can write in it until the client opens it again. */
+export async function closeThread(user: SessionUser, threadId: string) {
+  const t = await threadFor(user, threadId);
+  if (t.status === 'closed') return;
+  await q(`UPDATE threads SET status='closed', closed_at=now(), closed_by=$2 WHERE id=$1`, [threadId, user.id]);
+  io?.to(`thread:${threadId}`).emit('closed', { threadId });
 }
 
 export async function reportThread(user: SessionUser, threadId: string, reason: string) {

@@ -5,7 +5,7 @@ import { apiOrNull, currentUser } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
 import { DevCard } from '@/components/cards';
 import { SearchBox } from '@/components/search-box';
-import { Breadcrumbs, Icon, ImageSlot, JsonLd } from '@/components/ui';
+import { Breadcrumbs, Icon, Illustration, JsonLd } from '@/components/ui';
 
 interface Landing {
   skill: { name: string; slug: string };
@@ -53,7 +53,10 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
               <li><Icon name="check" size={16} />Search and chat are free for clients</li>
             </ul>
           </div>
-          <ImageSlot name={`Illustration: hire-${s.slug}.webp`} shape="wide" />
+          <div className="hire-art">
+            <Illustration src="/images/hire-developer.svg" alt={`Hire ${s.name} developers`} priority />
+            <img className="hire-art-icon" src={`/icons/tech/${s.slug}.svg`} alt="" width={72} height={72} />
+          </div>
         </div>
       </section>
 

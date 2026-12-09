@@ -54,6 +54,8 @@ export interface SessionUser {
   permissions: string[];
   companyId: string | null;
   companyStatus: string | null;
+  companyRole?: 'owner' | 'member' | null;
+  lang?: 'en' | 'hi';
 }
 
 export async function currentUser(): Promise<SessionUser | null> {
@@ -75,7 +77,9 @@ export interface SiteInfo {
   pricing: { pricePerDeveloperPaise: number; refundPercent: number; listingDays: number; gstPercent: number; maxSlotsPerPurchase: number };
 }
 
-export const getSiteInfo = () => api<SiteInfo>('/api/public/site', { revalidate: 120 });
+export async function getSiteInfo(): Promise<SiteInfo> {
+  return api<SiteInfo>('/api/public/site', { revalidate: 120 });
+}
 
 export async function seoFor(path: string): Promise<{ title?: string | null; description?: string | null; noindex?: boolean } | null> {
   const pages = await api<{ path: string; title: string | null; description: string | null; noindex: boolean }[]>('/api/public/seo/pages', { revalidate: 120 }).catch(() => []);

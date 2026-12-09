@@ -75,7 +75,7 @@ export function BulkUpload() {
                 {result.failed > 0 && <ul className="small" style={{ paddingLeft: 18 }}>{result.results.filter((r: any) => !r.ok).map((r: any) => <li key={r.row}>Row {r.row} ({r.name || 'no name'}): {r.error}</li>)}</ul>}
               </>
             )}
-            <p className="small muted">Columns: name, email, mobile, peid, role_title, experience_years, skills (Angular:3; TypeScript:2), education (Degree | Institute | Year; ...), projects (Name: description [Tech; Tech]; ...). <a href="/api/company/developers-template.csv">Download the template</a>.</p>
+            <p className="small muted">Columns: name, email, peid, role_title, experience_years, skills (Angular:3; TypeScript:2), education (Degree | Institute | Year; ...), projects (Name: description [Tech; Tech]; ...). <a href="/api/company/developers-template.csv">Download the template</a>.</p>
             <button className="btn btn-primary" onClick={() => { setResult(null); setError(null); }}>Close</button>
           </div>
         </div>

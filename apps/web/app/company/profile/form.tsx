@@ -16,7 +16,7 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const body = {
-      name: f.get('name'), contactPerson: f.get('contactPerson'), phone: f.get('phone'), linkedinUrl: f.get('linkedinUrl') || null,
+      name: f.get('name'), contactPerson: f.get('contactPerson'), linkedinUrl: f.get('linkedinUrl') || null,
       about: f.get('about') || null, website: f.get('website') || null, location: f.get('location') || null, teamSize: f.get('teamSize') || null,
       yearsInBusiness: f.get('yearsInBusiness') ? Number(f.get('yearsInBusiness')) : null, technologies: tech,
     };
@@ -66,7 +66,6 @@ export function CompanyProfileForm({ company, skills }: { company: any; skills: 
           <p className="small muted">Used by our team and for notifications. Never shown to clients.</p>
           <div className="field"><label htmlFor="contactPerson">Contact person</label><input id="contactPerson" name="contactPerson" className="input" defaultValue={company.contactPerson} required /><span className="hint">Shown to signed-in clients as the name to ask for.</span></div>
           <div className="field"><label htmlFor="workEmail">Work email</label><input id="workEmail" className="input" value={company.workEmail} disabled /></div>
-          <div className="field"><label htmlFor="phone">Phone</label><input id="phone" name="phone" className="input" defaultValue={company.phone} required /></div>
           <div className="field"><label htmlFor="linkedinUrl">LinkedIn page</label><input id="linkedinUrl" name="linkedinUrl" className="input" defaultValue={company.linkedinUrl ?? ''} placeholder="https://linkedin.com/company/..." /></div>
         </div>
       </div>

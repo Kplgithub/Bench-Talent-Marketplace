@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { del, req } from '@/lib/client';
+import { del, put, req } from '@/lib/client';
 
 export function DeleteSearch({ id }: { id: string }) {
   const router = useRouter();
@@ -22,4 +22,15 @@ export function RerunJd({ id }: { id: string }) {
     router.push('/search?jd=1');
   }
   return <button className="btn btn-sm btn-outline" disabled={busy} onClick={rerun}>Match again</button>;
+}
+
+export function AlertToggle({ id, alert }: { id: string; alert: boolean }) {
+  const router = useRouter();
+  const [on, setOn] = useState(alert);
+  const [busy, setBusy] = useState(false);
+  return (
+    <label className="checkbox small" style={{ margin: 0, whiteSpace: 'nowrap' }}>
+      <input type="checkbox" checked={on} disabled={busy} onChange={async (e) => { const v = e.target.checked; setOn(v); setBusy(true); try { await put(`/api/client/searches/${id}/alert`, { alert: v }); router.refresh(); } catch { setOn(!v); } finally { setBusy(false); } }} /> Email alert
+    </label>
+  );
 }

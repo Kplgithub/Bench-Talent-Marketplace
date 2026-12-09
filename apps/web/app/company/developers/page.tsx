@@ -48,7 +48,7 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
                   <td>{formatExperience(d.expMonths)}</td>
                   <td><StatusBadge status={d.status} /></td>
                   <td className="small muted">{d.listing ? `Ends ${formatDate(d.listing.endsAt)}` : d.status === 'hired' ? `Hired ${formatDate(d.hiredAt)}` : '—'}</td>
-                  <td>{d.profileComplete ? <span className="badge badge-green">Complete</span> : <span className="badge badge-amber">Incomplete</span>}</td>
+                  <td>{d.profileScore ? <span className={`badge ${d.profileScore.score >= 100 ? 'badge-green' : 'badge-amber'}`}>{d.profileScore.score}%</span> : null}</td>
                   <td><DevRowActions dev={d} approved={approved} /></td>
                 </tr>
               ))}

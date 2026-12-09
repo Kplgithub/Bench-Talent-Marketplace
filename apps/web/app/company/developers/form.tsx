@@ -12,15 +12,17 @@ type Edu = { degree: string; institute: string; year: string };
 type Work = { employer: string; role: string; from: string; to: string };
 type Project = { name: string; description: string; technologies: string[] };
 
-type FormState = { name: string; mobile: string; email: string; peid: string; roleTitle: string; expYears: number; expMonthsPart: number; skills: Skill[]; education: Edu[]; workExperience: Work[]; projects: Project[] };
-const empty: FormState = { name: '', mobile: '', email: '', peid: '', roleTitle: '', expYears: 0, expMonthsPart: 0, skills: [{ name: '', years: 1 }], education: [], workExperience: [], projects: [] };
+type FormState = { name: string; email: string; peid: string; roleTitle: string; expYears: number; expMonthsPart: number; skills: Skill[]; education: Edu[]; workExperience: Work[]; projects: Project[]; availableFrom: string; engagement: 'full-time' | 'part-time' | 'both'; rateMonthly: string; rateHourly: string; skillTestUrl: string; skillTestNote: string };
+const empty: FormState = { name: '', email: '', peid: '', roleTitle: '', expYears: 0, expMonthsPart: 0, skills: [{ name: '', years: 1 }], education: [], workExperience: [], projects: [], availableFrom: '', engagement: 'full-time', rateMonthly: '', rateHourly: '', skillTestUrl: '', skillTestNote: '' };
 
 export function DeveloperForm({ initial, skillNames, approved }: { initial?: any; skillNames: string[]; approved: boolean }) {
   const router = useRouter();
   const [f, setF] = useState<FormState>(() => initial ? {
-    name: initial.name, mobile: initial.mobile ?? '', email: initial.email ?? '', peid: initial.peid ?? '', roleTitle: initial.roleTitle,
+    name: initial.name, email: initial.email ?? '', peid: initial.peid ?? '', roleTitle: initial.roleTitle,
     expYears: Math.floor(initial.expMonths / 12), expMonthsPart: initial.expMonths % 12,
     skills: initial.skills.map((s: any) => ({ name: s.name, years: s.years })), education: initial.education, workExperience: initial.workExperience, projects: initial.projects,
+    availableFrom: initial.availability?.availableFrom ? String(initial.availability.availableFrom).slice(0, 10) : '', engagement: initial.availability?.engagement ?? 'full-time',
+    rateMonthly: initial.rates?.monthlyPaise ? String(initial.rates.monthlyPaise / 100) : '', rateHourly: initial.rates?.hourlyPaise ? String(initial.rates.hourlyPaise / 100) : '', skillTestUrl: initial.skillTest?.url ?? '', skillTestNote: initial.skillTest?.note ?? '',
   } : empty);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -44,7 +46,9 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy('save'); setMsg(null);
-    const body = { ...f, mobile: f.mobile || null, email: f.email || null, peid: f.peid || null, expYears: Number(f.expYears), expMonthsPart: Number(f.expMonthsPart), skills: f.skills.filter((s) => s.name.trim()).map((s) => ({ name: s.name.trim(), years: Number(s.years) || 0 })) };
+    const { rateMonthly, rateHourly, ...rest } = f;
+    const body = { ...rest, email: f.email.trim(), peid: f.peid || null, expYears: Number(f.expYears), expMonthsPart: Number(f.expMonthsPart), skills: f.skills.filter((s) => s.name.trim()).map((s) => ({ name: s.name.trim(), years: Number(s.years) || 0 })),
+      availableFrom: f.availableFrom || null, rateMonthlyPaise: rateMonthly ? Math.round(Number(rateMonthly) * 100) : null, rateHourlyPaise: rateHourly ? Math.round(Number(rateHourly) * 100) : null, skillTestUrl: f.skillTestUrl || null, skillTestNote: f.skillTestNote || null };
     try {
       if (initial) { await put(`/api/company/developers/${initial.id}`, body); setMsg({ ok: true, text: 'Saved.' }); router.refresh(); }
       else { const r = await post('/api/company/developers', body); router.push(`/company/developers/${r.developer.id}?created=1`); }
@@ -103,14 +107,31 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
           {msg && <div className={msg.ok ? 'form-success' : 'form-error'}>{msg.text}</div>}
           <div className="field"><label htmlFor="d-name">Full name</label><input id="d-name" className="input" value={f.name} onChange={(e) => set({ name: e.target.value })} required minLength={2} /></div>
           <div className="form-row">
-            <div className="field"><label htmlFor="d-mobile">Mobile (private)</label><input id="d-mobile" className="input" value={f.mobile} onChange={(e) => set({ mobile: e.target.value })} /></div>
-            <div className="field"><label htmlFor="d-email">Email (private)</label><input id="d-email" type="email" className="input" value={f.email} onChange={(e) => set({ email: e.target.value })} /></div>
+            <div className="field"><label htmlFor="d-email">Official email</label><input id="d-email" type="email" className="input" required autoComplete="off" placeholder="name@yourcompany.com" value={f.email} onChange={(e) => set({ email: e.target.value })} /></div>
           </div>
           <div className="field"><label htmlFor="d-role">Role title</label><input id="d-role" className="input" value={f.roleTitle} onChange={(e) => set({ roleTitle: e.target.value })} placeholder="Angular Developer" required /></div>
           <div className="form-row">
             <div className="field"><label htmlFor="d-years">Total experience (years)</label><input id="d-years" type="number" min={0} max={50} className="input" value={f.expYears} onChange={(e) => set({ expYears: Number(e.target.value) })} required /></div>
             <div className="field"><label htmlFor="d-months">and months</label><input id="d-months" type="number" min={0} max={11} className="input" value={f.expMonthsPart} onChange={(e) => set({ expMonthsPart: Number(e.target.value) })} /></div>
           </div>
+        </div>
+
+        <div className="card">
+          <h2 style={{ fontSize: '1.2rem' }}>Availability and rate</h2>
+          <p className="small muted">Clients filter by these. Profiles with a start date and a rate get more messages.</p>
+          <div className="form-row">
+            <div className="field"><label htmlFor="d-avail">Available from</label><input id="d-avail" type="date" className="input" value={f.availableFrom} onChange={(e) => set({ availableFrom: e.target.value })} /><span className="hint">Leave empty if available now.</span></div>
+            <div className="field"><label htmlFor="d-eng">Engagement</label><select id="d-eng" className="select" value={f.engagement} onChange={(e) => set({ engagement: e.target.value as FormState['engagement'] })}><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="both">Full or part-time</option></select></div>
+          </div>
+          <div className="form-row">
+            <div className="field"><label htmlFor="d-rate-m">Monthly rate (₹)</label><input id="d-rate-m" type="number" min={0} step={1000} className="input" value={f.rateMonthly} onChange={(e) => set({ rateMonthly: e.target.value })} placeholder="e.g. 150000" /></div>
+            <div className="field"><label htmlFor="d-rate-h">Hourly rate (₹, optional)</label><input id="d-rate-h" type="number" min={0} step={50} className="input" value={f.rateHourly} onChange={(e) => set({ rateHourly: e.target.value })} placeholder="e.g. 900" /></div>
+          </div>
+          <div className="form-row">
+            <div className="field"><label htmlFor="d-test">Skill test link (optional)</label><input id="d-test" type="url" className="input" value={f.skillTestUrl} onChange={(e) => set({ skillTestUrl: e.target.value })} placeholder="https://..." pattern="https://.*" /><span className="hint">A HackerRank, Codility or similar result page. Shown to signed-in clients.</span></div>
+            <div className="field"><label htmlFor="d-test-note">Skill test note</label><input id="d-test-note" className="input" value={f.skillTestNote} onChange={(e) => set({ skillTestNote: e.target.value })} maxLength={300} placeholder="e.g. Angular, 92nd percentile, Oct 2026" /></div>
+          </div>
+          {initial?.verified && <p className="small" style={{ margin: 0 }}><Icon name="shield" size={14} /> This developer is marked verified by the platform.</p>}
         </div>
 
         <div className="card">

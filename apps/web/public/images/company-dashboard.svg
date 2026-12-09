@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-labelledby="t">
+  <title id="t">The company area: a list of developers, free slots, a hired badge and an invoice</title>
+  <rect x="30" y="20" width="740" height="460" rx="44" fill="#f1ebe0"/>
+  <g transform="translate(90 60)">
+    <rect x="0" y="0" width="620" height="380" rx="16" fill="#fff" stroke="#e6ded0"/>
+    <rect x="0" y="0" width="620" height="44" rx="16" fill="#f7f3ec"/><rect x="0" y="28" width="620" height="16" fill="#f7f3ec"/>
+    <circle cx="24" cy="22" r="6" fill="#d8cfbf"/><circle cx="44" cy="22" r="6" fill="#d8cfbf"/><circle cx="64" cy="22" r="6" fill="#d8cfbf"/>
+    <!-- sidebar -->
+    <rect x="0" y="44" width="150" height="336" fill="#14213d"/>
+    <rect x="20" y="70" width="90" height="10" rx="5" fill="#f7f3ec"/>
+    <g fill="#35435f"><rect x="20" y="104" width="100" height="8" rx="4"/><rect x="20" y="130" width="80" height="8" rx="4"/><rect x="20" y="182" width="90" height="8" rx="4"/><rect x="20" y="208" width="70" height="8" rx="4"/></g>
+    <rect x="12" y="148" width="126" height="24" rx="6" fill="#1f2d4d"/><rect x="20" y="156" width="96" height="8" rx="4" fill="#b0643a"/>
+    <!-- main -->
+    <rect x="176" y="68" width="160" height="14" rx="7" fill="#14213d"/>
+    <rect x="470" y="62" width="124" height="28" rx="14" fill="#b0643a"/><rect x="492" y="72" width="80" height="8" rx="4" fill="#fff"/>
+    <!-- slots meter -->
+    <rect x="176" y="100" width="418" height="56" rx="10" fill="#f7f3ec" stroke="#e6ded0"/>
+    <rect x="192" y="112" width="110" height="8" rx="4" fill="#5b6474"/>
+    <rect x="192" y="130" width="386" height="12" rx="6" fill="#e6ded0"/><rect x="192" y="130" width="270" height="12" rx="6" fill="#14213d"/>
+    <!-- rows -->
+    <g transform="translate(176 172)">
+      <rect x="0" y="0" width="418" height="44" rx="8" fill="#fff" stroke="#e6ded0"/><circle cx="24" cy="22" r="12" fill="#f3e4da"/><rect x="46" y="12" width="100" height="8" rx="4" fill="#14213d"/><rect x="46" y="26" width="60" height="6" rx="3" fill="#c8c2b5"/><rect x="330" y="14" width="70" height="16" rx="8" fill="#e3f1e8"/><rect x="344" y="20" width="42" height="4" rx="2" fill="#2f7a4f"/>
+    </g>
+    <g transform="translate(176 224)">
+      <rect x="0" y="0" width="418" height="44" rx="8" fill="#fff" stroke="#e6ded0"/><circle cx="24" cy="22" r="12" fill="#f1ebe0"/><rect x="46" y="12" width="120" height="8" rx="4" fill="#14213d"/><rect x="46" y="26" width="70" height="6" rx="3" fill="#c8c2b5"/><rect x="330" y="14" width="70" height="16" rx="8" fill="#14213d"/><rect x="348" y="20" width="34" height="4" rx="2" fill="#f7f3ec"/>
+    </g>
+    <g transform="translate(176 276)">
+      <rect x="0" y="0" width="418" height="44" rx="8" fill="#fff" stroke="#e6ded0"/><circle cx="24" cy="22" r="12" fill="#f3e4da"/><rect x="46" y="12" width="90" height="8" rx="4" fill="#14213d"/><rect x="46" y="26" width="80" height="6" rx="3" fill="#c8c2b5"/><rect x="330" y="14" width="70" height="16" rx="8" fill="#e3f1e8"/><rect x="344" y="20" width="42" height="4" rx="2" fill="#2f7a4f"/>
+    </g>
+    <g transform="translate(176 328)">
+      <rect x="0" y="0" width="418" height="44" rx="8" fill="#fff" stroke="#e6ded0"/><circle cx="24" cy="22" r="12" fill="#f1ebe0"/><rect x="46" y="12" width="110" height="8" rx="4" fill="#14213d"/><rect x="46" y="26" width="50" height="6" rx="3" fill="#c8c2b5"/><rect x="330" y="14" width="70" height="16" rx="8" fill="#f1ebe0"/><rect x="352" y="20" width="26" height="4" rx="2" fill="#5b6474"/>
+    </g>
+  </g>
+  <!-- invoice card -->
+  <g transform="translate(600 300)">
+    <rect x="0" y="0" width="160" height="150" rx="14" fill="#fff" stroke="#b0643a" stroke-width="2"/>
+    <rect x="18" y="18" width="60" height="9" rx="4.5" fill="#b0643a"/>
+    <g fill="#c8c2b5"><rect x="18" y="44" width="124" height="6" rx="3"/><rect x="18" y="58" width="100" height="6" rx="3"/><rect x="18" y="72" width="110" height="6" rx="3"/></g>
+    <path d="M18 98 H142" stroke="#e6ded0" stroke-width="2"/>
+    <rect x="18" y="112" width="50" height="8" rx="4" fill="#5b6474"/><rect x="92" y="108" width="50" height="14" rx="4" fill="#14213d"/>
+  </g>
+</svg>

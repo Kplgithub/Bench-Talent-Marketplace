@@ -14,12 +14,12 @@ export default async function AdminClients({ searchParams }: { searchParams: Pro
       <ListSearch placeholder="Search by name, email or company" initial={sp.q ?? ''} />
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Client</th><th>Company</th><th>Phone</th><th>Chats</th><th>Shortlisted</th><th>Status</th><th>Joined</th><th>Last login</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Client</th><th>Company</th><th>Chats</th><th>Shortlisted</th><th>Status</th><th>Joined</th><th>Last login</th><th>Actions</th></tr></thead>
           <tbody>
             {d.clients.map((c: any) => (
               <tr key={c.id}>
                 <td><strong>{c.name}</strong><br /><span className="small muted">{c.email}</span></td>
-                <td>{c.companyName ?? '—'}</td><td>{c.phone ?? '—'}</td><td>{c.threads}</td><td>{c.shortlisted}</td>
+                <td>{c.companyName ?? '—'}</td><td>{c.threads}</td><td>{c.shortlisted}</td>
                 <td><StatusBadge status={c.status} /></td><td>{formatDate(c.createdAt)}</td><td>{c.lastLoginAt ? formatDate(c.lastLoginAt) : '—'}</td>
                 <td><div className="actions">
                   {c.status === 'active' ? <ActionButton path={`/api/admin/clients/${c.id}/status`} body={{ status: 'suspended' }} label="Suspend" confirm="Confirm suspend" /> : <ActionButton path={`/api/admin/clients/${c.id}/status`} body={{ status: 'active' }} label="Reactivate" />}

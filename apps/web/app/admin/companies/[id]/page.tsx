@@ -21,6 +21,7 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
           {c.status === 'approved' && <ActionButton path={`/api/admin/companies/${c.id}/status`} body={{ status: 'suspended' }} label="Suspend" confirm="Confirm suspend" />}
           {c.status === 'suspended' && <ActionButton path={`/api/admin/companies/${c.id}/status`} body={{ status: 'approved' }} label="Lift suspension" />}
           <ActionButton path={`/api/admin/companies/${c.id}/verified`} body={{ verified: !c.verified }} label={c.verified ? 'Remove verified mark' : 'Mark verified'} />
+          {c.featuredUntil && new Date(c.featuredUntil) > new Date() ? <ActionButton path={`/api/admin/companies/${c.id}/featured`} body={{ days: 0 }} label={`Featured until ${formatDate(c.featuredUntil)}: end it`} confirm="Confirm end" /> : <ActionButton path={`/api/admin/companies/${c.id}/featured`} body={{ days: 30 }} label="Feature for 30 days (free)" />}
           {c.status === 'approved' && <Link href={`/companies/${c.slug}`} className="btn btn-ghost btn-sm" target="_blank">Public page</Link>}
         </div>
       </div>
@@ -32,7 +33,6 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <dt>Contact person</dt><dd>{c.contactPerson}</dd>
             <dt>Work email</dt><dd>{c.workEmail}</dd>
             <dt>Login email</dt><dd>{c.ownerEmail}</dd>
-            <dt>Phone</dt><dd>{c.phone}</dd>
             <dt>LinkedIn</dt><dd>{c.linkedinUrl ?? '—'}</dd>
             <dt>Team size</dt><dd>{c.teamSize ?? '—'}</dd>
             <dt>Years in business</dt><dd>{c.yearsInBusiness ?? '—'}</dd>
@@ -40,6 +40,7 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <dt>Profile completeness</dt><dd>{c.completeness}%</dd>
             <dt>Rating</dt><dd>{c.ratingAvg > 0 ? `${c.ratingAvg.toFixed(1)} (${c.reviewCount})` : 'No reviews'}</dd>
             <dt>Strength score</dt><dd>{c.strength}</dd>
+            <dt>Verification</dt><dd>{c.verification.status}{c.verification.hasDoc && <> · <a href={`/api/admin/companies/${c.id}/verification-doc`} target="_blank" rel="noopener">{c.verification.docName ?? 'document'}</a></>}{c.verification.note ? <div className="tiny muted">{c.verification.note}</div> : null}</dd>
           </dl>
           {c.about && <p style={{ whiteSpace: 'pre-wrap' }}>{c.about}</p>}
         </section>
@@ -66,10 +67,11 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <tbody>
               {d.developers.map((x: any) => (
                 <tr key={x.id}>
-                  <td>{x.name}<br /><span className="small muted">{x.email ?? ''}{x.mobile ? ` · ${x.mobile}` : ''}</span></td>
+                  <td>{x.name}<br /><span className="small muted">{x.email ?? ''}</span></td>
                   <td>{x.peid ?? <span className="muted">none</span>}</td><td>{x.roleTitle}</td><td>{formatExperience(x.expMonths)}</td>
                   <td><StatusBadge status={x.status} /></td><td>{x.listing ? formatDate(x.listing.endsAt) : '—'}</td>
                   <td><div className="actions">
+                    <ActionButton path={`/api/admin/developers/${x.id}/verified`} body={{ verified: !x.verified }} label={x.verified ? 'Unverify' : 'Verify'} />
                     {x.status === 'listed' && <ActionButton path={`/api/admin/developers/${x.id}/status`} body={{ status: 'hidden' }} label="Hide" />}
                     {x.status === 'hidden' && x.listing && <ActionButton path={`/api/admin/developers/${x.id}/status`} body={{ status: 'listed' }} label="Show again" />}
                     <ActionButton path={`/api/admin/developers/${x.id}/status`} body={{ status: 'removed' }} label="Remove" confirm="Confirm remove" />

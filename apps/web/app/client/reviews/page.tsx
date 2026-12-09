@@ -2,12 +2,14 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 import { Empty, Stars, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format';
+import { ReviewRequestForm } from './review-form';
 
 export default async function ClientReviewsPage() {
-  const data = await api<any>('/api/client/reviews');
+  const [data, open] = await Promise.all([api<any>('/api/client/reviews'), api<any>('/api/client/review-requests')]);
   return (
     <>
-      <div className="page-head"><div><h1>My reviews</h1><p>Reviews you have left for companies. Each one is checked by our team before it is published.</p></div></div>
+      <div className="page-head"><div><h1>My reviews</h1><p>Reviews you have left for companies. Companies can ask you for a review after you hire a developer through them.</p></div></div>
+      {open.requests.length > 0 && <div className="stack" style={{ marginBottom: 20 }}>{open.requests.map((r: any) => <ReviewRequestForm key={r.id} id={r.id} companyName={r.companyName} developerName={r.developerName} />)}</div>}
       {data.reviews.length === 0 ? (
         <Empty title="No reviews yet" text="After you have exchanged messages with a company, you can review it from its company page." />
       ) : (
