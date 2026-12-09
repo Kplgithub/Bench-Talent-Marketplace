@@ -45,6 +45,20 @@ export async function createClientHireOrder(clientUserId: string, developerId: s
   return o;
 }
 
+export async function createScreeningOrder(clientUserId: string, developerId: string, focus: string | null) {
+  const b = await getBilling();
+  if (!b.screeningEnabled) throw forbidden('Screening is not available right now.');
+  if (!b.screeningPricePaise || b.screeningPricePaise <= 0) throw badRequest('The screening price has not been set up yet.');
+  const rp = await razorpay.createOrder(b.screeningPricePaise, `scr-${clientUserId.slice(0, 8)}-${Date.now()}`, { clientUserId, developerId, purpose: 'screening' });
+  const o = await one(
+    `INSERT INTO orders(client_user_id, developer_id, purpose, slots, unit_price_paise, amount_paise, razorpay_order_id)
+     VALUES ($1,$2,'screening',0,$3,$3,$4) RETURNING *`,
+    [clientUserId, developerId, b.screeningPricePaise, rp.id],
+  );
+  await q(`INSERT INTO screenings(client_user_id, developer_id, order_id, focus) VALUES ($1,$2,$3,$4)`, [clientUserId, developerId, o.id, focus]);
+  return o;
+}
+
 export async function createFeaturedOrder(companyId: string) {
   const b = await getBilling();
   if (b.featuredPricePaise <= 0) throw badRequest('Featured listing is not available at the moment.');
@@ -85,6 +99,8 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     } else if (o.purpose === 'featured') {
       // Extends an existing featured period instead of overlapping it.
       await c.query(`UPDATE companies SET featured_until = GREATEST(COALESCE(featured_until, now()), now()) + make_interval(days => $2) WHERE id=$1`, [o.company_id, o.featured_days ?? 30]);
+    } else if (o.purpose === 'screening') {
+      await c.query(`UPDATE screenings SET status='paid', paid_at=now() WHERE order_id=$1`, [o.id]);
     } else {
       await c.query(`UPDATE client_hires SET status='paid' WHERE order_id=$1`, [o.id]);
     }
@@ -101,7 +117,9 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     const lines =
       o.purpose === 'slots'
         ? [{ description: `Developer listing slot, 1 month`, quantity: o.slots, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise * o.slots }]
-        : o.purpose === 'featured'
+        : o.purpose === 'screening'
+          ? [{ description: 'Developer screening with video', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }]
+          : o.purpose === 'featured'
           ? [{ description: `Featured listing, ${o.featured_days ?? 30} days`, quantity: 1, unitPaise: o.unit_price_paise, totalPaise: o.unit_price_paise }]
           : [{ description: 'Developer hire charge', quantity: 1, unitPaise: o.amount_paise, totalPaise: o.amount_paise }];
     const subtotal = lines.reduce((a, l) => a + l.totalPaise, 0);
@@ -115,7 +133,7 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     await c.query(
       `INSERT INTO ledger_entries(company_id, client_user_id, kind, amount_paise, order_id, note)
        VALUES ($1,$2,'payment',$3,$4,$5) ON CONFLICT DO NOTHING`,
-      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : o.purpose === 'featured' ? 'Featured listing' : 'Hire charge'],
+      [o.company_id, o.client_user_id, o.amount_paise, o.id, o.purpose === 'slots' ? `${o.slots} slot(s)` : o.purpose === 'featured' ? 'Featured listing' : o.purpose === 'screening' ? 'Screening' : 'Hire charge'],
     );
     return { alreadyPaid: false, order: o, invoice: inv };
   });

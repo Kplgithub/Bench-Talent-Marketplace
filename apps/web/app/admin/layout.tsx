@@ -28,7 +28,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can('billing') && { href: '/admin/billing', label: 'Plans & payments', count: c.failed_refunds },
     can('reports') && { href: '/admin/reports', label: 'Reports' },
     can('companies') && { href: '/admin/verifications', label: 'Verifications', count: c.pending_verifications },
-    can('settings') && { href: '/admin/notifications', label: 'WhatsApp & SMS' },
+    can('companies') && { href: '/admin/screenings', label: 'Screenings', count: c.pending_screenings },
     can('settings') && { href: '/admin/settings', label: 'Settings' },
     can('admins') && { href: '/admin/admins', label: 'Admin users' },
   ].filter(Boolean) as { href: string; label: string; count?: number; exact?: boolean }[];

@@ -1,3 +1,4 @@
+import { profileScore } from './company';
 import { PDFParse } from 'pdf-parse';
 import mammoth from 'mammoth';
 import { q } from '../lib/db';
@@ -205,18 +206,19 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     where.push(`EXISTS (SELECT 1 FROM slots s WHERE s.developer_id=d.id AND s.status='active' AND s.starts_at > $${params.length})`);
   }
   const rows = await q(
-    `SELECT d.*, c.strength AS company_strength, (c.featured_until IS NOT NULL AND c.featured_until > now()) AS featured
+    `SELECT d.*, c.strength AS company_strength, c.completeness AS company_completeness, c.verified AS company_verified, (c.featured_until IS NOT NULL AND c.featured_until > now()) AS featured
        FROM developers d JOIN companies c ON c.id = d.company_id
       WHERE ${where.join(' AND ')}
       LIMIT 1000`,
     params,
   );
-  const scored = rows.map((d) => ({ d, match: matchPercent(p, d), strength: Number(d.company_strength), featured: !!d.featured }));
+  const scored = rows.map((d) => ({ d, match: matchPercent(p, d), strength: Number(d.company_strength), featured: !!d.featured, score: profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }).score }));
   // Same 5-point band: featured companies first, then stronger companies.
   scored.sort((a, b) => {
     const band = Math.floor(b.match / 5) - Math.floor(a.match / 5);
     if (band !== 0) return band;
     if (a.featured !== b.featured) return a.featured ? -1 : 1;
+    if (Math.floor(b.score / 10) !== Math.floor(a.score / 10)) return Math.floor(b.score / 10) - Math.floor(a.score / 10);
     if (b.strength !== a.strength) return b.strength - a.strength;
     if (b.match !== a.match) return b.match - a.match;
     return a.d.name.localeCompare(b.d.name);

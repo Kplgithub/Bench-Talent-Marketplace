@@ -179,7 +179,7 @@ async function saveDeveloper(companyId: string, id: string | null, b: z.infer<ty
   return (await one('SELECT * FROM developers WHERE id=$1', [row.id]))!;
 }
 
-const DEV_WITH_SLOT = `SELECT d.*, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at FROM developers d LEFT JOIN slots s ON s.developer_id=d.id AND s.status='active'`;
+const DEV_WITH_SLOT = `SELECT d.*, co.completeness AS company_completeness, co.verified AS company_verified, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at FROM developers d JOIN companies co ON co.id=d.company_id LEFT JOIN slots s ON s.developer_id=d.id AND s.status='active'`;
 
 companyRouter.get('/developers', async (req, res) => {
   const id = companyIdOf(req);

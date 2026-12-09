@@ -9,13 +9,14 @@ export default async function ClientLayout({ children }: { children: React.React
   const user = await currentUser();
   if (!user) redirect('/login?next=/client');
   if (user.role !== 'client') redirect(user.role === 'admin' ? '/admin' : '/company');
-  const [info, me] = await Promise.all([getSiteInfo(), api<any>('/api/client/me')]);
+  const [info, me, scr] = await Promise.all([getSiteInfo(), api<any>('/api/client/me'), api<any>('/api/client/screening')]);
   const nav = [
     { href: '/client', label: 'Overview', exact: true },
     { href: '/client/shortlist', label: 'Shortlist', count: me.counts.shortlisted },
     { href: '/client/chats', label: 'Chats', count: me.counts.unread },
     { href: '/client/requirements', label: 'Requirements', count: me.counts.newProposals },
     { href: '/client/compare', label: 'Compare' },
+    ...(scr.enabled ? [{ href: '/client/screening', label: 'Screening' }] : []),
     { href: '/client/searches', label: 'Saved searches' },
     { href: '/client/reviews', label: 'My reviews', count: me.counts.reviewRequests },
     { href: '/client/settings', label: 'Settings' },

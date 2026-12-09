@@ -708,3 +708,13 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .article-cover { aspect-ratio: 16 / 7; }
 .article-cover img, .article-cover .cover-art { width: 100%; height: 100%; object-fit: cover; }
 .wordmark-logo, .wordmark-logo span { text-decoration: none !important; }
+
+/* Profile score */
+.score-card { margin-bottom: 20px; }
+.score-head { display: flex; gap: 18px; align-items: center; }
+.score-num { font-family: var(--font-serif); font-size: 2.2rem; line-height: 1; color: var(--ink); }
+.score-bar { flex: 1; height: 12px; border-radius: 999px; background: var(--ivory-2); overflow: hidden; }
+.score-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--copper), #d9a066); border-radius: 999px; }
+.score-parts { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 0.92rem; }
+.score-parts li { display: flex; justify-content: space-between; }
+.score-missing { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }

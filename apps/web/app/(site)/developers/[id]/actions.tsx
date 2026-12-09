@@ -7,7 +7,7 @@ import { del, errorMessage, post } from '@/lib/client';
 import { formatINR } from '@/lib/format';
 import { startCheckout } from '@/components/checkout';
 
-export function ProfileActions({ developerId, shortlisted, threadId, listed, hireCharge, detailStatus }: { developerId: string; shortlisted: boolean; threadId: string | null; listed: boolean; hireCharge: { amountPaise: number } | null; detailStatus: 'none' | 'pending' | 'approved' | 'declined' }) {
+export function ProfileActions({ developerId, shortlisted, threadId, listed, hireCharge, detailStatus, screening }: { developerId: string; shortlisted: boolean; threadId: string | null; listed: boolean; hireCharge: { amountPaise: number } | null; detailStatus: 'none' | 'pending' | 'approved' | 'declined'; screening: { pricePaise: number } | null }) {
   const router = useRouter();
   const [isShortlisted, setShortlisted] = useState(shortlisted);
   const [status, setStatus] = useState(detailStatus);
@@ -33,6 +33,16 @@ export function ProfileActions({ developerId, shortlisted, threadId, listed, hir
     } catch (e) { setError(errorMessage(e)); setBusy(null); }
   }
 
+  async function screen() {
+    const focus = window.prompt('What should we check in this developer? (optional)') ?? '';
+    setBusy('screen'); setError(null);
+    try {
+      const r = await post(`/api/client/screening/${developerId}/order`, { focus });
+      await startCheckout(r.order, r.checkout, 'Developer screening');
+      router.push('/client/screening');
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(null); }
+  }
+
   async function hire() {
     setBusy('hire'); setError(null);
     try {
@@ -50,6 +60,9 @@ export function ProfileActions({ developerId, shortlisted, threadId, listed, hir
         <button className={`btn btn-block ${isShortlisted ? 'btn-outline' : 'btn-copper'}`} onClick={toggleShortlist} disabled={busy !== null}>
           <Icon name={isShortlisted ? 'check' : 'list'} size={16} /> {!isShortlisted ? 'Shortlist and request details' : status === 'approved' ? 'Shortlisted' : status === 'declined' ? 'Shortlisted' : 'Shortlisted · waiting for approval'}
         </button>
+        {screening && listed && (
+          <button className="btn btn-outline btn-block" onClick={screen} disabled={busy !== null}><Icon name="check" size={16} /> Screen this developer ({formatINR(screening.pricePaise)})</button>
+        )}
         {hireCharge && listed && (
           <button className="btn btn-outline btn-block" onClick={hire} disabled={busy !== null}><Icon name="card" size={16} /> Hire now ({formatINR(hireCharge.amountPaise)})</button>
         )}

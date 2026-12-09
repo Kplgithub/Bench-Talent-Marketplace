@@ -85,7 +85,7 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
             </div>
           )}
           {!isOwner && user?.role === 'client' && (
-            <ProfileActions developerId={d.id} shortlisted={!!data.shortlisted} threadId={data.threadId} listed={d.status === 'listed'} hireCharge={data.hireCharge} detailStatus={data.detailStatus ?? 'none'} />
+            <ProfileActions developerId={d.id} shortlisted={!!data.shortlisted} threadId={data.threadId} listed={d.status === 'listed'} hireCharge={data.hireCharge} detailStatus={data.detailStatus ?? 'none'} screening={data.screening ?? null} />
           )}
           {isOwner && (
             <div className="card">

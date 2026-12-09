@@ -273,3 +273,41 @@ test('after a hire the company asks for a review; the client answers; only revie
   assert.equal(again.body.reviews.find((r: any) => r.id === review.id).canRequestRemoval, false);
   assert.equal((await call(`/api/company/reviews/${review.id}/request-removal`, { cookie: company, method: 'POST', body: JSON.stringify({ reason: 'Please remove this one too.' }) })).status, 400);
 });
+
+test('screening stays hidden until the admin switches it on; then client pays and admin sends the video', async () => {
+  const client = await login('rahul@client.example.com');
+  const admin = (await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.status='listed' AND c.status='approved' ORDER BY d.name LIMIT 1`);
+  assert.equal((await call(`/api/client/developers/${dev!.id}`, { cookie: client })).body.screening, null);
+  assert.equal((await call(`/api/client/screening/${dev!.id}/order`, { cookie: client, method: 'POST', body: '{}' })).status, 403);
+
+  const cur = (await call('/api/admin/billing', { cookie: admin })).body.settings;
+  const save = (extra: object) => call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur, ...extra }) });
+  assert.equal((await save({ screeningEnabled: true, screeningPricePaise: 250000 })).status, 200);
+  assert.equal((await call(`/api/client/developers/${dev!.id}`, { cookie: client })).body.screening.pricePaise, 250000);
+
+  const order = await call(`/api/client/screening/${dev!.id}/order`, { cookie: client, method: 'POST', body: JSON.stringify({ focus: 'Angular depth' }) });
+  assert.equal(order.status, 201);
+  const sig = await call('/api/payments/mock-pay', { cookie: client, method: 'POST', body: JSON.stringify({ razorpayOrderId: order.body.order.razorpayOrderId }) });
+  assert.equal((await call('/api/payments/verify', { cookie: client, method: 'POST', body: JSON.stringify(sig.body) })).status, 200);
+
+  const list = await call('/api/admin/screenings', { cookie: admin });
+  const s = list.body.screenings.find((x: any) => x.focus === 'Angular depth');
+  assert.equal(s.status, 'paid');
+  const done = await call(`/api/admin/screenings/${s.id}/complete`, { cookie: admin, method: 'POST', body: JSON.stringify({ videoUrl: 'https://videos.example.com/abc', questions: '1. Explain change detection\n2. RxJS switchMap' }) });
+  assert.equal(done.status, 200);
+  const mine = await call('/api/client/screening', { cookie: client });
+  assert.equal(mine.body.screenings[0].status, 'completed');
+  assert.match(mine.body.screenings[0].questions, /change detection/);
+  await save({ screeningEnabled: false });
+  assert.equal((await call(`/api/client/developers/${dev!.id}`, { cookie: client })).body.screening, null);
+});
+
+test('company developers carry a profile score of 10 / 20 / 70 parts', async () => {
+  const cookie = await login('priya@nimbus.example.com');
+  const r = await call('/api/company/developers', { cookie });
+  const sc = r.body.developers[0].profileScore;
+  assert.ok(sc.score >= 0 && sc.score <= 100);
+  assert.equal(sc.score, sc.parts.verified + sc.parts.company + sc.parts.developer);
+  assert.ok(sc.parts.verified <= 10 && sc.parts.company <= 20 && sc.parts.developer <= 70);
+});

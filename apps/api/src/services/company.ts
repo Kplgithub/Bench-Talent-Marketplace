@@ -22,6 +22,37 @@ export function developerComplete(d: any): boolean {
 }
 
 /**
+ * Developer profile score, 0-100: 10 points when the company is verified, up to 20 from how complete the
+ * company profile is, up to 70 from how complete the developer's own details are. Below 100 the developer
+ * ranks lower among equal matches in search. Returns the parts so the company can see what is missing.
+ */
+export function profileScore(d: any, company: { verified?: boolean; completeness?: number }) {
+  const skills = Array.isArray(d.skills) ? d.skills : [];
+  const checks: [string, boolean][] = [
+    ['Name and role title', !!d.name && !!d.role_title],
+    ['Total experience', Number(d.exp_months) > 0],
+    ['At least 3 skills with years', skills.length >= 3 && skills.every((s: any) => s.years !== undefined && s.years !== null)],
+    ['Education', (d.education?.length ?? 0) >= 1],
+    ['Work experience', (d.work_experience?.length ?? 0) >= 1],
+    ['At least 1 project with description', (d.projects?.length ?? 0) >= 1 && d.projects.every((p: any) => p.description)],
+    ['Resume uploaded', !!d.resume_key],
+    ['Rate (monthly or hourly)', !!(d.rate_monthly_paise || d.rate_hourly_paise)],
+    ['Official email', !!d.email],
+    ['Skill test or PEID', !!d.peid || !!d.skill_test_url],
+  ];
+  const done = checks.filter(([, ok]) => ok).length;
+  const developerPart = Math.round((done / checks.length) * 70);
+  const companyPart = Math.round(((company.completeness ?? 0) / 100) * 20);
+  const verifiedPart = company.verified ? 10 : 0;
+  return {
+    score: developerPart + companyPart + verifiedPart,
+    parts: { verified: verifiedPart, company: companyPart, developer: developerPart },
+    missing: checks.filter(([, ok]) => !ok).map(([n]) => n),
+    companyMissing: [...(company.verified ? [] : ['Verify your company (10 points)']), ...((company.completeness ?? 0) < 100 ? ['Complete your company profile (20 points)'] : [])],
+  };
+}
+
+/**
  * Company strength decides ranking among similar matches:
  * profile completeness, review rating, number of reviews, number of complete developer profiles.
  */

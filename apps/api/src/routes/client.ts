@@ -7,7 +7,7 @@ import { getBilling } from '../lib/settings';
 import { sendLater } from '../lib/email';
 import { serializeDeveloper } from '../services/developers';
 import { cancelDetailRequest, requestStatus, revealedDevelopers, sendDetailRequest } from '../services/requests';
-import { createClientHireOrder } from '../services/billing';
+import { createClientHireOrder, createScreeningOrder } from '../services/billing';
 import { razorpay } from '../services/razorpay';
 import { recomputeCompany } from '../services/company';
 import { config } from '../config';
@@ -43,6 +43,7 @@ clientRouter.get('/developers/:id', async (req, res) => {
     detailStatus,
     shortlisted: !!shortlisted,
     threadId: thread?.id ?? null,
+    screening: billing.screeningEnabled ? { pricePaise: billing.screeningPricePaise ?? 0 } : null,
     hireCharge: billing.clientHireChargeEnabled ? { amountPaise: billing.clientHireChargePaise } : null,
   });
 });
@@ -315,6 +316,35 @@ clientRouter.post('/hire/:developerId/order', async (req, res) => {
   if (!d) throw notFound('This developer is not available.');
   const u = await one('SELECT name, email FROM users WHERE id=$1', [req.user!.id]);
   const o = await createClientHireOrder(req.user!.id, d.id);
+  res.status(201).json({
+    order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email },
+  });
+});
+
+/* ---------------- Screening (behind an admin switch; the button is hidden while it is OFF) ---------------- */
+
+clientRouter.get('/screening', async (req, res) => {
+  const b = await getBilling();
+  const rows = await q(
+    `SELECT s.id, s.status, s.focus, s.video_url, s.questions, s.created_at, s.completed_at, d.id AS developer_id, d.name AS developer_name, d.role_title
+       FROM screenings s JOIN developers d ON d.id=s.developer_id WHERE s.client_user_id=$1 AND s.status<>'awaiting_payment' ORDER BY s.created_at DESC LIMIT 100`,
+    [req.user!.id],
+  );
+  res.json({
+    enabled: !!b.screeningEnabled, pricePaise: b.screeningPricePaise ?? 0,
+    screenings: rows.map((r) => ({ id: r.id, status: r.status, focus: r.focus, videoUrl: r.video_url, questions: r.questions, createdAt: r.created_at, completedAt: r.completed_at, developerId: r.developer_id, developerName: r.developer_name, roleTitle: r.role_title })),
+  });
+});
+
+clientRouter.post('/screening/:developerId/order', async (req, res) => {
+  const b = await getBilling();
+  if (!b.screeningEnabled) throw forbidden('Screening is not available right now.');
+  const body = z.object({ focus: z.string().trim().max(1000).optional() }).parse(req.body ?? {});
+  const d = await one(`SELECT id FROM developers WHERE id=$1 AND status='listed'`, [req.params.developerId]);
+  if (!d) throw notFound('This developer is not available.');
+  const u = await one('SELECT name, email FROM users WHERE id=$1', [req.user!.id]);
+  const o = await createScreeningOrder(req.user!.id, d.id, body.focus || null);
   res.status(201).json({
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
     checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email },

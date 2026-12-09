@@ -9,7 +9,7 @@ export function BillingSettingsForm({ settings }: { settings: any }) {
   const [s, setS] = useState({ ...settings });
   const num = (k: string, scale = 1) => ({ value: s[k] / scale, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: Math.round(Number(e.target.value) * scale) }) });
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); save(() => put('/api/admin/billing/settings', { pricePerDeveloperPaise: s.pricePerDeveloperPaise, refundPercent: s.refundPercent, listingDays: s.listingDays, maxSlotsPerPurchase: s.maxSlotsPerPurchase, clientHireChargeEnabled: s.clientHireChargeEnabled, clientHireChargePaise: s.clientHireChargePaise, gstPercent: s.gstPercent, featuredPricePaise: s.featuredPricePaise, featuredDays: s.featuredDays })); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); save(() => put('/api/admin/billing/settings', { pricePerDeveloperPaise: s.pricePerDeveloperPaise, refundPercent: s.refundPercent, listingDays: s.listingDays, maxSlotsPerPurchase: s.maxSlotsPerPurchase, clientHireChargeEnabled: s.clientHireChargeEnabled, clientHireChargePaise: s.clientHireChargePaise, gstPercent: s.gstPercent, featuredPricePaise: s.featuredPricePaise, featuredDays: s.featuredDays, screeningEnabled: !!s.screeningEnabled, screeningPricePaise: s.screeningPricePaise ?? 0 })); }}>
       <h2 style={{ fontSize: '1.2rem' }}>Pricing rules</h2>
       {Msg}
       <div className="grid-3">
@@ -25,6 +25,11 @@ export function BillingSettingsForm({ settings }: { settings: any }) {
         <legend>Client-side hire charge (feature flag)</legend>
         <label className="check"><input type="checkbox" checked={!!s.clientHireChargeEnabled} onChange={(e) => setS({ ...s, clientHireChargeEnabled: e.target.checked })} /> Charge clients when they hire a developer</label>
         <div className="field" style={{ maxWidth: 240, marginTop: 10 }}><label htmlFor="b-hire">Hire charge (₹)</label><input id="b-hire" type="number" min={0} className="input" {...num('clientHireChargePaise', 100)} disabled={!s.clientHireChargeEnabled} /></div>
+      </fieldset>
+      <fieldset className="fieldset">
+        <legend>Screening (switch)</legend>
+        <label className="check"><input type="checkbox" checked={!!s.screeningEnabled} onChange={(e) => setS({ ...s, screeningEnabled: e.target.checked })} /> Let clients ask us to screen a developer. While this is off, the screening button is hidden everywhere.</label>
+        <div className="field" style={{ maxWidth: 240, marginTop: 10 }}><label htmlFor="b-scr">Screening price (₹)</label><input id="b-scr" type="number" min={0} className="input" {...num('screeningPricePaise', 100)} disabled={!s.screeningEnabled} /></div>
       </fieldset>
       <button className="btn btn-primary" disabled={busy}>Save pricing</button>
     </form>

@@ -6,6 +6,7 @@ import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { DEFAULT_BILLING, getBilling, putSetting } from '../lib/settings';
 import { sendLater } from '../lib/email';
+import { config } from '../config';
 import { CONTENT_DEFAULTS, DEFAULT_SITE, getContent, getSiteSettings, putContent } from '../services/content';
 import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { recomputeCompany } from '../services/company';
@@ -42,6 +43,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
             (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds,
             (SELECT COUNT(*) FROM companies WHERE verification_status='submitted') AS pending_verifications,
+            (SELECT COUNT(*) FROM screenings WHERE status='paid') AS pending_screenings,
             (SELECT COUNT(*) FROM blog_posts WHERE status='published') AS blog_posts,
             (SELECT COUNT(*) FROM blog_views WHERE created_at > now() - interval '7 days') AS blog_views_7d,
             (SELECT COUNT(*) FROM requirements WHERE status='open') AS open_requirements,
@@ -541,6 +543,8 @@ adminRouter.put('/billing/settings', requireAdmin('billing'), async (req, res) =
     gstPercent: z.number().min(0).max(50),
     featuredPricePaise: z.number().int().min(0).max(100000000).default(499900),
     featuredDays: z.number().int().min(1).max(365).default(30),
+    screeningEnabled: z.boolean().default(false),
+    screeningPricePaise: z.number().int().min(0).max(100000000).default(0),
   }).parse(req.body);
   await putSetting('billing', { ...b, currency: 'INR' });
   res.json({ ok: true });
@@ -568,4 +572,24 @@ adminRouter.post('/billing/run-jobs', requireAdmin('billing'), async (_req, res)
 adminRouter.get('/contact-messages', requireAdmin('content'), async (_req, res) => {
   const rows = await q('SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200');
   res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, subject: m.subject, message: m.message, createdAt: m.created_at })) });
+});
+
+/* ---------------- Screening requests ---------------- */
+
+adminRouter.get('/screenings', requireAdmin('companies'), async (_req, res) => {
+  const rows = await q(
+    `SELECT s.*, d.name AS developer_name, d.role_title, c.name AS company_name, u.name AS client_name, u.email AS client_email
+       FROM screenings s JOIN developers d ON d.id=s.developer_id JOIN companies c ON c.id=d.company_id JOIN users u ON u.id=s.client_user_id
+      WHERE s.status<>'awaiting_payment' ORDER BY (s.status='paid') DESC, s.created_at DESC LIMIT 200`,
+  );
+  res.json({ screenings: rows.map((r) => ({ id: r.id, status: r.status, focus: r.focus, videoUrl: r.video_url, questions: r.questions, adminNote: r.admin_note, createdAt: r.created_at, completedAt: r.completed_at, developerName: r.developer_name, roleTitle: r.role_title, companyName: r.company_name, clientName: r.client_name, clientEmail: r.client_email })) });
+});
+
+adminRouter.post('/screenings/:id/complete', requireAdmin('companies'), async (req, res) => {
+  const b = z.object({ videoUrl: z.string().trim().url().max(500), questions: z.string().trim().min(3).max(5000), note: z.string().trim().max(2000).optional() }).parse(req.body);
+  const r = await one(`UPDATE screenings SET status='completed', video_url=$2, questions=$3, admin_note=$4, completed_at=now() WHERE id=$1 AND status IN ('paid','completed') RETURNING *`, [req.params.id, b.videoUrl, b.questions, b.note ?? null]);
+  if (!r) throw notFound('Screening not found or not paid yet.');
+  const [client, dev] = await Promise.all([one('SELECT name, email FROM users WHERE id=$1', [r.client_user_id]), one('SELECT name FROM developers WHERE id=$1', [r.developer_id])]);
+  if (client) sendLater('screening_ready', client.email, { name: client.name, developerName: dev?.name ?? 'the developer', videoUrl: b.videoUrl, questions: b.questions, note: b.note ?? '', screeningUrl: `${config.publicSiteUrl}/client/screening` });
+  res.json({ ok: true });
 });

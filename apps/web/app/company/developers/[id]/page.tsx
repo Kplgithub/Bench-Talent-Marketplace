@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { api, apiOrNull } from '@/lib/api';
 import { DeveloperForm } from '../form';
+import { ScoreCard } from '@/components/score-card';
 
 export default async function EditDeveloperPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
@@ -11,6 +12,7 @@ export default async function EditDeveloperPage({ params, searchParams }: { para
     <>
       <div className="page-head"><div><h1>{data.developer.name}</h1><p>{data.developer.roleTitle}</p></div></div>
       {sp.created && <div className="notice good">Developer saved. Upload the resume and list them when you are ready.</div>}
+      {data.developer.profileScore && <ScoreCard s={data.developer.profileScore} />}
       <DeveloperForm key={data.developer.updatedAt} initial={data.developer} skillNames={skills.map((s) => s.name)} approved={me.company.status === 'approved'} />
     </>
   );
