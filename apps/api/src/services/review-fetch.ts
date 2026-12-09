@@ -4,6 +4,7 @@ import { recomputeReviewTotals } from './review-sources';
 
 /**
  * Reads review counts automatically, with plain code:
+ * - Google: the official Places API (GOOGLE_PLACES_API_KEY), searched by company name and city.
  * - Trustpilot: the official Business Units API when TRUSTPILOT_API_KEY is set.
  * - Every other platform, and Trustpilot without a key: the public profile page the company linked,
  *   read for the schema.org rating data (JSON-LD or microdata) that the page itself publishes.
@@ -104,6 +105,27 @@ async function fetchPage(platform: string, url: string): Promise<string> {
   throw new Error('Too many redirects');
 }
 
+const hostOf = (u: string | null | undefined) => { try { return new URL(/^https?:/i.test(u ?? '') ? u! : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; } };
+
+async function viaGooglePlaces(company: CompanyRef): Promise<Found> {
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  if (!key) throw new Error('Google needs GOOGLE_PLACES_API_KEY in the server settings');
+  const site = hostOf(company.website);
+  if (!site) throw new Error('Add the company website first, so the right Google listing can be matched');
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': 'places.displayName,places.rating,places.userRatingCount,places.websiteUri' },
+    body: JSON.stringify({ textQuery: [company.name, company.location].filter(Boolean).join(', '), pageSize: 5 }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Google Places answered HTTP ${res.status}`);
+  const d: any = await res.json();
+  const p = (d.places ?? []).find((x: any) => { const h = hostOf(x.websiteUri); return h && (h === site || h.endsWith(`.${site}`) || site.endsWith(`.${h}`)); });
+  if (!p) throw new Error('No Google listing with this company\'s website was found');
+  if (p.userRatingCount === undefined) throw new Error('Google has no rating for this company');
+  return { count: Number(p.userRatingCount), rating: Math.round(Number(p.rating ?? 0) * 10) / 10, method: 'Google Places API' };
+}
+
 async function viaTrustpilotApi(url: string): Promise<Found | null> {
   const key = process.env.TRUSTPILOT_API_KEY;
   if (!key) return null;
@@ -120,7 +142,7 @@ async function viaTrustpilotApi(url: string): Promise<Found | null> {
 type CompanyRef = { name: string; location: string | null; website: string | null };
 
 export async function readSource(platform: string, url: string, company: CompanyRef): Promise<Found> {
-  if (platform === 'google') throw new Error('Google is not read automatically: the company enters the number and an admin approves it');
+  if (platform === 'google') return viaGooglePlaces(company);
   if (platform === 'trustpilot') { const r = await viaTrustpilotApi(url); if (r) return r; }
   const html = await fetchPage(platform, url);
   const r = parseRatingFromHtml(html);
@@ -141,7 +163,7 @@ export async function readSource(platform: string, url: string, company: Company
  */
 export async function checkSource(id: string) {
   const s = await one(`SELECT s.*, c.name AS company_name, c.location AS company_location, c.website AS company_website FROM company_review_sources s JOIN companies c ON c.id=s.company_id WHERE s.id=$1`, [id]);
-  if (!s || s.status === 'rejected' || s.platform === 'google') return s ?? null;
+  if (!s || s.status === 'rejected') return s ?? null;
   try {
     const f = await readSource(s.platform, s.url, { name: s.company_name, location: s.company_location, website: s.company_website });
     if (f.count <= 0) throw new Error(Number(s.review_count) > 0 ? 'The page shows no reviews, so the old number was kept' : 'The page shows no reviews yet');
@@ -159,14 +181,15 @@ export async function checkSource(id: string) {
 }
 
 /**
- * Daily run: every non-rejected source not checked in the last 20 hours (Google is entered by
- * hand and skipped). One request at a time, with a pause between requests.
+ * Daily run: every non-rejected source not checked in the last 20 hours. Google is checked
+ * once a week to stay inside the free monthly Places API allowance. One request at a time,
+ * with a pause between requests to the same site.
  */
 export async function checkAllSources() {
   const rows = await q<{ id: string; platform: string }>(
     `SELECT id, platform FROM company_review_sources
-      WHERE status <> 'rejected' AND platform <> 'google'
-        AND (auto_checked_at IS NULL OR auto_checked_at < now() - interval '20 hours')
+      WHERE status <> 'rejected'
+        AND (auto_checked_at IS NULL OR auto_checked_at < now() - CASE WHEN platform='google' THEN interval '7 days' ELSE interval '20 hours' END)
       ORDER BY platform, auto_checked_at NULLS FIRST`,
   );
   let ok = 0, failed = 0;
