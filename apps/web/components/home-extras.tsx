@@ -10,7 +10,7 @@ const ROLE_QUERY: Record<string, string> = { frontend: 'Frontend developer', bac
 export function HeroPreview({ dev, content }: { dev: any | null; content: { caption: string; query: string } }) {
   return (
     <div className="hero-preview" aria-label="Preview of a search result">
-      <div className="hp-bar"><Icon name="search" size={15} /><span>{content.query}</span></div>
+      <div className="hp-bar"><Icon name="search" size={15} /><span>{dev?.skills?.[0] ? `Hire ${dev.skills[0].name} developer, ${Math.max(1, Math.floor(dev.expMonths / 12))}+ years` : content.query}</span></div>
       <div className="hp-card">
         <div className="hp-top">
           <div>
