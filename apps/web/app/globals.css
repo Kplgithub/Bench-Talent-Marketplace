@@ -907,3 +907,38 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .store-badge { padding: 12px 18px; border-radius: 14px; }
 .footer-copy { margin: 36px 0 0; text-align: center; color: #aca79e; font-size: 0.85rem; }
 .footer-strip, .footer-tech { display: none; }
+
+/* Footer layout fixes */
+.footer-cta .footer-cta-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+.site-footer { padding-top: 1px; }
+.footer-banner { margin-top: 44px; }
+
+/* ---------- Footer v5 (photo cards) ---------- */
+.fc-cards { display: grid; gap: 18px; margin-top: 56px; }
+@media (min-width: 800px) { .fc-cards { grid-template-columns: repeat(3, 1fr); } }
+.site-footer .fc-card { position: relative; display: block; height: 320px; border-radius: 24px; overflow: hidden; color: #fff; isolation: isolate; box-shadow: 0 18px 40px -22px rgba(0,0,0,0.6); }
+.fc-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; transition: transform 0.5s ease; }
+.fc-card::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(11,20,38,0.05) 25%, rgba(11,20,38,0.92)); }
+.fc-card:hover img { transform: scale(1.06); }
+.fc-card:hover { text-decoration: none; }
+.fc-tag { position: absolute; top: 18px; left: 18px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,0.92); color: var(--ink); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; }
+.fc-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px; display: grid; gap: 6px; }
+.fc-text strong { font-family: var(--font-serif); font-size: 1.6rem; line-height: 1.15; }
+.fc-text span { color: #e3e8f2; font-size: 0.95rem; }
+.fc-text em { font-style: normal; font-weight: 700; color: #f0c29f; display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; }
+.fc-card:hover .fc-text em svg { transform: translateX(4px); }
+.fc-text em svg { transition: transform 0.2s; }
+.fc-ribbon { margin: 22px 0 48px; padding: 24px 32px; border-radius: 22px; background: linear-gradient(100deg, #8f4a26, #c76f3f); color: #fff; display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: space-between; }
+.fc-ribbon p { margin: 0; display: grid; gap: 4px; }
+.fc-ribbon strong { font-family: var(--font-serif); font-size: 1.5rem; }
+.fc-ribbon span { color: #fbe9dc; }
+.fc-ribbon .btn { background: #fff; color: var(--on-light); border-radius: 999px; padding: 13px 26px; font-weight: 700; border-color: #fff; }
+.fc-ribbon .btn:hover { background: #f1ebe0; text-decoration: none; }
+.fc-chips { margin-top: 40px; padding-top: 30px; border-top: 1px solid var(--band-2); }
+.fc-chips h3 { font-family: var(--font-sans), system-ui, sans-serif; font-size: 0.8rem; letter-spacing: 0.1em; text-transform: uppercase; color: #e7b48f; margin: 0 0 14px; font-weight: 700; }
+.site-footer .fc-chips ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; padding: 0; list-style: none; }
+.fc-chips a { display: block; padding: 7px 15px; border-radius: 999px; border: 1px solid var(--band-3); background: rgba(255,255,255,0.04); font-size: 0.9rem; }
+.fc-chips a:hover { background: var(--copper); border-color: var(--copper); color: #fff; text-decoration: none; }
+.fc-bottom { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding-top: 24px; border-top: 1px solid var(--band-2); color: #aca79e; font-size: 0.88rem; }
+.fc-bottom .store-badges { margin: 0; }
+.footer-body { padding-top: 48px; }

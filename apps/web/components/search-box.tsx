@@ -27,7 +27,7 @@ export function SearchBox({ placeholder, initial = '', compact }: { placeholder:
       )}
       <div className="search-box">
         {kind === 'jd' ? (
-          <textarea className="jd-text" value={jd} onChange={(e) => setJd(e.target.value)} placeholder="Type or paste the job description: role, skills, years of experience, start date..." aria-label="Job description" rows={4} autoFocus />
+          <textarea className="jd-text" value={jd} onChange={(e) => setJd(e.target.value)} placeholder="Type or paste the job description: role, skills, years of experience, start date..." aria-label="Job description" rows={2} autoFocus />
         ) : (
           <input type="search" name="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label="Skill, role or experience" />
         )}

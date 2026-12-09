@@ -32,19 +32,31 @@ export function Footer({ info }: { info: SiteInfo }) {
   const groups = GROUPS.map((g) => ({ title: g.title, items: g.names.map((n) => byName.get(n)).filter(Boolean) as { name: string; slug: string }[] }));
   const rest = landingSkills.filter((s) => !used.has(s.name));
   if (rest.length) groups.push({ title: 'More technologies', items: rest });
+  const photo = (name: string) => ({ src: `/images/for-companies/${name}-640.webp`, srcSet: `/images/for-companies/${name}-480.webp 480w, /images/for-companies/${name}-640.webp 640w, /images/for-companies/${name}-960.webp 960w` });
+  const cards = [
+    { href: '/search', tag: 'For clients', title: 'Hire developers', body: 'Search benches, shortlist for free and chat with the company directly.', cta: 'Find developers', img: photo('video-call') },
+    { href: '/signup/company', tag: 'For IT companies', title: 'List your bench', body: 'Turn idle developers between projects into billable work.', cta: 'Company sign up', img: photo('handshake') },
+    { href: '/how-it-works', tag: 'How it works', title: 'From search to start', body: 'Four simple steps. No middlemen and no forwarded emails.', cta: 'See how it works', img: photo('team-meeting') },
+  ];
   return (
     <footer className="site-footer">
       <div className="container">
-        <div className="footer-banner">
-          <p><strong>Have developers between projects?</strong> List them free and get found by clients who are hiring now.</p>
-          <Link href="/signup/company">For IT companies <Icon name="arrow" size={14} /></Link>
+        <div className="fc-cards">
+          {cards.map((c) => (
+            <Link key={c.href} href={c.href} className="fc-card">
+              <img src={c.img.src} srcSet={c.img.srcSet} sizes="(min-width: 900px) 380px, 100vw" alt="" width={640} height={427} loading="lazy" decoding="async" />
+              <span className="fc-tag">{c.tag}</span>
+              <span className="fc-text">
+                <strong>{c.title}</strong>
+                <span>{c.body}</span>
+                <em>{c.cta} <Icon name="arrow" size={14} /></em>
+              </span>
+            </Link>
+          ))}
         </div>
-        <div className="footer-cta">
-          <p><span className="footer-tick" aria-hidden="true"><Icon name="check" size={16} /></span>Find your next developer this week.</p>
-          <div className="footer-cta-btns">
-            <Link href="/search" className="btn footer-pill footer-pill-solid">Find developers</Link>
-            <Link href="/signup/company" className="btn footer-pill">List your bench</Link>
-          </div>
+        <div className="fc-ribbon">
+          <p><strong>Have developers between projects?</strong><span>List them free and get found by clients who are hiring now.</span></p>
+          <Link href="/signup/company" className="btn">List your bench</Link>
         </div>
       </div>
       <div className="footer-body">
@@ -69,38 +81,25 @@ export function Footer({ info }: { info: SiteInfo }) {
               ))}
             </div>
           </div>
-          <div className="footer-hire">
-            <h2 className="footer-hire-title">Hire developers</h2>
-            <div className="footer-hire-grid">
-              {groups.map((g) => (
-                <div key={g.title}>
-                  <h3>{g.title}</h3>
-                  <ul>{g.items.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}</ul>
-                </div>
-              ))}
-              <div>
-                <h3>Ways to hire</h3>
-                <ul>
-                  {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
-                  <li><Link href="/hire/level/junior">Junior developers</Link></li>
-                  <li><Link href="/hire/level/mid-level">Mid-level developers</Link></li>
-                  <li><Link href="/hire/level/senior">Senior developers</Link></li>
-                  <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
-                </ul>
-              </div>
-            </div>
+          <div className="fc-chips">
+            <h3>Hire by technology</h3>
+            <ul>{landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{s.name}</Link></li>)}</ul>
+            <h3>Ways to hire</h3>
+            <ul>
+              {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
+              <li><Link href="/hire/level/junior">Junior developers</Link></li>
+              <li><Link href="/hire/level/mid-level">Mid-level developers</Link></li>
+              <li><Link href="/hire/level/senior">Senior developers</Link></li>
+              <li><Link href="/solutions/rate-calculator">Rate calculator</Link></li>
+            </ul>
           </div>
-          <div className="footer-app">
-            <div>
-              <h3>Download the App</h3>
-              <p>Mobile apps are on the way. Search developers and chat with companies from your phone.</p>
-            </div>
+          <div className="fc-bottom">
+            <span>© {new Date().getFullYear()} {site.siteName}. All rights reserved.</span>
             <div className="store-badges" aria-label="Mobile apps coming soon">
-              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.400 12.600c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9-.7 0-1.800-.8-3-.8-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7c1.300 0 2.100-1.100 2.800-2.300.9-1.300 1.300-2.600 1.300-2.700 0 0-2.500-1-2.500-3.700zM14.200 5.700c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.7-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z" /></svg><span><small>Coming soon on</small>App Store</span></span>
+              <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.400 12.600c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9-.7 0-1.800-.8-3-.8-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7c1.300 0 2.100-1.100 2.800-2.300.9-1.300 1.300-2.600 1.300-2.700 0 0-2.500-1-2.500-3.700zM14.200 5.700c.6-.8 1.100-1.900.9-3-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.5 2.800-1.300z" /></svg><span><small>Coming soon on</small>App Store</span></span>
               <span className="store-badge"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3.3v17.4c0 .6.6.9 1.1.6l14-8.7c.5-.3.5-.9 0-1.200l-14-8.7C5.600 2.400 5 2.700 5 3.300z" /></svg><span><small>Coming soon on</small>Google Play</span></span>
             </div>
           </div>
-          <p className="footer-copy">© {new Date().getFullYear()} {site.siteName}. All rights reserved.</p>
         </div>
       </div>
     </footer>

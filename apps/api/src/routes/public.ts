@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { EXPERIENCE_LEVELS } from '@benchhire/shared';
+import { checkWorkEmail, EXPERIENCE_LEVELS } from '@benchhire/shared';
 import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { getContent, getSiteSettings } from '../services/content';
@@ -269,10 +269,27 @@ publicRouter.get('/companies/:slug/logo', async (req, res) => {
 /* ---------------- Contact ---------------- */
 
 publicRouter.post('/contact', async (req, res) => {
-  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email(), subject: z.string().trim().max(150).optional(), message: z.string().trim().min(10).max(3000) }).parse(req.body);
-  await q('INSERT INTO contact_messages(name, email, subject, message) VALUES ($1,$2,$3,$4)', [b.name, b.email, b.subject ?? null, b.message]);
+  const b = z
+    .object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().trim().max(200),
+      company: z.string().trim().min(2).max(150),
+      role: z.enum(['client', 'company', 'other']),
+      topic: z.enum(['hire', 'list', 'account', 'partnership', 'other']),
+      message: z.string().trim().min(10).max(3000),
+      website: z.string().optional(), // hidden field; people never fill it
+    })
+    .parse(req.body);
+  // Bots fill every field. Pretend it worked so they do not retry.
+  if (b.website) return res.status(201).json({ ok: true });
+  const check = checkWorkEmail(b.email);
+  if (!check.ok) throw badRequest(check.message, 'email');
+  const subject = CONTACT_TOPICS[b.topic];
+  await q('INSERT INTO contact_messages(name, email, company, role, topic, subject, message) VALUES ($1,$2,$3,$4,$5,$6,$7)', [b.name, b.email.toLowerCase(), b.company, b.role, b.topic, subject, b.message]);
   res.status(201).json({ ok: true });
 });
+
+const CONTACT_TOPICS = { hire: 'Hiring a developer', list: 'Listing our bench', account: 'Account or billing help', partnership: 'Partnership', other: 'Something else' } as const;
 
 /* ---------------- SEO helpers for the web app ---------------- */
 
