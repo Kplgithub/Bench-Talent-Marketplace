@@ -4,13 +4,21 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Icon } from './ui';
 
-/** Floating call-to-action bar on the homepage. Appears after the hero, can be closed for the visit. */
+/** Floating call-to-action bar on the homepage. Appears in the lower part of the page, can be closed for the visit. */
 export function CtaBar() {
   const [show, setShow] = useState(false);
   const [closed, setClosed] = useState(false);
   useEffect(() => {
     if (sessionStorage.getItem('cta-bar-closed')) setClosed(true);
-    const on = () => setShow(window.scrollY > 700);
+    // Show only in the lower part of the page (from the platform section on) and hide over the footer,
+    // so the bar never sits on top of the technology tiles or other content near the top.
+    const on = () => {
+      const start = document.querySelector<HTMLElement>('.h-platform-sec');
+      const foot = document.querySelector('.site-footer');
+      const from = start ? start.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.5 : 2400;
+      const footVisible = foot ? foot.getBoundingClientRect().top < window.innerHeight : false;
+      setShow(window.scrollY > from && !footVisible);
+    };
     on();
     window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
