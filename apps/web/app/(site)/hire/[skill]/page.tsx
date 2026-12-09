@@ -11,6 +11,7 @@ import { HireCard } from '@/components/home-v3';
 import { Breadcrumbs, Icon, JsonLd } from '@/components/ui';
 import '../../home.css';
 import '../hire.css';
+import { BrandIcon } from '@/components/brand-icon';
 
 interface Landing {
   skill: { name: string; slug: string };
@@ -82,7 +83,7 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
         <div className="container hp-hero-grid">
           <div className="hp-hero-copy">
             <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Find developers', href: '/search' }, { label: L.title }]} />
-            <p className="hp-eyebrow"><img src={`/icons/brand/${s.slug}.svg`} alt="" width={18} height={18} /> {s.name} developers from IT company benches</p>
+            <p className="hp-eyebrow"><BrandIcon slug={s.slug} size={18} lazy={false} /> {s.name} developers from IT company benches</p>
             <h1>Hire <span>{s.name}</span> developers</h1>
             <p className="hp-lede">{L.tagline} Interview this week and start without a notice period.</p>
             <div className="hp-hero-cta">
@@ -99,7 +100,7 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
           </div>
           <figure className="hp-hero-media">
             <img src={`/photos/${photo}-1200.webp`} srcSet={`/photos/${photo}-640.webp 640w, /photos/${photo}-1200.webp 1200w`} sizes="(max-width: 900px) 100vw, 560px" alt={`${s.name} developers at work`} width={1200} height={800} fetchPriority="high" />
-            <div className="hp-float hp-float-a"><img src={`/icons/brand/${s.slug}.svg`} alt="" width={28} height={28} /><div><strong>{s.name}</strong><span>Available now</span></div></div>
+            <div className="hp-float hp-float-a"><BrandIcon slug={s.slug} size={28} lazy={false} /><div><strong>{s.name}</strong><span>Available now</span></div></div>
             <div className="hp-float hp-float-b"><Icon name="calendar" size={18} /><div><strong>Interview this week</strong><span>Book from the chat</span></div></div>
           </figure>
         </div>
@@ -331,7 +332,7 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
         <div className="container">
           <h2>More roles to hire</h2>
           <div className="hp-more">
-            {data.related.map((r) => <Link key={r.slug} href={`/hire/${r.slug}`} className="hp-more-chip"><img src={`/icons/brand/${r.slug}.svg`} alt="" width={16} height={16} loading="lazy" />Hire {r.name} developers</Link>)}
+            {data.related.map((r) => <Link key={r.slug} href={`/hire/${r.slug}`} className="hp-more-chip"><BrandIcon slug={r.slug} size={16} />Hire {r.name} developers</Link>)}
             <Link href="/search" className="hp-more-chip hp-more-all">All technologies <Icon name="arrow" size={14} /></Link>
           </div>
           <div className="hp-band">

@@ -36,7 +36,7 @@
 .ct-topic:hover { text-decoration: none; border-color: var(--ink-3); transform: translateY(-2px); box-shadow: var(--shadow); }
 .ct-topic strong { font-family: var(--font-serif); font-size: 1.2rem; color: var(--ink); font-weight: 600; }
 .ct-topic p { color: var(--muted); margin: 6px 0 14px; font-size: 0.98rem; flex: 1; }
-.ct-topic-icon { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--ink); color: var(--ivory); margin-bottom: 14px; }
+.ct-topic-icon { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--band); color: #f7f3ec; margin-bottom: 14px; }
 .ct-topic:nth-child(even) .ct-topic-icon { background: var(--copper); color: #fff; }
 .ct-topic-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--copper-2); font-size: 0.95rem; }
 
@@ -44,7 +44,7 @@
 #send { scroll-margin-top: 72px; }
 .ct-form-grid { display: grid; gap: 28px; align-items: start; }
 .ct-side { display: grid; gap: 16px; }
-.ct-side-box { background: var(--ink); color: #c9d0dc; border-radius: var(--radius-lg); padding: 24px; }
+.ct-side-box { background: var(--band); color: #cdc8be; border-radius: var(--radius-lg); padding: 24px; }
 .ct-side-box h2 { color: #fff; font-size: 1.4rem; margin-bottom: 6px; }
 .ct-side-box h3 { color: #fff; font-size: 1.05rem; margin: 22px 0 12px; }
 .ct-side-box p { margin: 0; }
@@ -68,11 +68,11 @@
 
 /* 5. Photo strip and CTA */
 .ct-strip { display: grid; gap: 14px; }
-.ct-cta-box { margin-top: 18px; background: var(--ink); border-radius: var(--radius-lg); padding: 28px 22px; color: #c9d0dc; }
+.ct-cta-box { margin-top: 18px; background: var(--band); border-radius: var(--radius-lg); padding: 28px 22px; color: #cdc8be; }
 .ct-cta-box h2 { color: #fff; margin-bottom: 6px; }
 .ct-cta-box p { margin: 0; max-width: 52ch; }
 .ct-cta-box .ct-actions { margin-top: 20px; }
-.ct-cta .btn-light { background: #fff; color: var(--ink); }
+.ct-cta .btn-light { background: #fff; color: var(--on-light); }
 .ct-cta .btn-light:hover { background: var(--ivory-2); }
 
 @media (max-width: 479px) {

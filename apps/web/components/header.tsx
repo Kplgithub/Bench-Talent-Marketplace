@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Icon } from './ui';
+import { ThemeSwitch } from './theme-switch';
 import './header.css';
 import { post } from '@/lib/client';
 import type { SessionUser } from '@/lib/api';
@@ -83,6 +84,7 @@ export function Header({ brand, logoUrl, user }: { brand: string; logoUrl?: stri
             </>
           )}
         </div>
+        <ThemeSwitch />
         <button className="menu-btn" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <Icon name={open ? 'close' : 'menu'} size={22} />
         </button>

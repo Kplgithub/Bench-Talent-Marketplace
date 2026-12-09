@@ -9,6 +9,7 @@ import { RankedCompanies, RoleCards } from '@/components/home-v3';
 import '../home.css';
 import './search.css';
 import { SearchResults } from './results';
+import { BrandIcon } from '@/components/brand-icon';
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }): Promise<Metadata> {
   const sp = await searchParams;
@@ -66,7 +67,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             <div className="fd-techs">
               {techs.map((t) => (
                 <Link key={t.slug} href={`/hire/${t.slug}`} className="fd-tech">
-                  <img src={`/icons/brand/${t.slug}.svg`} alt="" width={28} height={28} loading="lazy" />
+                  <BrandIcon slug={t.slug} size={28} />
                   <span>{skillLinkLabel(t.name)}</span>
                 </Link>
               ))}

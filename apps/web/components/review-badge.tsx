@@ -6,11 +6,28 @@ import { reviewPlatform } from '@benchhire/shared';
 export interface ReviewSource { platform: string; name: string; url: string | null; count: number; rating: number }
 export interface ReviewBreakdown { total: number; rating: number; sources: ReviewSource[] }
 
-const SITE_COLOR = '#14213d';
+const SITE_COLOR = '#141416';
 
-/** Round letter mark in the platform's colour. Plain text, not the platform's logo. */
+/** Platform logo files in /public/icons/review. A platform without one keeps its letter mark. */
+const LOGOS: Record<string, string> = {
+  google: '/icons/review/google.svg',
+  trustpilot: '/icons/review/trustpilot.svg',
+  g2: '/icons/review/g2.svg',
+  upwork: '/icons/review/upwork.svg',
+  designrush: '/icons/review/designrush.png',
+};
+
+/** Round mark for a review platform: its logo on a white circle, or a letter in the platform's colour. */
 export function PlatformMark({ platform, name, size = 28 }: { platform: string; name: string; size?: number }) {
-  const color = platform === 'site' ? SITE_COLOR : reviewPlatform(platform)?.color ?? '#5b6474';
+  const logo = LOGOS[platform];
+  if (logo) {
+    return (
+      <span className="platform-mark has-logo" aria-hidden="true" style={{ width: size, height: size }}>
+        <img src={logo} alt="" width={Math.round(size * 0.62)} height={Math.round(size * 0.62)} loading="lazy" decoding="async" />
+      </span>
+    );
+  }
+  const color = platform === 'site' ? SITE_COLOR : reviewPlatform(platform)?.color ?? '#64646b';
   return (
     <span className="platform-mark" aria-hidden="true" style={{ background: color, width: size, height: size, fontSize: size * 0.42 }}>
       {name.replace(/[^A-Za-z0-9]/g, '').slice(0, platform === 'g2' ? 2 : 1).toUpperCase()}

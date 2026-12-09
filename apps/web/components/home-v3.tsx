@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { formatDate, formatExperience, formatINR, levelLabel, skillLinkLabel } from '@/lib/format';
 import { Icon, Stars } from './ui';
+import { BrandIcon } from '@/components/brand-icon';
 
 /* Homepage building blocks (redesign). All numbers come from the API. */
 
 type IconName = Parameters<typeof Icon>[0]['name'];
 
-const TONES = ['#14213d', '#a35a32', '#2f5d50', '#5b3f7a', '#8a4a28', '#35435f'];
+const TONES = ['#141416', '#a35a32', '#2f5d50', '#5b3f7a', '#8a4a28', '#3c3c43'];
 function toneFor(name: string) {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -49,30 +50,33 @@ export function StatsBand({ items }: { items: { value: number; label: string; ic
   );
 }
 
-/** Logo wall of approved companies: two rows of same-size grey logo boxes sliding in opposite directions; colour on hover. */
+/** Simple original marks for companies without an uploaded logo; the shape is picked from the name so it stays the same. */
+const MARKS = [
+  <circle key="a" cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="3" />,
+  <path key="b" d="M12 3 21 19H3z" fill="currentColor" />,
+  <path key="c" d="M12 2 21 7v10l-9 5-9-5V7z" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />,
+  <g key="d" fill="currentColor"><rect x="3" y="4" width="7" height="16" rx="2" /><rect x="14" y="4" width="7" height="16" rx="2" opacity="0.6" /></g>,
+  <path key="e" d="M12 2 22 12 12 22 2 12z" fill="currentColor" />,
+  <g key="f" fill="currentColor"><circle cx="8" cy="8" r="5" /><circle cx="16" cy="16" r="5" opacity="0.6" /></g>,
+];
+/** Shape by position in the list, so companies next to each other never share a mark. */
+function markFor(index: number) { return MARKS[index % MARKS.length]; }
+
+/** Logo wall of approved companies: each company once, grey logos without boxes, colour on hover. */
 export function CompanySlider({ companies }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; location?: string | null }[] }) {
   if (companies.length === 0) return null;
-  const fill = (list: typeof companies) => { let out = list; while (out.length < 8) out = [...out, ...list]; return out; };
-  // With few companies both rows show all of them (second row in reverse order); with many, they are split between the rows.
-  const rows = companies.length >= 8 ? [companies.filter((_, i) => i % 2 === 0), companies.filter((_, i) => i % 2 === 1)].map(fill) : [fill(companies), fill([...companies].reverse())];
   return (
-    <div className="h-wall">
-      {rows.map((row, r) => (
-        <div className={`h-slider ${r === 1 ? 'rev' : ''}`} key={r}>
-          <ul className="h-slider-track">
-            {[...row, ...row].map((c, i) => (
-              <li key={`${c.id}-${i}`} aria-hidden={i >= row.length ? true : undefined}>
-                <Link href={`/companies/${c.slug}`} tabIndex={i >= row.length ? -1 : undefined} className="h-logo-box" title={c.name}>
-                  {c.hasLogo
-                    ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
-                    : <span className="h-wordmark"><span className="m">{initials(c.name)}</span><span className="t">{c.name}</span></span>}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <ul className="h-wall">
+      {companies.map((c, i) => (
+        <li key={c.id}>
+          <Link href={`/companies/${c.slug}`} className="h-logo-box" title={c.name}>
+            {c.hasLogo
+              ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
+              : <span className="h-wordmark"><svg className="m" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">{markFor(i)}</svg><span className="t">{c.name}</span></span>}
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -85,7 +89,7 @@ export function TechGrid({ skills, landing }: { skills: { name: string; slug: st
       {skills.map((s) => (
         <Link key={s.slug} href={landing.has(s.slug) ? `/hire/${s.slug}` : `/search?q=${encodeURIComponent(`Hire ${s.name} developer`)}`} className="h-tech">
           {ICON_SLUGS.has(s.slug)
-            ? <img src={`/icons/brand/${s.slug}.svg`} alt="" width={52} height={52} loading="lazy" />
+            ? <BrandIcon slug={s.slug} size={52} />
             : <span className="h-tech-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>}
           <span className="h-tech-name">{skillLinkLabel(s.name)}</span>
           <span className="h-tech-go">Hire <Icon name="arrow" size={13} /></span>
@@ -108,7 +112,7 @@ export function SkillMeter({ skills }: { skills: { name: string; slug: string; c
         const pct = Math.max(12, (s.count / max) * 100);
         return (
           <Link key={s.slug} href={`/search?q=${encodeURIComponent(`Hire ${s.name} developer`)}`} className="h-meter-row">
-            {icon ? <img src={`/icons/brand/${icon}.svg`} alt="" width={36} height={36} loading="lazy" /> : <span className="h-meter-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9#+]/g, '').slice(0, 2)}</span>}
+            {icon ? <BrandIcon slug={icon} size={36} /> : <span className="h-meter-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9#+]/g, '').slice(0, 2)}</span>}
             <span className="h-meter-main">
               <span className="h-meter-top"><span className="h-meter-name">{s.name}</span><span className="h-meter-tag">{i < 3 ? 'Most available' : pct >= 60 ? 'High' : 'Available'}</span></span>
               <span className="h-meter-bar"><span style={{ width: `${pct}%` }} /></span>
@@ -195,7 +199,7 @@ export function RoleCards({ roles }: { roles: { slug: string; title: string; bod
             <h3>{r.title}</h3>
             <p>{r.body}</p>
             <div className="h-role-foot">
-              <span className="h-role-stack">{art.techs.map((t) => <img key={t} src={`/icons/brand/${t}.svg`} alt="" width={28} height={28} loading="lazy" />)}</span>
+              <span className="h-role-stack">{art.techs.map((t) => <BrandIcon key={t} slug={t} size={28} />)}</span>
               <span className="h-role-go"><Icon name="arrow" size={16} /></span>
             </div>
           </Link>
@@ -223,7 +227,7 @@ export function TechLogos({ techs, max = 6 }: { techs: string[]; max?: number })
     <ul className="h-techlogos">
       {techs.slice(0, max).map((t) => {
         const icon = techIcon(t);
-        return <li key={t}>{icon ? <img src={`/icons/brand/${icon}.svg`} alt="" width={22} height={22} loading="lazy" /> : null}{t}</li>;
+        return <li key={t}>{icon ? <BrandIcon slug={icon} size={22} /> : null}{t}</li>;
       })}
     </ul>
   );
