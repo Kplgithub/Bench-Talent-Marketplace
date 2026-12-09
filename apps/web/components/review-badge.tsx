@@ -6,11 +6,11 @@ import { reviewPlatform } from '@benchhire/shared';
 export interface ReviewSource { platform: string; name: string; url: string | null; count: number; rating: number }
 export interface ReviewBreakdown { total: number; rating: number; sources: ReviewSource[] }
 
-const SITE_COLOR = '#14213d';
+const SITE_COLOR = '#141416';
 
 /** Round letter mark in the platform's colour. Plain text, not the platform's logo. */
 export function PlatformMark({ platform, name, size = 28 }: { platform: string; name: string; size?: number }) {
-  const color = platform === 'site' ? SITE_COLOR : reviewPlatform(platform)?.color ?? '#5b6474';
+  const color = platform === 'site' ? SITE_COLOR : reviewPlatform(platform)?.color ?? '#64646b';
   return (
     <span className="platform-mark" aria-hidden="true" style={{ background: color, width: size, height: size, fontSize: size * 0.42 }}>
       {name.replace(/[^A-Za-z0-9]/g, '').slice(0, platform === 'g2' ? 2 : 1).toUpperCase()}
