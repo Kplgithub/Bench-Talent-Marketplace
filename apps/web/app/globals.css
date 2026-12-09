@@ -245,8 +245,8 @@ p { margin: 0 0 1em; }
 .company-card { display: flex; gap: 16px; align-items: flex-start; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 20px; text-decoration: none; color: inherit; transition: box-shadow 0.15s; }
 .company-card:hover { box-shadow: var(--shadow); text-decoration: none; }
 .logo-slot { flex: none; width: 56px; height: 56px; border-radius: 12px; background: var(--ivory); border: 1px solid var(--line); display: grid; place-items: center; font-family: var(--font-serif); font-weight: 700; font-size: 1.3rem; color: var(--ink); overflow: hidden; }
-.logo-slot img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.logo-slot:has(img) { width: 112px; height: 56px; background: transparent; border: 0; border-radius: 0; }
+.logo-slot img { display: block; width: 100%; height: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.logo-slot:has(img) { display: flex; align-items: center; justify-content: center; width: 112px; height: 56px; background: transparent; border: 0; border-radius: 0; }
 .co-logo:has(img) { width: 144px; height: 72px; }
 .stars { display: inline-flex; gap: 2px; color: var(--copper); }
 .stars svg { width: 15px; height: 15px; }
