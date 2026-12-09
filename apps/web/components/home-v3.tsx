@@ -59,19 +59,20 @@ const MARKS = [
   <path key="e" d="M12 2 22 12 12 22 2 12z" fill="currentColor" />,
   <g key="f" fill="currentColor"><circle cx="8" cy="8" r="5" /><circle cx="16" cy="16" r="5" opacity="0.6" /></g>,
 ];
-function markFor(name: string) { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return MARKS[h % MARKS.length]; }
+/** Shape by position in the list, so companies next to each other never share a mark. */
+function markFor(index: number) { return MARKS[index % MARKS.length]; }
 
 /** Logo wall of approved companies: each company once, grey logos without boxes, colour on hover. */
 export function CompanySlider({ companies }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; location?: string | null }[] }) {
   if (companies.length === 0) return null;
   return (
     <ul className="h-wall">
-      {companies.map((c) => (
+      {companies.map((c, i) => (
         <li key={c.id}>
           <Link href={`/companies/${c.slug}`} className="h-logo-box" title={c.name}>
             {c.hasLogo
               ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
-              : <span className="h-wordmark"><svg className="m" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">{markFor(c.name)}</svg><span className="t">{c.name}</span></span>}
+              : <span className="h-wordmark"><svg className="m" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">{markFor(i)}</svg><span className="t">{c.name}</span></span>}
           </Link>
         </li>
       ))}
