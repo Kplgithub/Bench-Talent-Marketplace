@@ -67,3 +67,12 @@ test('mobile: company signup', async ({ page }) => {
   await page.goto('/signup/company');
   await shot(page, '11-signup-company-mobile');
 });
+
+test('mobile: for companies page fits the screen', async ({ page }) => {
+  await page.goto('/for-companies');
+  await expect(page.locator('.fc > section')).toHaveCount(18);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.locator('.fc-cta a', { hasText: 'Create company account' }).click();
+  await page.waitForURL(/\/signup\/company/);
+});
