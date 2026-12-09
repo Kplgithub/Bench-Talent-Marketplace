@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { privateMetadata } from '@/lib/seo';
 import Link from 'next/link';
 import { Icon } from '@/components/ui';
 
-export const metadata: Metadata = { title: 'Sign up', description: 'Create a free client account to hire developers, or a company account to list your bench.' };
+// Private page: kept out of search results, links on it are still followed.
+export const metadata: Metadata = privateMetadata('Sign up');
 
 const CHOICES = [
   { href: '/signup/client', tone: 'client', img: '/images/auth/choose.jpg', title: 'I want to hire developers', body: 'For direct clients and companies looking for developers.', points: ['See full profiles and match scores', 'Shortlist for free and request company details', 'Chat, interview and send offers'], cta: 'Client sign up', btn: 'btn-primary' },

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { breadcrumbLd } from '@/lib/schema';
 
 /* Small shared building blocks. No icon fonts: a handful of plain inline SVGs. */
 
@@ -102,9 +103,11 @@ export function SkeletonCards({ n = 3, height = 160 }: { n?: number; height?: nu
   );
 }
 
-export function Breadcrumbs({ items }: { items: { label: string; href?: string }[] }) {
+/** Visible breadcrumb trail plus matching BreadcrumbList structured data. */
+export function Breadcrumbs({ items, schema = true }: { items: { label: string; href?: string }[]; schema?: boolean }) {
   return (
     <nav className="breadcrumbs" aria-label="Breadcrumb">
+      {schema && <JsonLd data={breadcrumbLd(items)} />}
       {items.map((it, i) => (
         <span key={i}>
           {i > 0 && ' / '}

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ApiError, api, getSiteInfo } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
+import { clip } from '@/lib/seo';
 import { formatDate } from '@/lib/format';
 import { Breadcrumbs, JsonLd } from '@/components/ui';
 import { PostCard, type PostSummary } from '@/components/blog-cards';
@@ -25,8 +26,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const url = `${SITE_URL}/blog/${p.slug}`;
   const image = p.hasCover ? `${SITE_URL}/api/public/blog/${p.slug}/cover` : `${SITE_URL}/og.png`;
   return {
-    title: p.seoTitle || p.title,
-    description: p.seoDescription || p.excerpt,
+    // Long headlines drop the "| Brand" ending so the full headline shows in search results.
+    title: (p.seoTitle || p.title).length > 52 ? { absolute: p.seoTitle || p.title } : p.seoTitle || p.title,
+    description: clip(p.seoDescription || p.excerpt),
     alternates: { canonical: url },
     robots: p.status !== 'published' ? { index: false, follow: false } : undefined,
     openGraph: { type: 'article', url, title: p.seoTitle || p.title, description: p.seoDescription || p.excerpt, publishedTime: p.publishedAt ?? undefined, modifiedTime: p.updatedAt, authors: [p.authorName], tags: p.tags, images: [{ url: image, width: 1200, height: 630 }] },
@@ -45,11 +47,10 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   return (
     <article className="container article wide" style={{ padding: '32px 20px 60px' }}>
       <JsonLd data={{
-        '@context': 'https://schema.org', '@type': 'Article', headline: p.title, description: p.excerpt, image: [image], datePublished: p.publishedAt, dateModified: p.updatedAt,
-        author: { '@type': 'Organization', name: p.authorName || info.site.siteName }, publisher: { '@type': 'Organization', name: info.site.siteName, logo: { '@type': 'ImageObject', url: `${SITE_URL}/logo-mark.svg` } },
+        '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: p.excerpt, image: [image], datePublished: p.publishedAt, dateModified: p.updatedAt,
+        author: p.authorName ? { '@type': 'Person', name: p.authorName } : { '@type': 'Organization', name: info.site.siteName, url: SITE_URL }, publisher: { '@type': 'Organization', name: info.site.siteName, logo: { '@type': 'ImageObject', url: info.site.logoUrl || `${SITE_URL}/icon-512.png` } },
         mainEntityOfPage: url, keywords: p.tags.join(', '), articleSection: p.category?.name,
       }} />
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL }, { '@type': 'ListItem', position: 2, name: 'Blog', item: `${SITE_URL}/blog` }, { '@type': 'ListItem', position: 3, name: p.title, item: url }] }} />
       {p.status === 'published' && <ReadTracker slug={p.slug} />}
       <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Blog', href: '/blog' }, ...(p.category ? [{ label: p.category.name, href: `/blog?category=${p.category.slug}` }] : []), { label: p.title }]} />
       {p.status !== 'published' && <div className="notice">Preview: this article is {p.status}. Only admins can see it.</div>}

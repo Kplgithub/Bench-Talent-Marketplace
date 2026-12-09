@@ -3,7 +3,7 @@ import { expectNoAiWord } from './helpers';
 
 test('homepage renders all sections with live numbers and no "AI" wording', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('h1')).toContainText('Hire developers');
+  await expect(page.locator('h1')).toContainText('Hire bench developers');
   await expect(page.locator('main section')).toHaveCount(24);
   await expect(page.locator('header .wordmark, header a[aria-label]').first()).toBeVisible();
   await expect(page.locator('footer.site-footer')).toContainText('Privacy');
@@ -82,7 +82,9 @@ test('sitemap and robots are served', async ({ request }) => {
   expect(sm.ok()).toBeTruthy();
   expect(await sm.text()).toContain('/hire/angular');
   const rb = await request.get('/robots.txt');
-  expect(await rb.text()).toContain('Disallow: /developers/');
+  // Profiles stay crawlable so search engines can read their noindex tag; private areas are blocked.
+  expect(await rb.text()).toContain('Disallow: /client');
+  expect(await rb.text()).not.toContain('Disallow: /developers/');
 });
 
 test('hire page: photo hero, deep sections, rate table and post-role form', async ({ page }) => {

@@ -1,18 +1,17 @@
 import type { Metadata } from 'next';
+import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
-import { seoFor } from '@/lib/api';
-import { SITE_URL } from '@/lib/brand';
+import { pageMetadata } from '@/lib/seo';
 import { Icon, JsonLd } from '@/components/ui';
 import { Photo } from './photo';
 import './how-it-works.css';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const seo = await seoFor('/how-it-works');
-  return {
-    title: seo?.title || 'How it works',
-    description: seo?.description || 'How clients find and hire bench developers, and how IT companies list them: every step, the match score, privacy, payment and refunds.',
-    alternates: { canonical: `${SITE_URL}/how-it-works` },
-  };
+  return pageMetadata({
+    path: '/how-it-works',
+    title: 'How bench developer hiring works, step by step',
+    description: 'How clients search, shortlist and hire bench developers, and how IT companies list them, get approved and get paid. Match score, privacy and refunds.',
+  });
 }
 
 const CLIENT_STEPS = [
@@ -45,6 +44,7 @@ const FAQ = [
 export default function HowItWorksPage() {
   return (
     <div className="hiw">
+      <JsonLd data={breadcrumbLd([{ label: 'How it works' }], '/how-it-works')} />
       <JsonLd data={{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }} />
 
       {/* 1. Hero */}

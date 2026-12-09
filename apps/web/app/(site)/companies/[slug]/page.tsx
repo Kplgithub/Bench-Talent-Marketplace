@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { apiOrNull, currentUser } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
+import { buildMetadata, clip } from '@/lib/seo';
 import { DevCard } from '@/components/cards';
 import { Breadcrumbs, Icon, JsonLd, Stars } from '@/components/ui';
 import { ReviewBadge, type ReviewBreakdown } from '@/components/review-badge';
@@ -29,11 +30,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const c = data.company;
   const r = data.reviewBreakdown;
   const rated = r.total > 0 ? ` Rated ${r.rating.toFixed(1)} from ${r.total} reviews across ${r.sources.length} platform${r.sources.length === 1 ? '' : 's'}.` : '';
-  return {
-    title: `${c.name}: company profile and reviews`,
-    description: `${c.name} is an approved IT company${c.location ? ` in ${c.location}` : ''}.${rated}`.slice(0, 300),
-    alternates: { canonical: `${SITE_URL}/companies/${slug}` },
-  };
+  const skills = c.technologies.slice(0, 4).join(', ');
+  return buildMetadata({
+    path: `/companies/${c.slug}`,
+    title: `${c.name}: IT company profile and reviews`,
+    description: clip(`${c.name} is an approved IT company${c.location ? ` in ${c.location}` : ''}${skills ? ` working with ${skills}` : ''}.${rated}`),
+    image: c.hasLogo ? { url: `/api/public/companies/${c.slug}/logo`, alt: `${c.name} logo` } : undefined,
+  });
 }
 
 function Section({ title, children, id }: { title: string; children: React.ReactNode; id?: string }) {
@@ -63,7 +66,6 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
     <>
       {/* Only reviews collected on this site go in structured data; search engines do not accept ratings gathered from other sites. */}
       <JsonLd data={{ '@context': 'https://schema.org', '@type': 'Organization', name: c.name, url: `${SITE_URL}/companies/${slug}`, ...(c.about ? { description: c.about.slice(0, 300) } : {}), ...(c.reviewCount > 0 ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: c.ratingAvg, reviewCount: c.reviewCount } } : {}) }} />
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Companies', item: `${SITE_URL}/companies` }, { '@type': 'ListItem', position: 2, name: c.name, item: `${SITE_URL}/companies/${slug}` }] }} />
 
       <section className="co-hero">
         <div className="container">

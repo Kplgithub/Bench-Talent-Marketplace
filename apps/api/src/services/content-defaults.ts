@@ -7,7 +7,7 @@
 export const DEFAULT_HOME = {
   hero: {
     eyebrow: 'Bench developers, ready to start',
-    title: 'Hire developers who are ready to start this week',
+    title: 'Hire bench developers ready to start this week',
     subtitle:
       'IT companies list the developers they have on the bench. Search by skill or type your job description, see who fits, and talk to the company directly.',
     searchPlaceholder: 'Try "Hire Angular developer" or "Senior Java, 5 years"',

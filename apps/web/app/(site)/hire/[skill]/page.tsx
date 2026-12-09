@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { apiOrNull } from '@/lib/api';
-import { SITE_URL } from '@/lib/brand';
+import { BRAND } from '@/lib/brand';
+import { pageMetadata } from '@/lib/seo';
+import { faqLd } from '@/lib/schema';
 import { formatINR } from '@/lib/format';
 import { heroPhoto, hireContent, type HireItem } from '@/lib/hire-content';
 import { HireCard } from '@/components/home-v3';
@@ -24,12 +26,12 @@ export async function generateMetadata({ params }: { params: Promise<{ skill: st
   const { skill } = await params;
   const data = await load(skill);
   if (!data) return { title: 'Not found' };
-  return {
-    title: { absolute: `${data.landing.title} | Available now from approved IT companies` },
+  const long = `${data.landing.title} on Contract from IT Companies`;
+  return pageMetadata({
+    path: `/hire/${data.skill.slug}`,
+    title: long.length + BRAND.length + 3 <= 62 ? long : `${data.landing.title} on Contract`,
     description: data.landing.metaDescription,
-    alternates: { canonical: `${SITE_URL}/hire/${skill}` },
-    openGraph: { title: data.landing.title, description: data.landing.metaDescription },
-  };
+  });
 }
 
 const BANDS = [
@@ -72,9 +74,8 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
 
   return (
     <div className="h-page hp-page">
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: L.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }} />
-      {data.developers.length > 0 && <JsonLd data={{ '@context': 'https://schema.org', '@type': 'ItemList', name: L.title, numberOfItems: data.developers.length, itemListElement: data.developers.map((d: any, i: number) => ({ '@type': 'ListItem', position: i + 1, name: `${d.roleTitle} (${d.platformId ?? 'developer'})`, url: `${SITE_URL}/developers/${d.id}` })) }} />}
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL }, { '@type': 'ListItem', position: 2, name: 'Hire by technology', item: `${SITE_URL}/search` }, { '@type': 'ListItem', position: 3, name: L.title, item: `${SITE_URL}/hire/${skill}` }] }} />
+      <JsonLd data={faqLd(L.faq)} />
+      {data.developers.length > 0 && <JsonLd data={{ '@context': 'https://schema.org', '@type': 'ItemList', name: L.title, numberOfItems: data.developers.length, itemListElement: data.developers.map((d: any, i: number) => ({ '@type': 'ListItem', position: i + 1, name: `${d.roleTitle} (${d.platformId ?? 'developer'})` })) }} />}
 
       {/* 1. Hero */}
       <section className="hp-hero">

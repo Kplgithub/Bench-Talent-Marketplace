@@ -22,3 +22,9 @@ export function levelLabel(months: number): string {
   if (y < 5) return 'Mid-level';
   return 'Senior';
 }
+
+/**
+ * Name shown in short link lists. A link that just says "Go" reads like a generic
+ * "go" button to search engines and screen readers, so it is shown as "Golang".
+ */
+export const skillLinkLabel = (name: string) => (name === 'Go' ? 'Golang' : name);

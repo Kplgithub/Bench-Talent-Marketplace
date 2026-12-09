@@ -1,9 +1,13 @@
 import type { Metadata } from 'next';
-import { SITE_URL } from '@/lib/brand';
+import { buildMetadata } from '@/lib/seo';
 import { Breadcrumbs } from '@/components/ui';
 import { RateCalculator } from './calculator';
 
-export const metadata: Metadata = { title: 'Developer rate calculator', description: 'Work out the monthly and total cost of hiring developers for a project, including tax.', alternates: { canonical: `${SITE_URL}/solutions/rate-calculator` } };
+export const metadata: Metadata = buildMetadata({
+  path: '/solutions/rate-calculator',
+  title: 'Developer rate calculator: monthly contract cost',
+  description: 'Work out the monthly and total cost of hiring contract developers for your project, including tax. Set the monthly rate, number of developers and months.',
+});
 
 export default function RateCalculatorPage() {
   return (

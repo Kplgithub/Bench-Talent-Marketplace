@@ -1,9 +1,23 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { SITE_URL } from '@/lib/brand';
+import { clip, pageMetadata } from '@/lib/seo';
+import { faqLd } from '@/lib/schema';
 import { SOLUTIONS, solutionBySlug } from '@/lib/solutions';
 import { Breadcrumbs, Icon, JsonLd } from '@/components/ui';
+
+/** Search result descriptions, one per page (about 150 characters). */
+const META: Record<string, string> = {
+  'it-staff-augmentation': 'Add developers from approved IT companies to your own team for a project or a quarter. Search bench developers by skill, shortlist free and chat directly.',
+  'it-staffing-services': 'Find IT staffing partners and their available bench developers in one place. Compare approved companies, their skills and reviews, then hire on contract.',
+  'dedicated-developers': 'Hire a dedicated developer who works only on your product for a fixed period. Pick from bench developers at approved IT companies and interview in days.',
+  'remote-developers': 'Hire remote developers from approved IT companies who can start soon. Search by skill or job description, see a match score and chat with the company.',
+  'offshore-developers': 'Build an offshore team with developers employed by approved Indian IT companies. Search their bench by skill, shortlist free and hire on contract.',
+  'developers-in-india': 'Hire experienced developers in India from the bench of approved IT companies. Search by skill or job description, compare profiles and chat directly.',
+  'contract-staffing': 'Contract staffing for IT projects: hire developers for a fixed term with no permanent headcount, straight from the bench of approved IT companies.',
+  'contract-to-hire': 'Work with a developer on contract first, then decide on a permanent role. Find bench developers at approved IT companies and agree terms with them.',
+  'hire-on-c2c-us': 'Corp-to-corp (C2C) hiring for US teams: contract with approved IT companies for their bench developers, with the company as your vendor.',
+};
 
 export function generateStaticParams() { return SOLUTIONS.map((s) => ({ slug: s.slug })); }
 
@@ -11,7 +25,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const s = solutionBySlug(slug);
   if (!s) return { title: 'Not found' };
-  return { title: s.title, description: s.tagline, alternates: { canonical: `${SITE_URL}/solutions/${s.slug}` } };
+  return pageMetadata({ path: `/solutions/${s.slug}`, title: s.title, description: META[s.slug] ?? clip(`${s.tagline} ${s.intro[0] ?? ''}`) });
 }
 
 export default async function SolutionPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -20,7 +34,7 @@ export default async function SolutionPage({ params }: { params: Promise<{ slug:
   if (!s) notFound();
   return (
     <>
-      <JsonLd data={{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: s.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }} />
+      <JsonLd data={faqLd(s.faq)} />
       <section className="hero" style={{ paddingBottom: 32 }}>
         <div className="container" style={{ maxWidth: 860 }}>
           <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Hire developers', href: '/search' }, { label: s.label }]} />

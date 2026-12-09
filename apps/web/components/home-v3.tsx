@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { formatDate, formatExperience, formatINR, levelLabel } from '@/lib/format';
+import { formatDate, formatExperience, formatINR, levelLabel, skillLinkLabel } from '@/lib/format';
 import { Icon, Stars } from './ui';
 
 /* Homepage building blocks (redesign). All numbers come from the API. */
@@ -87,7 +87,7 @@ export function TechGrid({ skills, landing }: { skills: { name: string; slug: st
           {ICON_SLUGS.has(s.slug)
             ? <img src={`/icons/brand/${s.slug}.svg`} alt="" width={52} height={52} loading="lazy" />
             : <span className="h-tech-mono" aria-hidden="true">{s.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2)}</span>}
-          <span className="h-tech-name">{s.name}</span>
+          <span className="h-tech-name">{skillLinkLabel(s.name)}</span>
           <span className="h-tech-go">Hire <Icon name="arrow" size={13} /></span>
         </Link>
       ))}
