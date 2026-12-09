@@ -50,30 +50,32 @@ export function StatsBand({ items }: { items: { value: number; label: string; ic
   );
 }
 
-/** Logo wall of approved companies: two rows of same-size grey logo boxes sliding in opposite directions; colour on hover. */
+/** Simple original marks for companies without an uploaded logo; the shape is picked from the name so it stays the same. */
+const MARKS = [
+  <circle key="a" cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="3" />,
+  <path key="b" d="M12 3 21 19H3z" fill="currentColor" />,
+  <path key="c" d="M12 2 21 7v10l-9 5-9-5V7z" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />,
+  <g key="d" fill="currentColor"><rect x="3" y="4" width="7" height="16" rx="2" /><rect x="14" y="4" width="7" height="16" rx="2" opacity="0.6" /></g>,
+  <path key="e" d="M12 2 22 12 12 22 2 12z" fill="currentColor" />,
+  <g key="f" fill="currentColor"><circle cx="8" cy="8" r="5" /><circle cx="16" cy="16" r="5" opacity="0.6" /></g>,
+];
+function markFor(name: string) { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return MARKS[h % MARKS.length]; }
+
+/** Logo wall of approved companies: each company once, grey logos without boxes, colour on hover. */
 export function CompanySlider({ companies }: { companies: { id: string; name: string; slug: string; verified: boolean; hasLogo?: boolean; location?: string | null }[] }) {
   if (companies.length === 0) return null;
-  const fill = (list: typeof companies) => { let out = list; while (out.length < 8) out = [...out, ...list]; return out; };
-  // With few companies both rows show all of them (second row in reverse order); with many, they are split between the rows.
-  const rows = companies.length >= 8 ? [companies.filter((_, i) => i % 2 === 0), companies.filter((_, i) => i % 2 === 1)].map(fill) : [fill(companies), fill([...companies].reverse())];
   return (
-    <div className="h-wall">
-      {rows.map((row, r) => (
-        <div className={`h-slider ${r === 1 ? 'rev' : ''}`} key={r}>
-          <ul className="h-slider-track">
-            {[...row, ...row].map((c, i) => (
-              <li key={`${c.id}-${i}`} aria-hidden={i >= row.length ? true : undefined}>
-                <Link href={`/companies/${c.slug}`} tabIndex={i >= row.length ? -1 : undefined} className="h-logo-box" title={c.name}>
-                  {c.hasLogo
-                    ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
-                    : <span className="h-wordmark"><span className="m">{initials(c.name)}</span><span className="t">{c.name}</span></span>}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <ul className="h-wall">
+      {companies.map((c) => (
+        <li key={c.id}>
+          <Link href={`/companies/${c.slug}`} className="h-logo-box" title={c.name}>
+            {c.hasLogo
+              ? <img src={`/api/public/companies/${c.slug}/logo`} alt={c.name} loading="lazy" />
+              : <span className="h-wordmark"><svg className="m" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">{markFor(c.name)}</svg><span className="t">{c.name}</span></span>}
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 

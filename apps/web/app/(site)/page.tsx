@@ -77,14 +77,14 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 3. Companies listing their bench, sliding */}
+      {/* 3. Companies on the platform, static logo wall */}
       {home.topCompanies.length > 0 && (
         <section className="h-sec h-sec-tight">
-          <div className="container h-head-row">
-            <h2 className="h-title-sm">Companies listing their bench right now</h2>
-            <Link href="/companies" className="h-link">All companies <Icon name="arrow" size={14} /></Link>
+          <div className="container">
+            <h2 className="h-wall-title">Some of the companies on BenchHire</h2>
+            <CompanySlider companies={home.topCompanies} />
+            <p className="h-wall-more"><Link href="/companies" className="h-link">All companies <Icon name="arrow" size={14} /></Link></p>
           </div>
-          <CompanySlider companies={home.topCompanies} />
         </section>
       )}
 
