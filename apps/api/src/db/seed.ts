@@ -12,7 +12,7 @@ import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 import { resolveSkill, invalidateSkills } from '../services/skills';
 import { refreshSearchVector } from '../services/developers';
 import { developerComplete, recomputeCompany } from '../services/company';
-import { listDeveloper, markOrderPaid } from '../services/billing';
+import { activateSlot, listDeveloper, markOrderPaid } from '../services/billing';
 import { createSlotOrder } from '../services/billing';
 import { putSetting, DEFAULT_BILLING } from '../lib/settings';
 import { BLOG_CATEGORIES, BLOG_POSTS } from './seed-blog';
@@ -194,7 +194,7 @@ async function seedDemo() {
       // Buy slots (mock payment) and list every developer.
       const order = await createSlotOrder(cid, co.devs.length + 1);
       await markOrderPaid(order.razorpay_order_id, `pay_seed_${cid.slice(0, 8)}`);
-      for (const d of co.devs) await listDeveloper(cid, devIds[d.name]);
+      for (const d of co.devs) { await listDeveloper(cid, devIds[d.name]); await activateSlot(cid, devIds[d.name]); }
     }
     await recomputeCompany(cid);
   }
@@ -222,6 +222,9 @@ async function seedDemo() {
   await recomputeCompany(nimbus!.id);
   await recomputeCompany(orbit!.id);
   await q(`INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2), ($1,$3)`, [clientIds[0], devIds['Rohit Verma'], devIds['Pooja Iyer']]);
+  // Rahul's shortlist: Nimbus approved his request for Rohit (he can see the company); Orbit has not answered for Pooja yet.
+  await q(`INSERT INTO detail_requests(client_user_id, developer_id, company_id, status, decided_at) SELECT $1, $2, company_id, 'approved', now() - interval '2 days' FROM developers WHERE id=$2`, [clientIds[0], devIds['Rohit Verma']]);
+  await q(`INSERT INTO detail_requests(client_user_id, developer_id, company_id) SELECT $1, $2, company_id FROM developers WHERE id=$2`, [clientIds[0], devIds['Pooja Iyer']]);
   await q(`INSERT INTO saved_searches(client_user_id, kind, query, parsed) VALUES ($1,'text','Hire Angular developer 4 years','{"role":"Angular developer","minYears":4}')`, [clientIds[0]]);
 
   // A requirement from Fatima with one proposal from Orbit.

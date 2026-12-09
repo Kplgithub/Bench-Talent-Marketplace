@@ -45,20 +45,66 @@ test('visitor search hides company and private fields', async () => {
   assert.equal(r.body.bestFit.length, 2);
 });
 
-test('full profile needs a client login and then shows the company but no contact details', async () => {
+test('full profile needs a client login; the company stays hidden until it approves the request', async () => {
   const s = await call('/api/public/search?q=Angular%20developer');
-  const id = s.body.all[0].id;
-  const anon = await call(`/api/client/developers/${id}`);
+  const rohit = await one(`SELECT id FROM developers WHERE name='Rohit Verma'`);
+  const pooja = await one(`SELECT id FROM developers WHERE name='Pooja Iyer'`);
+  assert.ok(s.body.all.length > 0);
+  const anon = await call(`/api/client/developers/${rohit!.id}`);
   assert.equal(anon.status, 401);
   const cookie = await login('rahul@client.example.com');
-  const r = await call(`/api/client/developers/${id}`, { cookie });
+  // Approved request: the company is visible, contact details never are.
+  const r = await call(`/api/client/developers/${rohit!.id}`, { cookie });
   assert.equal(r.status, 200);
+  assert.equal(r.body.detailStatus, 'approved');
   assert.ok(r.body.developer.company.name);
   assert.ok(r.body.developer.company.contactPerson);
   assert.ok(Array.isArray(r.body.developer.education));
   assert.equal(r.body.developer.mobile, undefined);
   assert.equal(r.body.developer.email, undefined);
   assert.equal(r.body.developer.company.workEmail, undefined);
+  // Pending request: everything except who the company is.
+  const p = await call(`/api/client/developers/${pooja!.id}`, { cookie });
+  assert.equal(p.body.detailStatus, 'pending');
+  assert.ok(Array.isArray(p.body.developer.education));
+  assert.equal(p.body.developer.company.name, undefined);
+  assert.equal(p.body.developer.company.slug, undefined);
+  assert.equal(p.body.developer.company.id, undefined);
+  assert.equal(p.body.developer.company.contactPerson, undefined);
+  // The chat does not name the company either.
+  const threads = await call('/api/chat/threads', { cookie });
+  assert.ok(threads.body.threads.every((t: any) => t.developer.id !== pooja!.id || t.company.name === 'The company'));
+});
+
+test('shortlisting sends a request; the company approves it and pays for the developer; the client then sees the company', async () => {
+  const client = await login('fatima@client.example.com');
+  const kestrelCookie = await login('amit@kestrel.example.com');
+  const co = await one(`SELECT id FROM companies WHERE work_email='amit@kestrel.example.com'`);
+  const karan = await one(`SELECT id FROM developers WHERE name='Karan Patel'`);
+  const sl = await call(`/api/client/shortlist/${karan!.id}`, { cookie: client, method: 'POST' });
+  assert.equal(sl.status, 201);
+  assert.equal(sl.body.detailStatus, 'pending');
+  const list = await call('/api/company/requests', { cookie: kestrelCookie });
+  const req = list.body.requests.find((x: any) => x.developerId === karan!.id);
+  assert.equal(req.status, 'pending');
+  // No free slot and no month running: the company has to pay first.
+  await q(`UPDATE slots SET status='closed', outcome='no_refund', closed_at=now() WHERE developer_id=$1 AND status='active'`, [karan!.id]);
+  await q(`UPDATE slots SET status='closed', outcome='no_refund', closed_at=now() WHERE company_id=$1 AND status='available'`, [co!.id]);
+  const blocked = await call(`/api/company/requests/${req.id}/approve`, { cookie: kestrelCookie, method: 'POST' });
+  assert.equal(blocked.status, 402);
+  assert.equal(blocked.body.code, 'payment_required');
+  const order = await call('/api/company/billing/orders', { cookie: kestrelCookie, method: 'POST', body: JSON.stringify({ slots: 1 }) });
+  assert.equal(order.status, 201);
+  const sig = await call('/api/payments/mock-pay', { cookie: kestrelCookie, method: 'POST', body: JSON.stringify({ razorpayOrderId: order.body.order.razorpayOrderId }) });
+  assert.equal(sig.status, 200);
+  assert.equal((await call('/api/payments/verify', { cookie: kestrelCookie, method: 'POST', body: JSON.stringify(sig.body) })).status, 200);
+  const ok = await call(`/api/company/requests/${req.id}/approve`, { cookie: kestrelCookie, method: 'POST' });
+  assert.equal(ok.status, 200);
+  const active = await one(`SELECT 1 FROM slots WHERE developer_id=$1 AND status='active'`, [karan!.id]);
+  assert.ok(active, 'the developer month started');
+  const seen = await call(`/api/client/developers/${karan!.id}`, { cookie: client });
+  assert.equal(seen.body.detailStatus, 'approved');
+  assert.equal(seen.body.developer.company.name, 'Kestrel Digital');
 });
 
 test('company sees its own developers with private fields, and cannot see another company', async () => {
@@ -74,15 +120,15 @@ test('company sees its own developers with private fields, and cannot see anothe
   assert.equal(prof.status, 403);
 });
 
-test('a company cannot list beyond its slots, and gets a 402 with a clear message', async () => {
+test('listing a developer is free and does not use a slot', async () => {
   const cookie = await login('amit@kestrel.example.com');
-  const co = await one(`SELECT id FROM companies WHERE work_email='amit@kestrel.example.com'`);
-  await q(`UPDATE slots SET status='closed', outcome='no_refund', closed_at=now() WHERE company_id=$1 AND status='available'`, [co!.id]);
   const created = await call('/api/company/developers', { cookie, method: 'POST', body: JSON.stringify({ name: 'Test Dev', email: 'test.dev@kestrel.example.com', roleTitle: 'React Developer', expYears: 2, skills: [{ name: 'React', years: 2 }] }) });
   assert.equal(created.status, 201);
+  const before = await call('/api/company/billing', { cookie });
   const listed = await call(`/api/company/developers/${created.body.developer.id}/list`, { cookie, method: 'POST' });
-  assert.equal(listed.status, 402);
-  assert.equal(listed.body.code, 'no_slots');
+  assert.equal(listed.status, 200);
+  const after = await call('/api/company/billing', { cookie });
+  assert.deepEqual(after.body.slots, before.body.slots);
   await q(`DELETE FROM developers WHERE id=$1`, [created.body.developer.id]);
 });
 

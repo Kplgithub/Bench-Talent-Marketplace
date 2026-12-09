@@ -9,7 +9,7 @@ export interface DevSummary {
   skills: { name: string; years: number }[];
   matchPercent?: number;
   roleTitle?: string;
-  company?: { name: string; slug: string; contactPerson?: string; ratingAvg?: number; reviewCount?: number; verified?: boolean; featured?: boolean } | null;
+  company?: { name?: string; slug?: string; contactPerson?: string; ratingAvg?: number; reviewCount?: number; verified?: boolean; featured?: boolean } | null;
   available?: boolean;
   verified?: boolean;
   featured?: boolean;
@@ -38,7 +38,7 @@ export function DevCard({ d, label }: { d: DevSummary; label?: string }) {
       </div>
       <div className="meta">
         <span><strong style={{ color: 'var(--ink)' }}>{formatExperience(d.expMonths)}</strong> experience</span>
-        {d.company && <span>{d.company.name}</span>}
+        {d.company?.name && <span>{d.company.name}</span>}
         {d.available === false && <span className="badge badge-grey">No longer listed</span>}
       </div>
       {(d.availability || d.rates?.monthlyPaise) && (

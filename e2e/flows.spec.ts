@@ -12,12 +12,12 @@ test.describe.serial('client, company and admin flows', () => {
     const link = page.locator('a.dev-card').first();
     developerUrl = (await link.getAttribute('href'))!;
     await page.goto(developerUrl);
-    await expect(page.locator('main')).toContainText('Nimbus Softworks');
-    await expect(page.locator('main')).toContainText('Priya Nair');
-    const shortlist = page.getByRole('button', { name: /^shortlist(ed)?$/i });
+    // Seeded data: Rahul is already approved for some developers, so the company is either hidden or shown.
+    await expect(page.locator('main')).toContainText(/after the company approves|company approved your request/i);
+    const shortlist = page.getByRole('button', { name: /^shortlist/i });
     const wasShortlisted = /shortlisted/i.test(await shortlist.innerText());
     await shortlist.click();
-    await expect(page.getByRole('button', { name: wasShortlisted ? /^shortlist$/i : /^shortlisted$/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: wasShortlisted ? /^shortlist and request/i : /^shortlisted/i })).toBeVisible();
     await page.getByRole('button', { name: /chat with the company|open chat/i }).click();
     await page.waitForURL(/\/client\/chats\//);
     await page.fill('.chat-foot textarea', MSG);
@@ -26,6 +26,27 @@ test.describe.serial('client, company and admin flows', () => {
     await expect(last).toContainText('Hello, can we talk tomorrow');
     await expect(last).not.toContainText('98765 43210');
     await expect(last).not.toContainText('rahul@client.example.com');
+  });
+
+  test('company approves the shortlist request and the client then sees the company', async ({ page, browser }) => {
+    await page.goto('/login');
+    await page.fill('input[name=email]', 'ravi@orbit.example.com');
+    await page.fill('input[name=password]', 'Demo@12345');
+    await page.press('input[name=password]', 'Enter');
+    await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+    await page.goto('/company/requests');
+    const list = await (await page.request.get('/api/company/requests')).json();
+    const pending = list.requests.find((r: any) => r.status === 'pending' && r.clientName.startsWith('Rahul'));
+    expect(pending).toBeTruthy();
+    await page.locator('tr', { hasText: pending.developerName }).getByRole('button', { name: /approve/i }).click();
+    await expect(page.locator('tr', { hasText: pending.developerName }).locator('.badge')).toContainText(/approved/i);
+    const ctx = await browser.newContext({ baseURL: process.env.PW_BASE_URL || 'http://localhost:3000' });
+    const cp = await ctx.newPage();
+    await login(cp, 'client', '/client');
+    const d = await (await cp.request.get(`/api/client/developers/${pending.developerId}`)).json();
+    expect(d.detailStatus).toBe('approved');
+    expect(d.developer.company.name).toBe('Orbit Tech Labs');
+    await ctx.close();
   });
 
   test('client schedules an interview from the chat', async ({ page }) => {

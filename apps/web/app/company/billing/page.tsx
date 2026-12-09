@@ -9,13 +9,13 @@ export default async function CompanyBillingPage() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Billing</h1><p>One slot lists one developer for {b.listingDays} days. If the developer is not hired by the end of the month, {b.refundPercent}% comes back to you automatically.</p></div>
+        <div><h1>Billing</h1><p>Listing a developer is free. You pay for a developer (one slot, {b.listingDays} days) when you approve a client's request. If the developer is not hired by the end of the month, {b.refundPercent}% comes back to you automatically.</p></div>
       </div>
 
       <div className="stat-row">
         <div className="stat card"><div className="label">Price per developer</div><div className="value">{formatINR(b.pricePerDeveloperPaise)}</div><div className="sub">per month{b.gstPercent ? ` + ${b.gstPercent}% GST` : ''}</div></div>
-        <div className="stat card"><div className="label">Free slots</div><div className="value">{b.slots.available}</div><div className="sub">ready to list a developer</div></div>
-        <div className="stat card"><div className="label">Active listings</div><div className="value">{b.slots.active}</div><div className="sub">developers live this month</div></div>
+        <div className="stat card"><div className="label">Free slots</div><div className="value">{b.slots.available}</div><div className="sub">prepaid, used on your next approval</div></div>
+        <div className="stat card"><div className="label">Active listings</div><div className="value">{b.slots.active}</div><div className="sub">developers in a paid month</div></div>
       </div>
 
       <BuySlots price={b.pricePerDeveloperPaise} gst={b.gstPercent} max={b.maxSlotsPerPurchase} mock={b.paymentsMock} />
@@ -23,7 +23,7 @@ export default async function CompanyBillingPage() {
 
       <section className="card" style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: '1.3rem' }}>Active listings</h2>
-        {b.activeListings.length === 0 ? <p className="muted">No developer is listed right now. Buy a slot, then list a developer from the Developers tab.</p> : (
+        {b.activeListings.length === 0 ? <p className="muted">No developer is in a paid month right now. A month starts when you approve a client request.</p> : (
           <table className="table">
             <thead><tr><th>Developer</th><th>Listed on</th><th>Month ends</th><th>Paid</th></tr></thead>
             <tbody>{b.activeListings.map((s: any) => <tr key={s.id}><td>{s.developerName ?? '—'}</td><td>{formatDate(s.startsAt)}</td><td>{formatDate(s.endsAt)}</td><td>{formatINR(s.pricePaise)}</td></tr>)}</tbody>

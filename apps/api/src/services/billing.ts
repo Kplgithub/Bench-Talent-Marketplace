@@ -147,31 +147,35 @@ export async function slotSummary(companyId: string) {
   return { available: Number(r?.available ?? 0), active: Number(r?.active ?? 0), total: Number(r?.total ?? 0) };
 }
 
-/**
- * Lists a developer by using one available slot. The month starts now.
- * Blocked when the company has no free slot left.
- */
+/** Listing is free: the developer shows up in search. Payment happens when the company approves a client's request. */
 export async function listDeveloper(companyId: string, developerId: string) {
+  const dev = await one('SELECT status FROM developers WHERE id=$1 AND company_id=$2', [developerId, companyId]);
+  if (!dev) throw notFound('Developer not found.');
+  if (dev.status === 'removed') throw badRequest('This developer was removed.');
+  if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
+  await q(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
+  await recomputeCompany(companyId);
+}
+
+/**
+ * Starts the paid month for a developer by using one available slot. Does nothing when the month is already running
+ * (a second client asking for the same developer does not cost again). Throws 402 when the company has no free slot.
+ */
+export async function activateSlot(companyId: string, developerId: string) {
   const b = await getBilling();
   await tx(async (c) => {
     const dev = (await c.query('SELECT * FROM developers WHERE id=$1 AND company_id=$2 FOR UPDATE', [developerId, companyId])).rows[0];
     if (!dev) throw notFound('Developer not found.');
-    if (dev.status === 'removed') throw badRequest('This developer was removed.');
-    if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
     const active = (await c.query(`SELECT id FROM slots WHERE developer_id=$1 AND status='active'`, [developerId])).rows[0];
-    if (active) {
-      await c.query(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
-      return;
-    }
+    if (active) return;
     const slot = (
       await c.query(`SELECT id FROM slots WHERE company_id=$1 AND status='available' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, [companyId])
     ).rows[0];
-    if (!slot) throw new HttpError(402, 'You have used all your developer slots. Buy more slots in the Billing tab to list this developer.', 'no_slots');
+    if (!slot) throw new HttpError(402, 'Pay for this developer to approve the request.', 'payment_required');
     await c.query(
       `UPDATE slots SET status='active', developer_id=$2, starts_at=now(), ends_at=now() + make_interval(days => $3) WHERE id=$1`,
       [slot.id, developerId, b.listingDays],
     );
-    await c.query(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
   });
   await recomputeCompany(companyId);
 }

@@ -14,6 +14,7 @@ import { allSkills, invalidateSkills, resolveSkill } from '../services/skills';
 import { devForOwner, refreshSearchVector } from '../services/developers';
 import { developerComplete, recomputeCompany } from '../services/company';
 import { createSlotOrder, listDeveloper, markHired, slotSummary } from '../services/billing';
+import { decide as decideRequest, listForCompany as listDetailRequests } from '../services/requests';
 import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
@@ -58,7 +59,7 @@ companyRouter.get('/me', async (req, res) => {
     one(`SELECT COUNT(*) AS n FROM offers WHERE company_id=$1 AND status='sent'`, [id]),
     one(`SELECT COUNT(*) AS n FROM requirements r WHERE r.status='open' AND EXISTS (SELECT 1 FROM developers d WHERE d.company_id=$1 AND d.status='listed' AND d.skill_ids && r.skill_ids) AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.requirement_id=r.id AND p.company_id=$1)`, [id]),
   ]);
-  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), memberRole: req.user!.companyRole ?? 'owner' });
+  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, pendingRequests: Number((await one(`SELECT COUNT(*) AS n FROM detail_requests WHERE company_id=$1 AND status='pending'`, [id]))?.n ?? 0), unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), memberRole: req.user!.companyRole ?? 'owner' });
 });
 
 const profileSchema = z.object({
@@ -469,6 +470,24 @@ companyRouter.get('/reviews', async (req, res) => {
   const c = await loadCompany(id);
   const rows = await q(`SELECT r.id, r.rating, r.title, r.body, r.status, r.created_at, r.removal_requested_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 AND r.status<>'removed' ORDER BY r.created_at DESC`, [id]);
   res.json({ ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, clientName: r.client_name, canRequestRemoval: r.status === 'approved' && r.rating <= 3 && !r.removal_requested_at, removalRequested: !!r.removal_requested_at })) });
+});
+
+/* ---------------- Client requests for details: approve (and pay for the developer) or decline ---------------- */
+
+companyRouter.get('/requests', async (req, res) => {
+  const id = companyIdOf(req);
+  const b = await getBilling();
+  res.json({ requests: await listDetailRequests(id), pricePerDeveloperPaise: b.pricePerDeveloperPaise, gstPercent: b.gstPercent, refundPercent: b.refundPercent, listingDays: b.listingDays, slots: await slotSummary(id) });
+});
+
+companyRouter.post('/requests/:id/approve', async (req, res) => {
+  await decideRequest(companyIdOf(req), String(req.params.id), 'approve');
+  res.json({ ok: true });
+});
+
+companyRouter.post('/requests/:id/decline', async (req, res) => {
+  await decideRequest(companyIdOf(req), String(req.params.id), 'decline');
+  res.json({ ok: true });
 });
 
 /* ---------------- Review requests (after a hire) and removal of low reviews ---------------- */

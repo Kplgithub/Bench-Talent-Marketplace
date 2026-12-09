@@ -4,7 +4,7 @@ import { expectNoAiWord } from './helpers';
 test('homepage renders all sections with live numbers and no "AI" wording', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('Hire developers');
-  await expect(page.locator('main section')).toHaveCount(25);
+  await expect(page.locator('main section')).toHaveCount(24);
   await expect(page.locator('header .wordmark, header a[aria-label]').first()).toBeVisible();
   await expect(page.locator('footer.site-footer')).toContainText('Privacy');
   await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(3);
@@ -24,12 +24,12 @@ test('text search ranks by match percent and hides company names from visitors',
   expect(body).not.toContain('Kestrel Digital');
 });
 
-test('developer profile asks a visitor to log in and is noindex', async ({ page }) => {
+test('developer profile sends a visitor to the login page', async ({ page }) => {
   await page.goto('/search?q=React');
   const href = await page.locator('a.dev-card').first().getAttribute('href');
   await page.goto(href!);
-  await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
-  await expect(page.locator('main')).toContainText(/sign in|create a free client account/i);
+  await page.waitForURL(/\/login\?next=/);
+  await expect(page.locator('main')).toContainText(/sign in|log in|welcome back/i);
 });
 
 test('technology landing page has 600+ words, FAQ and schema', async ({ page }) => {

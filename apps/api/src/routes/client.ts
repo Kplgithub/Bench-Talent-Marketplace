@@ -6,6 +6,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors';
 import { getBilling } from '../lib/settings';
 import { sendLater } from '../lib/email';
 import { serializeDeveloper } from '../services/developers';
+import { cancelDetailRequest, requestStatus, revealedDevelopers, sendDetailRequest } from '../services/requests';
 import { createClientHireOrder } from '../services/billing';
 import { razorpay } from '../services/razorpay';
 import { recomputeCompany } from '../services/company';
@@ -31,13 +32,15 @@ clientRouter.get('/developers/:id', async (req, res) => {
   const company = await one('SELECT * FROM companies WHERE id=$1', [d.company_id]);
   const isOwner = req.user.role === 'company' && req.user.companyId === d.company_id;
   if (req.user.role === 'client') recordEvent(d.company_id, 'profile_view', d.id, req.user.id);
+  const detailStatus = req.user.role === 'client' ? await requestStatus(req.user.id, d.id) : 'none';
   const [shortlisted, thread, billing] = await Promise.all([
     req.user.role === 'client' ? one('SELECT 1 FROM shortlists WHERE client_user_id=$1 AND developer_id=$2', [req.user.id, d.id]) : null,
     req.user.role === 'client' ? one('SELECT id FROM threads WHERE client_user_id=$1 AND developer_id=$2', [req.user.id, d.id]) : null,
     getBilling(),
   ]);
   res.json({
-    developer: serializeDeveloper(req.user.role, d, company, { isOwner }),
+    developer: serializeDeveloper(req.user.role, d, company, { isOwner, revealed: detailStatus === 'approved' }),
+    detailStatus,
     shortlisted: !!shortlisted,
     threadId: thread?.id ?? null,
     hireCharge: billing.clientHireChargeEnabled ? { amountPaise: billing.clientHireChargePaise } : null,
@@ -83,9 +86,12 @@ clientRouter.get('/shortlist', async (req, res) => {
       WHERE s.client_user_id=$1 ORDER BY s.created_at DESC`,
     [req.user!.id],
   );
+  const revealed = await revealedDevelopers(req.user!.id);
+  const statuses = new Map((await q('SELECT developer_id, status FROM detail_requests WHERE client_user_id=$1', [req.user!.id])).map((x) => [x.developer_id as string, x.status as string]));
   res.json({
     developers: rows.map((r) => ({
-      ...serializeDeveloper('client', r, { id: r.c_id, name: r.c_name, slug: r.c_slug, contact_person: r.c_contact, rating_avg: r.c_rating, review_count: r.c_reviews, verified: r.c_verified }, { isOwner: false }),
+      ...serializeDeveloper('client', r, { id: r.c_id, name: r.c_name, slug: r.c_slug, contact_person: r.c_contact, rating_avg: r.c_rating, review_count: r.c_reviews, verified: r.c_verified }, { isOwner: false, revealed: revealed.has(r.id) }),
+      detailStatus: statuses.get(r.id) ?? 'none',
       available: r.status === 'listed',
       shortlistedAt: r.shortlisted_at,
     })),
@@ -96,11 +102,13 @@ clientRouter.post('/shortlist/:developerId', async (req, res) => {
   const d = await one(`SELECT id FROM developers WHERE id=$1 AND status='listed'`, [req.params.developerId]);
   if (!d) throw notFound('This developer is not available.');
   await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, d.id]);
-  res.status(201).json({ ok: true });
+  await sendDetailRequest(req.user!.id, d.id);
+  res.status(201).json({ ok: true, detailStatus: await requestStatus(req.user!.id, d.id) });
 });
 
 clientRouter.delete('/shortlist/:developerId', async (req, res) => {
   await q('DELETE FROM shortlists WHERE client_user_id=$1 AND developer_id=$2', [req.user!.id, req.params.developerId]);
+  await cancelDetailRequest(req.user!.id, String(req.params.developerId));
   res.json({ ok: true });
 });
 
@@ -142,7 +150,8 @@ clientRouter.get('/compare', async (req, res) => {
   const rows = await q(`SELECT d.*, c.id AS c_id, c.name AS c_name, c.slug AS c_slug, c.contact_person AS c_contact, c.rating_avg AS c_rating, c.review_count AS c_reviews, c.verified AS c_verified, c.featured_until AS c_featured_until, (SELECT 1 FROM shortlists s WHERE s.client_user_id=$2 AND s.developer_id=d.id) AS shortlisted
                           FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id = ANY($1::uuid[]) AND d.status<>'removed'`, [ids, req.user!.id]);
   const ordered = ids.map((id) => rows.find((r) => r.id === id)).filter(Boolean) as any[];
-  res.json({ developers: ordered.map((r) => ({ ...serializeDeveloper('client', r, { id: r.c_id, name: r.c_name, slug: r.c_slug, contact_person: r.c_contact, rating_avg: r.c_rating, review_count: r.c_reviews, verified: r.c_verified, featured_until: r.c_featured_until }, { isOwner: false }), shortlisted: !!r.shortlisted, available: r.status === 'listed' })) });
+  const revealedCompare = await revealedDevelopers(req.user!.id);
+  res.json({ developers: ordered.map((r) => ({ ...serializeDeveloper('client', r, { id: r.c_id, name: r.c_name, slug: r.c_slug, contact_person: r.c_contact, rating_avg: r.c_rating, review_count: r.c_reviews, verified: r.c_verified, featured_until: r.c_featured_until }, { isOwner: false, revealed: revealedCompare.has(r.id) }), shortlisted: !!r.shortlisted, available: r.status === 'listed' })) });
 });
 
 /* ---------------- Requirements and proposals ---------------- */

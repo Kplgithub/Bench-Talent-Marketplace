@@ -46,7 +46,6 @@ export default async function HowItWorksPage() {
           <div className="steps">{home.companyOnboard.steps.map((s: any) => <div className="step" key={s.title}><h3>{s.title}</h3><p>{s.body}</p></div>)}</div>
           <div style={{ marginTop: 22, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <Link href="/signup/company" className="btn btn-copper">List your bench</Link>
-            <Link href="/pricing" className="btn btn-outline">See pricing</Link>
           </div>
         </div>
       </section>

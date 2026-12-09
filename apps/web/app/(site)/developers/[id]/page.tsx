@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { ApiError, api, currentUser } from '@/lib/api';
 import { formatExperience, formatINR, levelLabel } from '@/lib/format';
 import { availabilityText } from '@/components/cards';
@@ -21,25 +21,12 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
     else throw e;
   }
 
-  if (!data) {
-    return (
-      <div className="container" style={{ padding: '48px 20px' }}>
-        <div className="card auth-card" style={{ textAlign: 'center', marginTop: 0 }}>
-          <Icon name="lock" size={30} />
-          <h1 style={{ marginTop: 10 }}>Sign in to view this developer</h1>
-          <p className="muted">Create a free client account to see the full profile, the company that employs this developer, and to start a chat.</p>
-          <div style={{ display: 'grid', gap: 10 }}>
-            <Link href={`/signup/client?next=/developers/${id}`} className="btn btn-primary btn-block">Create a free client account</Link>
-            <Link href={`/login?next=/developers/${id}`} className="btn btn-outline btn-block">I already have an account</Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (!data) redirect(`/login?next=/developers/${id}`);
 
   const d = data.developer;
   const isOwner = user?.role === 'company';
   const company = d.company;
+  const revealed = company?.name !== undefined;
 
   return (
     <div className="container" style={{ padding: '32px 20px 60px' }}>
@@ -80,7 +67,7 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
         </div>
 
         <aside>
-          {company && (
+          {company && revealed && (
             <div className="card" style={{ marginBottom: 16 }}>
               <p className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700, margin: '0 0 8px' }}>Employed by</p>
               <Link href={`/companies/${company.slug}`} style={{ fontFamily: 'var(--font-serif)', fontSize: '1.25rem', fontWeight: 600, color: 'var(--ink)' }}>{company.name}</Link>
@@ -88,11 +75,17 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
               {company.featured && <span className="badge badge-copper" style={{ marginLeft: 6 }}>Featured</span>}
               <div style={{ margin: '8px 0' }}><Stars value={company.ratingAvg ?? 0} count={company.reviewCount ?? 0} /></div>
               <p className="small muted" style={{ margin: 0 }}>Contact person: <strong style={{ color: 'var(--ink)' }}>{company.contactPerson}</strong></p>
-              <p className="tiny muted" style={{ margin: '8px 0 0' }}>Phone and email are not shared. Use the chat below.</p>
+            </div>
+          )}
+          {company && !revealed && (
+            <div className="card" style={{ marginBottom: 16 }}>
+              <p className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700, margin: '0 0 8px' }}>Employed by</p>
+              <p style={{ margin: 0, fontWeight: 600 }}>Company details are shown after the company approves your request.</p>
+              <div style={{ margin: '8px 0 0' }}><Stars value={company.ratingAvg ?? 0} count={company.reviewCount ?? 0} />{company.verified && <span className="badge badge-ink" style={{ marginLeft: 8 }}><Icon name="shield" size={12} /> Verified</span>}</div>
             </div>
           )}
           {!isOwner && user?.role === 'client' && (
-            <ProfileActions developerId={d.id} shortlisted={!!data.shortlisted} threadId={data.threadId} listed={d.status === 'listed'} hireCharge={data.hireCharge} />
+            <ProfileActions developerId={d.id} shortlisted={!!data.shortlisted} threadId={data.threadId} listed={d.status === 'listed'} hireCharge={data.hireCharge} detailStatus={data.detailStatus ?? 'none'} />
           )}
           {isOwner && (
             <div className="card">

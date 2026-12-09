@@ -55,9 +55,7 @@ test('mobile: admin dashboard and skills', async ({ page }) => {
   await shot(page, '09-admin-skills-mobile');
 });
 
-test('mobile: pricing and company signup', async ({ page }) => {
-  await page.goto('/pricing');
-  await shot(page, '10-pricing-mobile');
+test('mobile: company signup', async ({ page }) => {
   await page.goto('/signup/company');
   await shot(page, '11-signup-company-mobile');
 });

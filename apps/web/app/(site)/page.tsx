@@ -45,7 +45,6 @@ export default async function HomePage() {
   const info = await getSiteInfo();
   const home = await getHome();
   const c = home.content;
-  const price = info.pricing;
 
   return (
     <>
@@ -233,24 +232,6 @@ export default async function HomePage() {
             {c.companyOnboard.steps.map((s: any) => <div className="step" key={s.title}><h3>{s.title}</h3><p>{s.body}</p></div>)}
           </div>
           <div style={{ marginTop: 22 }}><Link href="/signup/company" className="btn btn-copper">List your bench <Icon name="arrow" size={16} /></Link></div>
-        </div>
-      </section>
-
-      {/* 12. Plans for companies */}
-      <section className="section alt">
-        <div className="container split">
-          <div>
-            <SectionHead eyebrow="Pricing" title={c.plans.title} text={c.plans.subtitle} />
-            <ul className="check-list">
-              {c.plans.points.map((p: string) => <li key={p}><Icon name="check" size={16} />{p.replace('half the fee', `${price.refundPercent}% of the fee`)}</li>)}
-            </ul>
-          </div>
-          <div className="price-card">
-            <span className="eyebrow" style={{ color: 'var(--copper)', fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.12em', textTransform: 'uppercase' }}>Per developer</span>
-            <div className="price" style={{ marginTop: 8 }}>{formatINR(price.pricePerDeveloperPaise)} <small>/ developer / month</small></div>
-            <p className="muted" style={{ marginTop: 10 }}>Choose how many developers to list. Pay at checkout, add more slots any time from your Billing tab.</p>
-            <Link href="/pricing" className="btn btn-primary">See pricing details</Link>
-          </div>
         </div>
       </section>
 

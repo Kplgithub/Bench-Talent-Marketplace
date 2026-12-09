@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { api, getSiteInfo, seoFor } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
-import { formatINR } from '@/lib/format';
 import { Icon, Illustration, SectionHead } from '@/components/ui';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -12,7 +11,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function ForCompaniesPage() {
   const [info, home] = await Promise.all([getSiteInfo(), api<any>('/api/public/content/home', { revalidate: 120 })]);
-  const p = info.pricing;
   return (
     <>
       <section className="hero">
@@ -23,11 +21,10 @@ export default async function ForCompaniesPage() {
             <p className="lede">Every week a developer sits idle costs you their salary. List them here and clients searching by skill or uploading job descriptions find them within minutes, not weeks.</p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Link href="/signup/company" className="btn btn-copper btn-lg">List your bench</Link>
-              <Link href="/pricing" className="btn btn-outline btn-lg">See pricing</Link>
             </div>
             <ul className="trust">
-              <li><Icon name="check" size={16} />{formatINR(p.pricePerDeveloperPaise)} per developer per month</li>
-              <li><Icon name="check" size={16} />{p.refundPercent}% back if the developer is not hired</li>
+              <li><Icon name="check" size={16} />Listing is free; pay only when you approve a client</li>
+              <li><Icon name="check" size={16} />Money back if the developer is not hired</li>
             </ul>
           </div>
           <Illustration src="/images/for-companies.svg" alt="Developers on a bench being listed for a client project" priority />

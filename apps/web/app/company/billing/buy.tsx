@@ -24,8 +24,8 @@ export function BuySlots({ price, gst, max, mock }: { price: number; gst: number
   }
   return (
     <section className="card" style={{ marginTop: 20 }}>
-      <h2 style={{ fontSize: '1.3rem' }}>Add slots</h2>
-      <p className="muted">Each slot lists one developer for one month. Pay only for the developers you want visible.</p>
+      <h2 style={{ fontSize: '1.3rem' }}>Prepay for developers</h2>
+      <p className="muted">Optional. Each slot covers one developer for one month and is used when you approve a request. You can also pay at the moment you approve.</p>
       {mock && <div className="notice">Test mode: no payment gateway is connected, so payments complete instantly without a card.</div>}
       {msg && <div className={msg.ok ? 'form-success' : 'form-error'}>{msg.text}</div>}
       <div className="buy-row">

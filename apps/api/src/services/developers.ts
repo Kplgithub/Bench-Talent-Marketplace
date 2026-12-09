@@ -28,7 +28,7 @@ export function devForVisitor(d: any, matchPercent?: number) {
   };
 }
 
-export function devForClient(d: any, company: any, matchPercent?: number) {
+export function devForClient(d: any, company: any, matchPercent?: number, revealed = true) {
   return {
     ...devForVisitor(d, matchPercent),
     platformId: d.platform_id,
@@ -39,9 +39,12 @@ export function devForClient(d: any, company: any, matchPercent?: number) {
     projects: d.projects ?? [],
     status: d.status,
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
-    company: company
-      ? { id: company.id, name: company.name, slug: company.slug, contactPerson: company.contact_person, ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) }
-      : null,
+    companyRevealed: revealed,
+    company: !company
+      ? null
+      : !revealed
+        ? { ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) }
+        : { id: company.id, name: company.name, slug: company.slug, contactPerson: company.contact_person, ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) },
   };
 }
 
@@ -73,9 +76,9 @@ export function devForOwner(d: any) {
   };
 }
 
-export function serializeDeveloper(viewer: Viewer, d: any, company: any, opts: { isOwner: boolean; matchPercent?: number }) {
+export function serializeDeveloper(viewer: Viewer, d: any, company: any, opts: { isOwner: boolean; matchPercent?: number; revealed?: boolean }) {
   if (opts.isOwner) return devForOwner(d);
-  if (viewer === 'client' || viewer === 'admin') return devForClient(d, company, opts.matchPercent);
+  if (viewer === 'client' || viewer === 'admin') return devForClient(d, company, opts.matchPercent, viewer === 'admin' || (opts.revealed ?? false));
   return devForVisitor(d, opts.matchPercent);
 }
 
