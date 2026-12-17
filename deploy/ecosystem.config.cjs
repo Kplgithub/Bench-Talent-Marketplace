@@ -1,5 +1,6 @@
 // PM2 process file. Run from the repo root: pm2 start deploy/ecosystem.config.cjs
-// Environment variables come from the repo-root .env file (loaded by the API via dotenv and by Next.js at build time).
+// Environment variables come from the repo-root .env file. The API (dotenv) and Next.js read .env from their own
+// folder, so apps/api/.env and apps/web/.env must be symlinks to ../../.env (see DEPLOY.md, step 5).
 const path = require('path');
 const root = path.resolve(__dirname, '..');
 
