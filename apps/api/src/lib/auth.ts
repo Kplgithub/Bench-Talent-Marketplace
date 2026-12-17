@@ -35,7 +35,7 @@ export function signSession(userId: string, role: Role): string {
 export function setSessionCookie(res: Response, token: string) {
   res.cookie(config.cookieName, token, {
     httpOnly: true,
-    secure: config.isProd,
+    secure: config.cookieSecure,
     sameSite: 'lax',
     domain: config.cookieDomain,
     path: '/',

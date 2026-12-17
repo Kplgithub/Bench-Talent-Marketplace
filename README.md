@@ -69,6 +69,8 @@ PW_CHANNEL=chrome npx playwright test   # end-to-end tests against the running s
 
 ## Deploy
 
+Step-by-step server guide (Hinglish, IP without a domain or SSL): [DEPLOY.md](DEPLOY.md).
+
 Secrets live only in environment variables; `.env.example` lists every one.
 
 **PM2 + Nginx (default).** On the server: install Node 22, PostgreSQL and Nginx, clone the repo, create `.env`, then:
