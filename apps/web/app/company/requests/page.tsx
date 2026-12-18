@@ -4,17 +4,22 @@ import { api } from '@/lib/api';
 import { Empty, Icon } from '@/components/ui';
 import { formatDate, formatINR } from '@/lib/format';
 import { ShortlistStatus, type ShortlistRow } from './status';
+import { ReplacementClaims, type ReplacementClaim } from './replacements';
 
 export const metadata = { title: 'Shortlisted developers' };
 
 export default async function ShortlistedPage() {
-  const data = await api<{ requests: ShortlistRow[]; unlockTotalPaise: number }>('/api/company/requests');
+  const [data, rep] = await Promise.all([
+    api<{ requests: ShortlistRow[]; unlockTotalPaise: number }>('/api/company/requests'),
+    api<{ claims: ReplacementClaim[]; bench: { id: string; name: string; roleTitle: string }[] }>('/api/company/replacements'),
+  ]);
   return (
     <>
       <div className="page-head"><div>
         <h1>Shortlisted developers</h1>
         <p>When a client shortlists one of your developers, it shows up here and we email you. The client&apos;s details stay hidden until you open the chat for {formatINR(data.unlockTotalPaise)}. We hold that amount: if the client hires, it is our fee; if the client does not hire, you get all of it back.</p>
       </div></div>
+      <ReplacementClaims claims={rep.claims} bench={rep.bench} />
       {data.requests.length === 0 ? (
         <Empty title="No shortlists yet" text="When a client shortlists one of your developers, it shows up here." />
       ) : (

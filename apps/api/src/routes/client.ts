@@ -17,6 +17,9 @@ import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
 import { openThread } from '../services/chat';
 import { clientNotHiring, completeHire, hireQuote } from '../services/unlock';
+import { askReplacement } from '../services/guarantee';
+import { getFile, sendVideo } from '../lib/storage';
+import path from 'node:path';
 
 export const clientRouter = Router();
 
@@ -55,6 +58,15 @@ clientRouter.get('/developers/:id', async (req, res) => {
     screening: billing.screeningEnabled ? { pricePaise: billing.screeningPricePaise ?? 0 } : null,
     hireCharge: billing.clientHireChargeEnabled ? { amountPaise: billing.clientHireChargePaise } : null,
   });
+});
+
+/** Uploaded intro video: signed-in clients (listed developers only) and admins. */
+clientRouter.get('/developers/:id/intro-video', async (req, res) => {
+  if (!req.user || !['client', 'admin'].includes(req.user.role)) throw forbidden('Sign in as a client to watch intro videos.');
+  const d = await one(`SELECT d.intro_video_key, d.status, c.status AS company_status FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id=$1`, [req.params.id]);
+  if (!d?.intro_video_key || (req.user.role === 'client' && (d.status !== 'listed' || d.company_status !== 'approved'))) throw notFound('No intro video.');
+  const f = await getFile(d.intro_video_key);
+  sendVideo(req, res, f.body, path.extname(d.intro_video_key));
 });
 
 clientRouter.use(requireRole('client'));
@@ -345,7 +357,7 @@ clientRouter.post('/reviews/:id/report', async (req, res) => {
 /** What the client pays to hire (set by the admin; 0 = no charge). */
 clientRouter.get('/hire/:developerId', async (req, res) => {
   const qte = await hireQuote(req.user!.id, String(req.params.developerId));
-  res.json({ amountPaise: qte.amountPaise, totalPaise: qte.totalPaise, gstPercent: qte.gstPercent });
+  res.json({ amountPaise: qte.amountPaise, totalPaise: qte.totalPaise, gstPercent: qte.gstPercent, waived: qte.waiver?.kind ?? null });
 });
 
 clientRouter.post('/hire/:developerId/order', async (req, res) => {
@@ -354,7 +366,7 @@ clientRouter.post('/hire/:developerId/order', async (req, res) => {
   if (!d) throw notFound('This developer is not available.');
   const qte = await hireQuote(req.user!.id, developerId);
   if (qte.totalPaise <= 0) {
-    await completeHire(req.user!.id, developerId);
+    await completeHire(req.user!.id, developerId, qte.waiver);
     return res.json({ ok: true, hired: true });
   }
   const u = await one('SELECT name, email FROM users WHERE id=$1', [req.user!.id]);
@@ -369,6 +381,14 @@ clientRouter.post('/hire/:developerId/not-hiring', async (req, res) => {
   const b = z.object({ note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
   await clientNotHiring(req.user!.id, String(req.params.developerId), b.note ? maskContactDetails(b.note) : undefined);
   res.json({ ok: true });
+});
+
+/* ---------------- 48-hour replacement guarantee ---------------- */
+
+clientRouter.post('/replacement/:developerId', async (req, res) => {
+  const b = z.object({ reason: z.enum(['left', 'not_joined', 'not_a_fit']), note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
+  const claim = await askReplacement(req.user!.id, String(req.params.developerId), b.reason, b.note ? maskContactDetails(b.note) : undefined);
+  res.status(201).json({ claim });
 });
 
 /* ---------------- Screening (behind an admin switch; the button is hidden while it is OFF) ---------------- */

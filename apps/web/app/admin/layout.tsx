@@ -19,6 +19,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can('developers') && { href: '/admin/developers', label: 'Developers', icon: 'code', group: 'Marketplace' },
     can('clients') && { href: '/admin/clients', label: 'Clients', icon: 'users', group: 'Marketplace' },
     can('companies') && { href: '/admin/verifications', label: 'Verifications', count: c.pending_verifications, icon: 'shield', group: 'Marketplace' },
+    can('developers') && { href: '/admin/developer-verifications', label: 'Developer badges', count: c.pending_dev_verifications, icon: 'shield', group: 'Marketplace' },
+    can('clients') && { href: '/admin/replacements', label: 'Replacement guarantee', count: c.open_replacements, icon: 'check', group: 'Marketplace' },
     can('companies') && { href: '/admin/screenings', label: 'Screenings', count: c.pending_screenings, icon: 'check', group: 'Marketplace' },
     can('chats') && { href: '/admin/chats/all', label: 'Chats', count: c.reported_chats, icon: 'chat', group: 'Marketplace' },
     can('chats') && { href: '/admin/chat-alerts', label: 'Chat alerts', count: c.open_chat_alerts, icon: 'shield', group: 'Marketplace' },

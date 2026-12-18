@@ -158,6 +158,7 @@ const searchQuery = z.object({
   budget: z.coerce.number().int().min(0).optional(),          // max monthly rate, in rupees
   available: z.coerce.number().int().min(0).max(365).optional(), // can start within N days
   engagement: z.enum(['full-time', 'part-time']).optional(),
+  verified: z.enum(['1']).optional(),                         // Verified badge only
 });
 
 function shapeResults(viewer: 'visitor' | 'client' | 'admin' | 'company', results: { d: any; match: number }[]) {
@@ -168,7 +169,7 @@ function shapeResults(viewer: 'visitor' | 'client' | 'admin' | 'company', result
 publicRouter.get('/search', async (req, res) => {
   const p = searchQuery.parse(req.query);
   const parsed = await parseQuery(p.q ?? '');
-  const { results, total } = await searchDevelopers(parsed, { limit: p.limit ?? 20, level: p.level, skillSlug: p.skill, maxMonthlyPaise: p.budget ? p.budget * 100 : undefined, availableWithinDays: p.available, engagement: p.engagement });
+  const { results, total } = await searchDevelopers(parsed, { limit: p.limit ?? 20, level: p.level, skillSlug: p.skill, maxMonthlyPaise: p.budget ? p.budget * 100 : undefined, availableWithinDays: p.available, engagement: p.engagement, verifiedOnly: p.verified === '1' });
   await logSearch('text', p.q ?? null, total);
   res.json({ parsed, total, ...shapeResults(req.user?.role ?? 'visitor', results) });
 });

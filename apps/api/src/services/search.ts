@@ -154,6 +154,8 @@ export interface SearchOptions {
   /** Only developers who can start within this many days (no date set = available now). */
   availableWithinDays?: number;
   engagement?: 'full-time' | 'part-time';
+  /** Only developers with the Verified badge (ID and skill test checked by our team). */
+  verifiedOnly?: boolean;
   /** Only developers listed after this time (used by saved-search alerts). */
   listedSince?: Date | string;
   /** Record search appearances for company analytics. Default true. */
@@ -197,6 +199,7 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     params.push(opts.availableWithinDays);
     where.push(`(COALESCE(d.available_from, current_date) <= current_date + make_interval(days => $${params.length}) )`);
   }
+  if (opts.verifiedOnly) where.push('d.verified');
   if (opts.engagement) {
     params.push(opts.engagement);
     where.push(`(d.engagement = 'both' OR d.engagement = $${params.length})`);

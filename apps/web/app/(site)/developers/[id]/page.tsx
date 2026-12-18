@@ -54,6 +54,17 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
             {d.status !== 'listed' && <div className="notice" style={{ marginTop: 16, marginBottom: 0 }}>This developer is no longer listed.</div>}
           </div>
 
+          {d.introVideo ? (
+            <section className="card" style={{ marginBottom: 20 }} aria-labelledby="intro-video-head">
+              <h2 id="intro-video-head" style={{ fontSize: '1.2rem', marginTop: 0 }}>Intro video</h2>
+              {d.introVideo.kind === 'file'
+                ? <video src={d.introVideo.url} controls preload="metadata" style={{ width: '100%', maxWidth: 560, borderRadius: 12, background: '#000' }} />
+                : <a className="btn btn-outline" href={d.introVideo.url} target="_blank" rel="noopener noreferrer">Watch {d.name.split(' ')[0]}&apos;s intro video <Icon name="arrow" size={14} /></a>}
+            </section>
+          ) : visitor && d.hasIntroVideo ? (
+            <Locked title="Intro video" note="Sign in to watch the developer's short intro video." action={{ href: loginHref, label: 'Sign in to watch' }} />
+          ) : null}
+
           {visitor || d.projectsHidden ? (
             <Locked title="Projects" count={visitor ? d.counts?.projects : d.projectCount}
               note={visitor ? 'Project details are hidden. Sign in to see the full profile.' : 'Project details stay hidden until the company approves your request.'}

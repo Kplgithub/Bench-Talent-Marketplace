@@ -15,6 +15,13 @@ export function ratesOf(d: any) {
   return { monthlyPaise: d.rate_monthly_paise ?? null, hourlyPaise: d.rate_hourly_paise ?? null };
 }
 
+/** Intro video as the viewer gets it: an outside link, or our own stream URL for an uploaded file. */
+export function introVideoOf(d: any, streamBase: string) {
+  if (d.intro_video_url) return { kind: 'link' as const, url: d.intro_video_url as string };
+  if (d.intro_video_key) return { kind: 'file' as const, url: `${streamBase}/${d.id}/intro-video` };
+  return null;
+}
+
 export function devForVisitor(d: any, matchPercent?: number) {
   return {
     id: d.id,
@@ -56,6 +63,7 @@ export function devForClient(d: any, company: any, matchPercent?: number, reveal
     projectsHidden: !revealed,
     status: d.status,
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
+    introVideo: introVideoOf(d, '/api/client/developers'),
     companyRevealed: revealed,
     company: !company
       ? null
@@ -75,6 +83,7 @@ export function devForPublicProfile(d: any, company: any) {
     roleTitle: d.role_title,
     status: d.status,
     loginRequired: true,
+    hasIntroVideo: !!(d.intro_video_url || d.intro_video_key),
     counts: { workExperience: (d.work_experience ?? []).length, education: (d.education ?? []).length, projects: (d.projects ?? []).length },
     company: company ? { ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified } : null,
   };
@@ -99,6 +108,8 @@ export function devForOwner(d: any) {
     availability: availabilityOf(d),
     rates: ratesOf(d),
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
+    verification: { status: d.verified ? 'verified' : (d.verify_status === 'verified' ? 'none' : d.verify_status ?? 'none'), idName: d.verify_id_name ?? null, hasId: !!d.verify_id_key, note: d.verify_note ?? null, adminNote: d.verify_admin_note ?? null, submittedAt: d.verify_submitted_at ?? null, verifiedAt: d.verified_at ?? null },
+    introVideo: introVideoOf(d, '/api/company/developers'),
     profileComplete: d.profile_complete,
     featuredUntil: d.featured_until && new Date(d.featured_until).getTime() > Date.now() ? d.featured_until : null,
     profileScore: d.company_completeness !== undefined ? profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }) : undefined,

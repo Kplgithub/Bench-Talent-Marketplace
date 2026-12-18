@@ -24,7 +24,7 @@ test('mobile: homepage', async ({ page }) => {
 
 test('mobile: how it works page fits the screen', async ({ page }) => {
   await page.goto('/how-it-works');
-  await expect(page.locator('.hiw > section')).toHaveCount(12);
+  await expect(page.locator('.hiw > section')).toHaveCount(13);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await expectNoAiWord(page);
   await shot(page, '12-how-it-works-mobile');

@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { expectNoAiWord } from './helpers';
 
-test('how it works: twelve sections, photos load, chooser and FAQ work', async ({ page }) => {
+test('how it works: thirteen sections (with the replacement guarantee), photos load, chooser and FAQ work', async ({ page }) => {
   await page.goto('/how-it-works');
   await expect(page.locator('h1')).toContainText('From a search to a developer');
-  await expect(page.locator('.hiw > section')).toHaveCount(12);
+  await expect(page.locator('.hiw > section')).toHaveCount(13);
   await expectNoAiWord(page);
 
   // Every photo loads once scrolled into view

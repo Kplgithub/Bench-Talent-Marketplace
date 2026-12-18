@@ -7,13 +7,17 @@ import { io, type Socket } from 'socket.io-client';
 import { Icon } from './ui';
 import { ApiError, errorMessage, post, req } from '@/lib/client';
 import { startCheckout } from './checkout';
+import { GuaranteeNote } from './guarantee';
+import { REPLACEMENT_REASONS, GUARANTEE } from '@benchhire/shared';
 import './deal.css';
 import { formatDate, formatINR, timeAgo } from '@/lib/format';
 
 export interface ThreadSummary { id: string; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; lastMessageAt: string | null; lastPreview: string | null; unread: number; reported: boolean; status: 'active' | 'closed' }
 export interface Offer { id: string; status: 'sent' | 'accepted' | 'rejected' | 'withdrawn'; startDate: string; durationMonths: number; engagement: 'full-time' | 'part-time'; ratePaise: number; rateUnit: 'month' | 'hour'; note: string | null; responseNote: string | null; createdAt: string; respondedAt: string | null }
 export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: { scheduledAt: string; meetingLink: string; note?: string } | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
-export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number }
+export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number; replacementOffer?: boolean; guarantee?: Guarantee | null }
+export interface Claim { id: string; status: 'open' | 'offered' | 'hired' | 'credit_used' | 'expired'; reasonLabel: string; deadline: string; replacementDeveloperName: string | null; replacementThreadId: string | null }
+export interface Guarantee { until: string; canClaim: boolean; claim: Claim | null }
 export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; deal?: Deal; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
 
 let socket: Socket | null = null;
@@ -54,6 +58,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
   const [blocked, setBlocked] = useState<string | null>(null);
   const [showHire, setShowHire] = useState(false);
   const [showNotHiring, setShowNotHiring] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
   const deal = t.deal;
   const open = !deal?.outcome;
   const [connected, setConnected] = useState(false);
@@ -133,7 +138,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
           {!reported ? <button className="btn btn-ghost btn-sm" onClick={() => setShowReport(true)}>Report</button> : <span className="badge badge-amber">Reported</span>}
         </div>
       </div>
-      {deal && <DealBar deal={deal} side={side} developer={t.developer} onHire={() => setShowHire(true)} onNotHiring={() => setShowNotHiring(true)} />}
+      {deal && <DealBar deal={deal} side={side} developer={t.developer} onHire={() => setShowHire(true)} onNotHiring={() => setShowNotHiring(true)} onReplace={() => setShowReplace(true)} />}
       <div className="chat-body" ref={bodyRef}>
         {messages.length === 0 && <p className="muted small" style={{ textAlign: 'center' }}>Say hello. Ask about availability, rates and recent work.</p>}
         {messages.map((m) => {
@@ -179,21 +184,30 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       {showInterview && <InterviewModal onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
       {showHire && <HireModal developerId={t.developer.id} developer={t.developer.name} roleTitle={t.developer.roleTitle} companyName={t.company.name} onClose={() => setShowHire(false)} onDone={() => { setShowHire(false); router.refresh(); }} />}
       {showNotHiring && <NotHiringModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowNotHiring(false)} onDone={() => { setShowNotHiring(false); router.refresh(); }} />}
+      {showReplace && <ReplacementModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowReplace(false)} onDone={() => { setShowReplace(false); router.refresh(); }} />}
       {showReport && <ReportModal threadId={t.id} onClose={() => setShowReport(false)} onDone={() => { setReported(true); setShowReport(false); }} />}
     </div>
   );
 }
 
 /** Where the deal stands. Client: Hire and Not hiring buttons. Company: what happens to the held amount. */
-function DealBar({ deal, side, developer, onHire, onNotHiring }: { deal: Deal; side: 'client' | 'company'; developer: { name: string; status: string }; onHire: () => void; onNotHiring: () => void }) {
+function DealBar({ deal, side, developer, onHire, onNotHiring, onReplace }: { deal: Deal; side: 'client' | 'company'; developer: { name: string; status: string }; onHire: () => void; onNotHiring: () => void; onReplace: () => void }) {
   const held = deal.heldPaise > 0 ? formatINR(deal.heldPaise) : null;
   if (side === 'client') {
-    if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> You hired {developer.name}.</span></div>;
+    if (deal.outcome === 'hired') {
+      const g = deal.guarantee;
+      return (
+        <div className="deal-bar">
+          <span><span className="badge badge-ink">Hired</span> You hired {developer.name}.{g?.claim ? <> <ClaimLine claim={g.claim} side="client" /></> : g?.canClaim ? <> Replacement guarantee until {formatDate(g.until)}.</> : null}</span>
+          {g?.canClaim && <span className="actions"><button className="btn btn-ghost btn-sm" onClick={onReplace}>Ask for a replacement</button></span>}
+        </div>
+      );
+    }
     if (deal.outcome === 'not_hired') return <div className="deal-bar"><span>You told the company you are not hiring {developer.name}. You can still chat here.</span></div>;
     if (deal.outcome === 'hired_elsewhere') return <div className="deal-bar"><span>{developer.name} has been hired by another client.</span></div>;
     return (
       <div className="deal-bar">
-        <span>Ready to decide on {developer.name}?</span>
+        <span>{deal.replacementOffer ? <><span className="gt-pill"><Icon name="shield" size={12} /> Replacement</span> No hiring fee for {developer.name}. </> : null}Ready to decide on {developer.name}?</span>
         <span className="actions">
           {developer.status === 'listed' && <button className="btn btn-copper btn-sm" onClick={onHire}><Icon name="check" size={14} /> Hire</button>}
           <button className="btn btn-ghost btn-sm" onClick={onNotHiring}>Not hiring</button>
@@ -201,13 +215,13 @@ function DealBar({ deal, side, developer, onHire, onNotHiring }: { deal: Deal; s
       </div>
     );
   }
-  if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> The client hired {developer.name}.{held ? ` The ${held} on hold is now our fee.` : ''}</span></div>;
+  if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> The client hired {developer.name}.{held ? ` The ${held} on hold is now our fee.` : ''}{deal.guarantee?.claim ? <> <ClaimLine claim={deal.guarantee.claim} side="company" /></> : null}</span></div>;
   if (deal.outcome) return <div className="deal-bar"><span>{deal.outcome === 'not_hired' ? 'The client decided not to hire.' : 'The developer was hired by another client.'}{held ? ` Your ${held} ${deal.holdStatus === 'refunded' ? 'has been refunded' : 'is being refunded'} to the account you paid from.` : ''}</span></div>;
   return held ? <div className="deal-bar"><span><Icon name="shield" size={14} /> {held} is on hold. If the client hires, it is our fee. If not, you get it all back.</span></div> : null;
 }
 
 function HireModal({ developerId, developer, roleTitle, companyName, onClose, onDone }: { developerId: string; developer: string; roleTitle: string; companyName: string; onClose: () => void; onDone: () => void }) {
-  const [quote, setQuote] = useState<{ amountPaise: number; totalPaise: number; gstPercent: number } | null>(null);
+  const [quote, setQuote] = useState<{ amountPaise: number; totalPaise: number; gstPercent: number; waived?: 'replacement' | 'credit' | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -251,6 +265,7 @@ function HireModal({ developerId, developer, roleTitle, companyName, onClose, on
             <div className="co-sum-head">Order summary</div>
             <dl>
               <dt>Hiring fee</dt><dd>{free ? 'Free' : formatINR(quote.amountPaise)}</dd>
+              {quote.waived && <><dt>Replacement guarantee</dt><dd>{quote.waived === 'replacement' ? 'Replacement hire' : 'No reply in 48 hours'}: no fee</dd></>}
               {gst > 0 && <><dt>GST ({quote.gstPercent}%)</dt><dd>{formatINR(gst)}</dd></>}
             </dl>
             <div className="co-total"><span>Total to pay</span><strong>{free ? '₹0' : formatINR(quote.totalPaise)}</strong></div>
@@ -263,6 +278,7 @@ function HireModal({ developerId, developer, roleTitle, companyName, onClose, on
           <li><Icon name="check" size={15} /> Invoice saved in your account</li>
           <li><Icon name="check" size={15} /> Your chat with the company stays open</li>
         </ul>
+        <GuaranteeNote compact />
 
         {!free && (
           <div className="co-methods" aria-label="Ways to pay">
@@ -441,6 +457,46 @@ function ReportModal({ threadId, onClose, onDone }: { threadId: string; onClose:
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-danger" disabled={busy}>Report</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Where a replacement claim stands, in one line. */
+function ClaimLine({ claim, side }: { claim: Claim; side: 'client' | 'company' }) {
+  if (claim.status === 'open') return <>{side === 'client' ? 'You asked for a replacement.' : 'The client asked for a replacement.'} The company has until {formatDate(claim.deadline, true)} to offer one.{side === 'company' ? <> <Link href="/company/requests">Offer a replacement</Link></> : null}</>;
+  if (claim.status === 'offered' || claim.status === 'hired') return <>Replacement offered: {claim.replacementThreadId ? <Link href={`/${side}/${side === 'client' ? 'chats' : 'inbox'}/${claim.replacementThreadId}`}>{claim.replacementDeveloperName}</Link> : claim.replacementDeveloperName}{claim.status === 'hired' ? ' (hired)' : ''}.</>;
+  if (claim.status === 'expired') return <>No replacement was offered in {GUARANTEE.replyHours} hours. {side === 'client' ? 'Your next hire on the platform has no hiring fee.' : ''}</>;
+  return <>Replacement claim closed: the next hire had no hiring fee.</>;
+}
+
+function ReplacementModal({ developerId, developer, onClose, onDone }: { developerId: string; developer: string; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState<keyof typeof REPLACEMENT_REASONS>('left');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { await post(`/api/client/replacement/${developerId}`, { reason, note: note.trim() || undefined }); onDone(); } catch (err) { setError(errorMessage(err)); setBusy(false); }
+  }
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rep-title" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2 id="rep-title" style={{ fontSize: '1.25rem', marginTop: 0 }}>Ask for a replacement</h2>
+        <p className="small muted">The company gets {GUARANTEE.replyHours} hours to offer a developer with similar skills in place of {developer}. Hiring the replacement has no hiring fee.</p>
+        {error && <div className="form-error">{error}</div>}
+        <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 12px' }}>
+          <legend className="small" style={{ fontWeight: 600, marginBottom: 6 }}>What happened?</legend>
+          {(Object.keys(REPLACEMENT_REASONS) as (keyof typeof REPLACEMENT_REASONS)[]).map((k) => (
+            <label key={k} className="checkbox small" style={{ display: 'flex', gap: 8, marginBottom: 6 }}><input type="radio" name="rep-reason" value={k} checked={reason === k} onChange={() => setReason(k)} /> {REPLACEMENT_REASONS[k]}</label>
+          ))}
+        </fieldset>
+        <div className="field"><label htmlFor="rep-note">Anything the company should know (optional)</label><textarea id="rep-note" className="textarea" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Need someone with the same React and Node skills, can start Monday" /></div>
+        <div className="actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-copper" disabled={busy}>{busy ? 'Sending...' : 'Send request'}</button>
         </div>
       </form>
     </div>

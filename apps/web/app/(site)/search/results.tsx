@@ -10,7 +10,7 @@ import { formatExperience, formatINR, levelLabel } from '@/lib/format';
 interface Parsed { skills: { name: string; slug: string }[]; role: string | null; minYears: number | null; maxYears: number | null }
 interface Results { parsed: Parsed; total: number; bestFit: DevSummary[]; top5: DevSummary[]; rest: DevSummary[]; all: DevSummary[] }
 
-interface Filters { budget: string; available: string; engagement: string; level: string }
+interface Filters { budget: string; available: string; engagement: string; level: string; verified: string }
 
 const QUICK = ['React developer', 'Java Spring Boot, 5 years', 'Flutter developer', 'DevOps engineer', 'Senior .NET developer', 'Python Django'];
 
@@ -75,8 +75,8 @@ export function DevRow({ d, label, showMatch = true }: { d: DevSummary; label?: 
 }
 
 export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, initialFilters }: { initialQuery: string; initial: Results | null; jdMode: boolean; loggedIn: boolean; role: string | null; initialFilters?: Partial<Filters> }) {
-  const [filters, setFilters] = useState<Filters>({ budget: initialFilters?.budget ?? '', available: initialFilters?.available ?? '', engagement: initialFilters?.engagement ?? '', level: initialFilters?.level ?? '' });
-  const filterParams = (f: Filters) => ({ ...(f.budget ? { budget: f.budget } : {}), ...(f.available ? { available: f.available } : {}), ...(f.engagement ? { engagement: f.engagement } : {}), ...(f.level ? { level: f.level } : {}) });
+  const [filters, setFilters] = useState<Filters>({ budget: initialFilters?.budget ?? '', available: initialFilters?.available ?? '', engagement: initialFilters?.engagement ?? '', level: initialFilters?.level ?? '', verified: initialFilters?.verified ?? '' });
+  const filterParams = (f: Filters) => ({ ...(f.budget ? { budget: f.budget } : {}), ...(f.available ? { available: f.available } : {}), ...(f.engagement ? { engagement: f.engagement } : {}), ...(f.level ? { level: f.level } : {}), ...(f.verified ? { verified: f.verified } : {}) });
   const [tab, setTab] = useState<'text' | 'jd'>(jdMode ? 'jd' : 'text');
   const [q, setQ] = useState(initialQuery);
   const [jd, setJd] = useState('');
@@ -138,7 +138,7 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, i
 
   const p = results?.parsed;
   const searched = !!(p && (p.skills.length > 0 || p.role || p.minYears !== null));
-  const anyFilter = !!(filters.budget || filters.available || filters.engagement || filters.level);
+  const anyFilter = !!(filters.budget || filters.available || filters.engagement || filters.level || filters.verified);
 
   return (
     <>
@@ -182,7 +182,7 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, i
 
       <div className="container fd-body">
         <aside className={`filter-row fd-filters ${showFilters ? 'open' : ''}`} role="group" aria-label="Filters">
-          <div className="fd-filters-head"><strong>Filters</strong>{anyFilter && <button type="button" className="fd-clear" onClick={() => change({ budget: '', available: '', engagement: '', level: '' })}>Clear all</button>}</div>
+          <div className="fd-filters-head"><strong>Filters</strong>{anyFilter && <button type="button" className="fd-clear" onClick={() => change({ budget: '', available: '', engagement: '', level: '', verified: '' })}>Clear all</button>}</div>
           <fieldset>
             <legend>Experience level</legend>
             {[['', 'Any'], ['junior', 'Junior'], ['mid-level', 'Mid-level'], ['senior', 'Senior']].map(([v, l]) => (
@@ -192,6 +192,7 @@ export function SearchResults({ initialQuery, initial, jdMode, loggedIn, role, i
           <label className="fd-field"><span>Budget up to (per month)</span><div className="input-prefix"><span>₹</span><input className="input" type="number" min={0} step={5000} placeholder="Any" value={filters.budget} onChange={(e) => change({ budget: e.target.value }, false)} aria-label="Maximum monthly rate in rupees" /></div></label>
           <label className="fd-field"><span>Can start</span><select className="select" value={filters.available} onChange={(e) => change({ available: e.target.value })}><option value="">Any time</option><option value="0">Now</option><option value="7">Within a week</option><option value="15">Within 15 days</option><option value="30">Within 30 days</option></select></label>
           <label className="fd-field"><span>Engagement</span><select className="select" value={filters.engagement} onChange={(e) => change({ engagement: e.target.value })}><option value="">Full or part-time</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option></select></label>
+          <label className="fd-radio fd-verified-only"><input type="checkbox" checked={filters.verified === '1'} onChange={(e) => change({ verified: e.target.checked ? '1' : '' })} /> <Icon name="shield" size={14} /> Verified developers only</label>
           <button type="button" className="btn btn-primary btn-block" onClick={() => { runText(undefined, limit); setShowFilters(false); }} disabled={loading || tab !== 'text'}>Apply</button>
           <div className="fd-aside-card">
             <Icon name="briefcase" size={18} />
