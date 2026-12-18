@@ -693,7 +693,11 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .star-pick button { border: 0; background: transparent; padding: 2px; cursor: pointer; color: #cfc6b4; line-height: 0; }
 .star-pick button.on { color: var(--copper); }
 .star-pick button svg { fill: currentColor; }
-.review-request { border-left: 4px solid var(--copper); }
+.review-request { border-left: 4px solid var(--copper); scroll-margin-top: 96px; }
+.checkin-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-left: 4px solid var(--copper); margin-bottom: 20px; }
+.checkin-note h2 { font-size: 1.15rem; margin: 0 0 4px; }
+.checkin-note p { margin: 0; }
+@media (max-width: 560px) { .checkin-note .btn { width: 100%; } }
 
 /* Blog redesign */
 .blog-hero { background: linear-gradient(160deg, var(--band), var(--band-2)); color: #fff; padding: 48px 0 30px; }

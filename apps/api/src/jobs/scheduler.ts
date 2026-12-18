@@ -3,6 +3,7 @@ import { processDueSlots } from '../services/billing';
 import { publishDuePosts } from '../services/blog';
 import { sendSearchAlerts } from '../services/alerts';
 import { sendRequirementAlerts } from '../services/leads';
+import { sendHireCheckins } from '../services/checkin';
 
 /**
  * Background jobs. The refund job is safe to run as often as you like: every slot is
@@ -34,5 +35,11 @@ export function startJobs() {
     } catch (e) { console.error('[jobs] sendRequirementAlerts failed', e); }
   });
   console.log('[jobs] requirement alerts every 10 minutes');
-  console.log('[jobs] refund job every 15 minutes, scheduled posts every 5 minutes, search alerts daily at 09:00');
+  cron.schedule('0 10 * * *', async () => {
+    try {
+      const r = await sendHireCheckins();
+      if (r.sent || r.skipped) console.log(`[jobs] 30-day hire check-ins sent=${r.sent} skipped=${r.skipped}`);
+    } catch (e) { console.error('[jobs] sendHireCheckins failed', e); }
+  });
+  console.log('[jobs] refund job every 15 minutes, scheduled posts every 5 minutes, search alerts daily at 09:00, hire check-ins daily at 10:00');
 }
