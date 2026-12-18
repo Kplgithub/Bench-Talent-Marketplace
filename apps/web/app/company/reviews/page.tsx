@@ -1,3 +1,4 @@
+import { roleBlock } from '@/components/company-role';
 import { api } from '@/lib/api';
 import { Empty, Stars, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format';
@@ -7,6 +8,8 @@ import '@/components/deal.css';
 import { BRAND } from '@/lib/brand';
 
 export default async function CompanyReviewsPage() {
+  const blocked = await roleBlock('reviews');
+  if (blocked) return blocked;
   const [data, ask, sites] = await Promise.all([api<any>('/api/company/reviews'), api<any>('/api/company/review-requests'), api<any>('/api/company/review-sources')]);
   return (
     <>

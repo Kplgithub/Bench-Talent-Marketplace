@@ -26,7 +26,7 @@ const GROUPS: { title: string; names: string[] }[] = [
 ];
 
 export function Footer({ info }: { info: SiteInfo }) {
-  const { site, footer, landingSkills } = info;
+  const { site, footer, landingSkills, topCities = [] } = info;
   const social = Object.entries(site.social ?? {}).filter(([, v]) => v);
   const byName = new Map(landingSkills.map((s) => [s.name, s]));
   const used = new Set(GROUPS.flatMap((g) => g.names));
@@ -77,7 +77,7 @@ export function Footer({ info }: { info: SiteInfo }) {
               {footer.columns.map((col) => (
                 <div key={col.title}>
                   <h2>{col.title}</h2>
-                  <ul>{withRefund(col).filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+                  <ul>{withReviews(withRefund(col)).map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
                 </div>
               ))}
             </div>
@@ -85,6 +85,11 @@ export function Footer({ info }: { info: SiteInfo }) {
           <div className="fc-chips">
             <h3>Hire by technology</h3>
             <ul>{landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{skillLinkLabel(s.name)}</Link></li>)}</ul>
+            <h3>Hire by city</h3>
+            <ul>
+              {topCities.map((c) => <li key={c.slug}><Link href={`/hire-developers-in/${c.slug}`}>Developers in {c.name}</Link></li>)}
+              <li><Link href="/locations">All cities and states</Link></li>
+            </ul>
             <h3>Ways to hire</h3>
             <ul>
               {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
@@ -105,6 +110,13 @@ export function Footer({ info }: { info: SiteInfo }) {
       </div>
     </footer>
   );
+}
+
+/** Footer text saved in Admin before the Client reviews page existed has no link to it; add it to the Company column. */
+function withReviews(links: { label: string; href: string }[]) {
+  if (links.some((l) => l.href === '/reviews') || !links.some((l) => l.href === '/about')) return links;
+  const i = links.findIndex((l) => l.href === '/about');
+  return [...links.slice(0, i + 1), { label: 'Client reviews', href: '/reviews' }, ...links.slice(i + 1)];
 }
 
 /** Footer text saved in Admin before the Refund Policy existed has no link to it; add it to the Legal column. */

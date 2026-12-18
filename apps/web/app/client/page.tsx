@@ -5,7 +5,8 @@ import { Icon } from '@/components/ui';
 import { formatDate, timeAgo } from '@/lib/format';
 
 export default async function ClientHome() {
-  const [me, shortlist, threads] = await Promise.all([api<any>('/api/client/me'), api<any>('/api/client/shortlist'), api<any>('/api/chat/threads')]);
+  const [me, shortlist, threads, asks] = await Promise.all([api<any>('/api/client/me'), api<any>('/api/client/shortlist'), api<any>('/api/chat/threads'), api<any>('/api/client/review-requests')]);
+  const checkins = asks.requests.filter((r: any) => r.kind === 'checkin');
   const upcoming = me.counts.upcomingInterviews;
   return (
     <>
@@ -13,6 +14,15 @@ export default async function ClientHome() {
         <div><h1>Hello, {me.profile.name.split(' ')[0]}</h1><p>Your shortlist, conversations and interviews in one place.</p></div>
         <Link href="/search" className="btn btn-primary"><Icon name="search" size={16} /> Find developers</Link>
       </div>
+      {checkins.map((r: any) => (
+        <div className="card checkin-note" key={r.id}>
+          <div>
+            <h2>How is {r.developerName} doing?</h2>
+            <p className="muted small">It has been 30 days since you hired {r.developerName} from {r.companyName}. A short review helps other clients choose well.</p>
+          </div>
+          <Link href={`/client/reviews#rr-${r.id}`} className="btn btn-primary">Write a review</Link>
+        </div>
+      ))}
       <div className="stat-grid">
         <div className="stat"><div className="value">{me.counts.shortlisted}</div><div className="label">Shortlisted</div></div>
         <div className="stat"><div className="value">{me.counts.threads}</div><div className="label">Conversations</div></div>

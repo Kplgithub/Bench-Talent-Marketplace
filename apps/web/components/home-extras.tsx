@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cityOfLocation } from '@benchhire/shared';
 import { formatExperience } from '@/lib/format';
 import { Icon, Match, Stars } from './ui';
 
@@ -117,13 +118,16 @@ export function Cities({ cities }: { cities: { location: string; companies: numb
   if (cities.length === 0) return <p className="muted">Cities appear as companies are approved.</p>;
   return (
     <div className="cities">
-      {cities.map((c) => (
-        <Link key={c.location} href={`/companies?q=${encodeURIComponent(c.location.split(',')[0])}`} className="city">
-          <span className="pin"><Icon name="pin" size={18} /></span>
-          <span className="name">{c.location}</span>
-          <span className="small muted">View companies</span>
-        </Link>
-      ))}
+      {cities.map((c) => {
+        const city = cityOfLocation(c.location);
+        return (
+          <Link key={c.location} href={city ? `/hire-developers-in/${city.slug}` : `/companies?q=${encodeURIComponent(c.location.split(',')[0])}`} className="city">
+            <span className="pin"><Icon name="pin" size={18} /></span>
+            <span className="name">{c.location}</span>
+            <span className="small muted">{city ? `Developers in ${city.name}` : 'View companies'}</span>
+          </Link>
+        );
+      })}
     </div>
   );
 }

@@ -119,3 +119,21 @@ test('mobile: post a requirement without an account, then the matches and admin 
   await expect(page.locator('tr[data-lead="rohan@tallylabs.com"]')).toBeVisible();
   await shot(page, '23-admin-leads-mobile');
 });
+
+test('mobile: admin leads and demand fits the screen', async ({ page }) => {
+  await login(page, 'admin', '/admin/analytics');
+  await expect(page.getByRole('heading', { name: 'Leads & demand', level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '12-admin-leads-mobile');
+});
+
+test('mobile: city and skill-in-city pages fit the screen', async ({ page }) => {
+  for (const [path, name] of [['/hire-developers-in/pune', '14-city-pune-mobile'], ['/hire/react/pune', '15-react-in-pune-mobile'], ['/locations', '16-locations-mobile'], ['/hire/react/maharashtra', '17-react-in-maharashtra-mobile'], ['/hire/level/senior/pune', '18-senior-in-pune-mobile']]) {
+    await page.goto(path);
+    await expect(page.locator('h1')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expectNoAiWord(page);
+    await shot(page, name);
+  }
+});

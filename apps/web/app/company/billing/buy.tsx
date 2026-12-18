@@ -44,41 +44,69 @@ export function BuySlots({ price, gst, max, mock }: { price: number; gst: number
   );
 }
 
-export function InvoiceLink({ id, admin }: { id: string; admin?: boolean }) {
+type InvoiceScope = 'company' | 'client' | 'admin';
+const INVOICE_BASE: Record<InvoiceScope, string> = { company: '/api/company/billing/invoices', client: '/api/client/invoices', admin: '/api/admin/billing/invoices' };
+
+/** View popup, PDF download and "Email me" for one invoice. */
+export function InvoiceLink({ id, admin, scope }: { id: string; admin?: boolean; scope?: InvoiceScope }) {
+  const sc: InvoiceScope = scope ?? (admin ? 'admin' : 'company');
+  const base = `${INVOICE_BASE[sc]}/${id}`;
   const [inv, setInv] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   async function open() {
-    setBusy(true);
-    try { const r = await req(`${admin ? '/api/admin' : '/api/company'}/billing/invoices/${id}`); setInv(r.invoice); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
+    setBusy(true); setMsg(null);
+    try { const r = await req(base); setInv(r.invoice); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); } finally { setBusy(false); }
   }
+  async function email() {
+    setBusy(true); setMsg(null);
+    try { const r = await post(`${base}/email`); setMsg({ ok: true, text: `Sent to ${r.sentTo}` }); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); } finally { setBusy(false); }
+  }
+  const pct = (n: number) => `${Number(n ?? 0)}%`;
   return (
     <>
-      <button className="btn btn-ghost btn-sm" onClick={open} disabled={busy}>View</button>{err && <span className="small" style={{ color: 'var(--red)' }}> {err}</span>}
+      <span className="invoice-actions">
+        <button className="btn btn-ghost btn-sm" onClick={open} disabled={busy}>View</button>
+        <a className="btn btn-outline btn-sm" href={`${base}/pdf`} download>PDF</a>
+        {sc !== 'admin' && <button className="btn btn-ghost btn-sm" onClick={email} disabled={busy}>Email me</button>}
+      </span>
+      {msg && !inv && <span className="small" role="status" style={{ display: 'block', color: msg.ok ? 'var(--green)' : 'var(--red)' }}>{msg.text}</span>}
       {inv && (
         <div className="modal-backdrop" onClick={() => setInv(null)}>
-          <div className="modal invoice" onClick={(e) => e.stopPropagation()}>
+          <div className="modal invoice" role="dialog" aria-label={`Invoice ${inv.number}`} onClick={(e) => e.stopPropagation()}>
             <div className="invoice-head">
-              <div><div className="eyebrow">Invoice</div><h2 style={{ margin: 0 }}>{inv.number}</h2></div>
+              <div><div className="eyebrow">{inv.seller?.gstin ? 'Tax invoice' : 'Invoice'}</div><h2 style={{ margin: 0 }}>{inv.number}</h2></div>
               <button className="btn btn-ghost btn-sm" onClick={() => setInv(null)}>Close</button>
             </div>
             <div className="invoice-meta">
               <div><span className="label">Issued</span>{formatDate(inv.issuedAt)}</div>
               <div><span className="label">Paid</span>{inv.paidAt ? formatDate(inv.paidAt, true) : '—'}</div>
+              <div><span className="label">From</span>{inv.seller?.name}{inv.seller?.gstin && <><br /><span className="small muted">GSTIN {inv.seller.gstin}</span></>}</div>
+              <div><span className="label">Billed to</span>{inv.billedTo?.name ?? ''}<br /><span className="small muted">{inv.billedTo?.gstin ? `GSTIN ${inv.billedTo.gstin}` : inv.billedTo?.email ?? ''}</span></div>
+              <div><span className="label">Place of supply</span>{inv.placeOfSupply || '—'}</div>
               <div><span className="label">Payment reference</span>{inv.paymentId ?? '—'}</div>
-              <div><span className="label">Billed to</span>{inv.billedTo?.name ?? ''}<br /><span className="small muted">{inv.billedTo?.email ?? ''}</span></div>
             </div>
-            <table className="table">
-              <thead><tr><th>Item</th><th>Qty</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
+            <div className="table-wrap"><table className="table">
+              <thead><tr><th>Item</th><th>SAC</th><th>Qty</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
               <tbody>
                 {(inv.lines ?? []).map((l: any, i: number) => (
-                  <tr key={i}><td>{l.description}</td><td>{l.quantity}</td><td style={{ textAlign: 'right' }}>{formatINR(l.totalPaise)}</td></tr>
+                  <tr key={i}><td>{l.description}</td><td>{inv.sacCode}</td><td>{l.quantity}</td><td style={{ textAlign: 'right' }}>{formatINR(l.totalPaise)}</td></tr>
                 ))}
-                {inv.taxPaise ? <tr><td colSpan={2}>GST</td><td style={{ textAlign: 'right' }}>{formatINR(inv.taxPaise)}</td></tr> : null}
-                <tr><td colSpan={2}><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{formatINR(inv.amountPaise)}</strong></td></tr>
+                <tr><td colSpan={3}>Taxable value</td><td style={{ textAlign: 'right' }}>{formatINR(inv.subtotalPaise)}</td></tr>
+                {inv.supply === 'intra' ? (
+                  <>
+                    <tr><td colSpan={3}>CGST {pct(inv.gstPercent / 2)}</td><td style={{ textAlign: 'right' }}>{formatINR(inv.cgstPaise)}</td></tr>
+                    <tr><td colSpan={3}>SGST {pct(inv.gstPercent / 2)}</td><td style={{ textAlign: 'right' }}>{formatINR(inv.sgstPaise)}</td></tr>
+                  </>
+                ) : <tr><td colSpan={3}>IGST {pct(inv.gstPercent)}</td><td style={{ textAlign: 'right' }}>{formatINR(inv.igstPaise)}</td></tr>}
+                <tr><td colSpan={3}><strong>Total paid</strong></td><td style={{ textAlign: 'right' }}><strong>{formatINR(inv.amountPaise)}</strong></td></tr>
               </tbody>
-            </table>
-            <div style={{ marginTop: 16, display: 'flex', gap: 8 }}><button className="btn btn-outline btn-sm" onClick={() => window.print()}>Print / save as PDF</button></div>
+            </table></div>
+            {msg && <div className={msg.ok ? 'form-success' : 'form-error'} style={{ marginTop: 12 }}>{msg.text}</div>}
+            <div className="invoice-actions" style={{ marginTop: 16 }}>
+              <a className="btn btn-primary btn-sm" href={`${base}/pdf`} download>Download PDF</a>
+              {sc !== 'admin' && <button className="btn btn-outline btn-sm" onClick={email} disabled={busy}>{busy ? 'Sending…' : 'Email me the PDF'}</button>}
+            </div>
           </div>
         </div>
       )}

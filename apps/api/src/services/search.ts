@@ -156,6 +156,8 @@ export interface SearchOptions {
   engagement?: 'full-time' | 'part-time';
   /** Only developers listed after this time (used by saved-search alerts). */
   listedSince?: Date | string;
+  /** Only developers employed by these companies (city and state pages). */
+  companyIds?: string[];
   /** Record search appearances for company analytics. Default true. */
   track?: boolean;
 }
@@ -201,6 +203,10 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     params.push(opts.engagement);
     where.push(`(d.engagement = 'both' OR d.engagement = $${params.length})`);
   }
+  if (opts.companyIds) {
+    params.push(opts.companyIds);
+    where.push(`d.company_id = ANY($${params.length}::uuid[])`);
+  }
   if (opts.listedSince) {
     params.push(opts.listedSince);
     where.push(`COALESCE(d.listed_at, d.created_at) > $${params.length}`);
@@ -228,8 +234,9 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
   return { total: scored.length, results };
 }
 
-export async function logSearch(kind: string, query: string | null, count: number) {
-  await q('INSERT INTO search_log(kind, query, result_count) VALUES ($1,$2,$3)', [kind, query?.slice(0, 300) ?? null, count]).catch(() => undefined);
+export async function logSearch(kind: string, query: string | null, count: number, extra: { skillIds?: number[]; clientUserId?: string | null } = {}) {
+  const skillIds = [...new Set(extra.skillIds ?? [])].slice(0, 20);
+  await q('INSERT INTO search_log(kind, query, result_count, skill_ids, client_user_id) VALUES ($1,$2,$3,$4,$5)', [kind, query?.slice(0, 300) ?? null, count, skillIds, extra.clientUserId ?? null]).catch(() => undefined);
 }
 
 export { allSkills };

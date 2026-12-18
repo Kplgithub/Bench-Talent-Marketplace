@@ -14,6 +14,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const c = dash.counts;
   const nav = [
     { href: '/admin', label: 'Dashboard', exact: true, icon: 'dashboard', group: 'Overview' },
+    can('reports') && { href: '/admin/analytics', label: 'Leads & demand', icon: 'chart', group: 'Overview' },
     can('reports') && { href: '/admin/reports', label: 'Reports', icon: 'chart', group: 'Overview' },
     can('companies') && { href: '/admin/companies', label: 'Companies', count: c.pending_companies, icon: 'building', group: 'Marketplace' },
     can('developers') && { href: '/admin/developers', label: 'Developers', icon: 'code', group: 'Marketplace' },
