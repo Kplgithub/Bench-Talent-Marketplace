@@ -1107,7 +1107,7 @@ test('replacement guarantee: no offer within 48 hours means the next hire anywhe
   await pay(a.client, o.body.order);
   const claim = await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) });
   assert.equal(claim.status, 201);
-  const b = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Neha Gupta');
+  const b = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Suresh Babu');
   assert.ok((await call(`/api/client/hire/${b.devId}`, { cookie: b.client })).body.totalPaise > 0, 'still charged while the company has time');
   await q(`UPDATE replacement_requests SET created_at = now() - interval '49 hours' WHERE id=$1`, [claim.body.claim.id]);
   const list = await call('/api/company/replacements', { cookie: a.company });
