@@ -21,7 +21,6 @@ test('admin ticks which companies show on the homepage logo strip', async ({ pag
   await box.check();
   await expect(box).toBeChecked();
   expect((await saved).ok()).toBeTruthy();
-  expect((await saved).ok()).toBeTruthy();
   await page.goto(ADMIN + '/admin/companies?homepage=1');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText('Nimbus Softworks');
