@@ -62,11 +62,15 @@ companyRouter.get('/me', async (req, res) => {
     one(`SELECT COUNT(*) FILTER (WHERE status='listed') AS listed, COUNT(*) FILTER (WHERE status='hired') AS hired, COUNT(*) FILTER (WHERE status IN ('draft','hidden')) AS unlisted FROM developers WHERE company_id=$1 AND status<>'removed'`, [id]),
     one(`SELECT COUNT(*) AS n FROM threads t WHERE t.company_id=$1 AND t.last_message_at > COALESCE(t.company_last_read_at, 'epoch') AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.sender_side='client' AND m.created_at > COALESCE(t.company_last_read_at,'epoch'))`, [id]),
   ]);
-  const [openOffers, openReqs] = await Promise.all([
+  const [openOffers, openReqs, ev, sl] = await Promise.all([
     one(`SELECT COUNT(*) AS n FROM offers WHERE company_id=$1 AND status='sent'`, [id]),
     one(`SELECT COUNT(*) AS n FROM requirements r WHERE r.status='open' AND EXISTS (SELECT 1 FROM developers d WHERE d.company_id=$1 AND d.status='listed' AND d.skill_ids && r.skill_ids) AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.requirement_id=r.id AND p.company_id=$1)`, [id]),
+    // Dashboard numbers for the last 30 days.
+    one(`SELECT COUNT(*) FILTER (WHERE kind='profile_view') AS views, COUNT(*) FILTER (WHERE kind='search_appearance') AS matches FROM company_events WHERE company_id=$1 AND created_at > now() - interval '30 days'`, [id]),
+    one(`SELECT COUNT(*) FILTER (WHERE s.created_at > now() - interval '30 days') AS recent, COUNT(*) AS total FROM shortlists s JOIN developers d ON d.id=s.developer_id WHERE d.company_id=$1`, [id]),
   ]);
-  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, pendingRequests: Number((await one(`SELECT COUNT(*) AS n FROM detail_requests WHERE company_id=$1 AND status='pending'`, [id]))?.n ?? 0), unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), memberRole: req.user!.companyRole ?? 'owner' });
+  const stats30 = { profileViews: Number(ev?.views ?? 0), searchMatches: Number(ev?.matches ?? 0), shortlisted: Number(sl?.recent ?? 0), shortlistedTotal: Number(sl?.total ?? 0) };
+  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, pendingRequests: Number((await one(`SELECT COUNT(*) AS n FROM detail_requests WHERE company_id=$1 AND status='pending'`, [id]))?.n ?? 0), unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), stats30, memberRole: req.user!.companyRole ?? 'owner' });
 });
 
 const profileSchema = z.object({
