@@ -202,7 +202,7 @@ export const SKILLS: SkillSeed[] = [
 
 
 /** Short landing copy for the remaining technology pages; the shared sections come from buildLanding. */
-function lite(name: string, synonyms: string[], role: string, what: string, uses: string[], look: string[], related: string[], popular = false): SkillSeed {
+export function lite(name: string, synonyms: string[], role: string, what: string, uses: string[], look: string[], related: string[], popular = false): SkillSeed {
   return {
     name, synonyms, popular,
     landing: {

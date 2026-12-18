@@ -52,6 +52,8 @@ export const config = {
   },
   chatEmailThrottleMinutes: Number(env('CHAT_EMAIL_THROTTLE_MINUTES', '15')),
   runJobs: env('RUN_JOBS', 'true') === 'true',
+  /** Optional free city database (DB-IP "IP to City Lite", .mmdb). Without it, visitor cities show as Unknown. */
+  geoipDbPath: process.env.GEOIP_DB_PATH || '',
 };
 
 export const paymentsMockMode = !config.razorpay.keyId || !config.razorpay.keySecret;

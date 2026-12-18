@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { io, type Socket } from 'socket.io-client';
+import { getSocket } from '@/lib/socket';
 import { Icon } from './ui';
 import { ApiError, errorMessage, post, req } from '@/lib/client';
 import { startCheckout } from './checkout';
@@ -19,14 +19,6 @@ export interface Interview { id?: string; scheduledAt: string; durationMinutes?:
 export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number }
 export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; deal?: Deal; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
 
-let socket: Socket | null = null;
-function getSocket() {
-  if (!socket) {
-    const url = process.env.NEXT_PUBLIC_SOCKET_URL || (process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.startsWith('http') ? process.env.NEXT_PUBLIC_API_URL : undefined);
-    socket = io(url, { withCredentials: true, path: '/socket.io', transports: ['websocket', 'polling'] });
-  }
-  return socket;
-}
 
 export function ThreadList({ threads, active, base, side }: { threads: ThreadSummary[]; active?: string; base: string; side: 'client' | 'company' }) {
   if (threads.length === 0) return <div className="empty" style={{ padding: 24 }}><h3>No conversations yet</h3></div>;

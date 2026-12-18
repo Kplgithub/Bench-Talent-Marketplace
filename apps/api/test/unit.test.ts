@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { maskContactDetails, formatINR, slugify } from '@benchhire/shared';
+import { maskContactDetails, formatINR, slugify, isValidGstin, isValidCin, normalizeRegNumber } from '@benchhire/shared';
 import { extractYears, extractRole, roleFit, experienceFit, skillFit } from '../src/services/search';
 import { devForVisitor, devForClient } from '../src/services/developers';
 import { strengthScore } from '../src/services/company';
@@ -76,6 +76,32 @@ test('chat guard catches phone numbers, emails, links and handles in any form, b
   for (const ok of ['We can start on 12 Jan with 2 developers for 3 months at 150000', 'Is the developer available for 6 months?', 'I have 5 years in React and 3 in Node', 'Budget is 1,50,000 per month', 'Interview on 2027-01-05 at 10:30?']) {
     assert.deepEqual(d(ok), [], ok);
   }
+});
+
+test('GST and CIN numbers are checked', () => {
+  assert.ok(isValidGstin('27AAPFU0939F1ZV'));
+  assert.ok(isValidGstin('27aaacb1234c1zf'));
+  assert.ok(!isValidGstin('27AAPFU0939F1ZA'), 'wrong check digit');
+  assert.ok(!isValidGstin('27AAPFU0939F1Z'));
+  assert.ok(isValidCin('U72200MH2015PTC123456'));
+  assert.ok(isValidCin('l17110mh1973plc019786'));
+  assert.ok(!isValidCin('U72200MH2015PTC12345'));
+  assert.equal(normalizeRegNumber(' u72200-mh2015 ptc123456 '), 'U72200MH2015PTC123456');
+});
+
+test('GST invoice maths and words', async () => {
+  const { gstBreakup, amountInWords } = await import('../src/services/invoice');
+  const { gstinStateCode } = await import('@benchhire/shared');
+  assert.deepEqual(gstBreakup(99900, 17982, '27', '27'), { gstPercent: 18, supply: 'intra', cgstPaise: 8991, sgstPaise: 8991, igstPaise: 0 });
+  assert.deepEqual(gstBreakup(99900, 17982, '27', '29'), { gstPercent: 18, supply: 'inter', cgstPaise: 0, sgstPaise: 0, igstPaise: 17982 });
+  assert.equal(gstBreakup(1001, 181, '07', '07').cgstPaise + gstBreakup(1001, 181, '07', '07').sgstPaise, 181, 'odd paise are not lost');
+  assert.equal(gstBreakup(99900, 17982, '27', '').supply, 'intra', 'buyer state unknown = seller state');
+  assert.equal(gstBreakup(99900, 17982, '', '29').supply, 'inter', 'seller state not set = IGST');
+  assert.equal(amountInWords(117882), 'Rupees One Thousand One Hundred Seventy Eight and Eighty Two Paise Only');
+  assert.equal(amountInWords(589882), 'Rupees Five Thousand Eight Hundred Ninety Eight and Eighty Two Paise Only');
+  assert.equal(amountInWords(1250000000), 'Rupees One Crore Twenty Five Lakh Only');
+  assert.equal(gstinStateCode('27ABCDE1234F1Z5'), '27');
+  assert.equal(gstinStateCode('27ABCDE1234F1Z'), null);
 });
 
 test('interview slots follow the developer time zone, skip other days and need two hours notice', async () => {

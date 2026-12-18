@@ -9,9 +9,15 @@ import { badRequest, forbidden, HttpError, notFound } from '../lib/errors';
 import { sendLater } from '../lib/email';
 import { recordEvent } from './events';
 import { getNotificationSettings, notifyLater, phoneOfCompany, phoneOfUser } from './notify';
+import { markGroupRead, notifyCompany, notifyUser } from './notifications';
 import { checkBooking, freeSlots, interviewSchema } from './interviews';
 
 let io: Server | null = null;
+
+/** Sends a live event to every open tab of one user. */
+export function emitToUser(userId: string, event: string, payload: unknown) {
+  io?.to(`user:${userId}`).emit(event, payload);
+}
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -90,6 +96,7 @@ export async function getMessages(user: SessionUser, threadId: string) {
   ]);
   const col = user.role === 'client' ? 'client_last_read_at' : 'company_last_read_at';
   await q(`UPDATE threads SET ${col}=now() WHERE id=$1`, [threadId]);
+  markGroupRead(user.id, `thread:${threadId}`).catch(() => undefined);
   io?.to(`thread:${threadId}`).emit('seen', { threadId, side: sideOf(user), at: new Date().toISOString() });
   return {
     thread: {
@@ -181,7 +188,27 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
   io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId });
   if (kind === 'interview') recordEvent(t.company_id, 'interview', t.developer_id, user.id);
   await notifyOtherSide(t, side, user.name, kind === 'interview' ? 'Interview scheduled' : body);
+  bellForMessage(t, side, user.name, kind === 'interview' ? 'Interview scheduled' : body);
   return shaped;
+}
+
+/**
+ * Bell (and browser push) for the other side of a chat. One entry per chat: new messages update it until it is read.
+ * The preview is the saved text, so blocked contact details never reach a notification. A client who has not been
+ * approved yet does not see the company person's name, same as in the chat.
+ */
+function bellForMessage(t: any, senderSide: 'client' | 'company', senderName: string, preview: string) {
+  (async () => {
+    const dev = await one('SELECT name FROM developers WHERE id=$1', [t.developer_id]);
+    const about = dev?.name ? `About ${dev.name}: ` : '';
+    const text = preview.length > 120 ? `${preview.slice(0, 117)}...` : preview;
+    if (senderSide === 'client') {
+      notifyCompany(t.company_id, { kind: 'chat_message', title: `New message from ${senderName}`, body: `${about}${text}`, url: `/company/inbox/${t.id}`, groupKey: `thread:${t.id}` });
+    } else {
+      const approved = await one(`SELECT 1 FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 AND status='approved'`, [t.client_user_id, t.developer_id]);
+      notifyUser(t.client_user_id, { kind: 'chat_message', title: `New message from ${approved ? senderName : 'the company'}`, body: `${about}${text}`, url: `/client/chats/${t.id}`, groupKey: `thread:${t.id}` });
+    }
+  })().catch((e) => console.error('[bell] chat', e));
 }
 
 /**
@@ -239,6 +266,7 @@ async function postSystemMessage(t: any, user: SessionUser, kind: 'offer' | 'sys
   await emitMessage(t, shaped);
   io?.to(`user:${t.client_user_id}`).emit('thread-activity', { threadId: t.id });
   io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId: t.id });
+  bellForMessage(t, side, user.name, body);
   return shaped;
 }
 
@@ -410,6 +438,7 @@ export function attachSocket(server: HttpServer) {
         const t = await threadFor(user, String(threadId));
         const col = user.role === 'client' ? 'client_last_read_at' : 'company_last_read_at';
         await q(`UPDATE threads SET ${col}=now() WHERE id=$1`, [t.id]);
+        markGroupRead(user.id, `thread:${t.id}`).catch(() => undefined);
         socket.to(`thread:${threadId}`).emit('seen', { threadId, side: sideOf(user), at: new Date().toISOString() });
       } catch { /* ignore */ }
     });

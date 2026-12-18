@@ -162,9 +162,9 @@ export async function seedTestAccounts() {
   const ownerId: string = owner!.id;
   const co = await one(
     `INSERT INTO companies(owner_user_id, name, slug, contact_person, work_email, linkedin_url, about, website, location, team_size, technologies, years_in_business, founded_year,
-                           status, verified, verification_status, approved_at, services, industries, created_at)
+                           status, verified, verification_status, approved_at, services, industries, created_at, gst_number, cin_number, verified_at)
      VALUES ($1,'Codevista Technologies',$2,'Sanjay Deshmukh',$3,'https://www.linkedin.com/company/codevista-technologies-example',$4,'https://codevista.example.com','Indore, Madhya Pradesh','51-200',$5,12,2014,
-             'approved', true, 'verified', now() - interval '110 days', $6, $7, now() - interval '120 days') RETURNING id`,
+             'approved', true, 'verified', now() - interval '110 days', $6, $7, now() - interval '120 days', '23AAJCC4821K1ZP', 'U72200MP2014PTC033512', now() - interval '100 days') RETURNING id`,
     [
       ownerId, slugify('Codevista Technologies'), TEST_COMPANY.email,
       'Codevista Technologies is a 140-person software company in Indore that builds web apps, mobile apps and cloud platforms for retail, healthcare and finance businesses. Since 2014 we have delivered more than 260 projects for clients in India, the UAE, the UK and the US. Our developers work in your time zone, join your stand-ups and use your tools from the first day.',
@@ -177,7 +177,7 @@ export async function seedTestAccounts() {
   await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'owner') ON CONFLICT DO NOTHING`, [cid, ownerId]);
   // A second team member, so the Team page has someone in it.
   const recruiter = await one(`INSERT INTO users(email, password_hash, role, name) VALUES ('meenal@codevista.example.com',$1,'company','Meenal Soni') ON CONFLICT (email) DO NOTHING RETURNING id`, [await hashPassword(TEST_COMPANY.password)]);
-  if (recruiter) await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING`, [cid, recruiter.id]);
+  if (recruiter) await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'hr') ON CONFLICT DO NOTHING`, [cid, recruiter.id]);
 
   const dev: Record<string, string> = {};
   for (const d of DEVS) {
