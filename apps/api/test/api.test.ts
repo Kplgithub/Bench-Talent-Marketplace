@@ -439,7 +439,7 @@ test('a company can pay to feature one developer, and pays a fee before verifica
   // Verification: upload is refused until paid.
   const co = await one(`SELECT id FROM companies WHERE work_email='priya@nimbus.example.com'`);
   await q(`UPDATE companies SET verification_paid_at=NULL WHERE id=$1`, [co!.id]);
-  const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'doc.pdf');
+  const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'doc.pdf'); form.append('gstNumber', '27AAACB1234C1ZF');
   const up = await fetch(base + '/api/company/verification', { method: 'POST', body: form, headers: { cookie } });
   assert.equal(up.status, 400);
   const vo = await call('/api/company/verification/order', { cookie, method: 'POST' });
@@ -448,6 +448,38 @@ test('a company can pay to feature one developer, and pays a fee before verifica
   assert.equal((await call('/api/payments/verify', { cookie, method: 'POST', body: JSON.stringify(vs.body) })).status, 200);
   assert.ok((await one(`SELECT verification_paid_at FROM companies WHERE id=$1`, [co!.id]))!.verification_paid_at);
   await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur }) });
+});
+
+test('company trust: GST and CIN go to the admin, the public page shows only what was checked', async () => {
+  const cookie = await login('priya@nimbus.example.com');
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const co = await one(`SELECT id, slug FROM companies WHERE work_email='priya@nimbus.example.com'`);
+  await q(`UPDATE companies SET verified=false, verified_at=NULL, verification_status='none', verification_paid_at=now(), gst_number=NULL, cin_number=NULL WHERE id=$1`, [co!.id]);
+  const send = (fields: Record<string, string>) => {
+    const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'gst.pdf');
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    return fetch(base + '/api/company/verification', { method: 'POST', body: form, headers: { cookie } });
+  };
+  assert.equal((await send({})).status, 400, 'a number is required');
+  assert.equal((await send({ gstNumber: '27AAACB1234C1Z5' })).status, 400, 'wrong GST check digit');
+  assert.equal((await send({ gstNumber: '27AAACB1234C1ZF', cinNumber: 'X123' })).status, 400, 'bad CIN');
+  assert.equal((await send({ gstNumber: '27 aaacb1234c1zf', cinNumber: 'u72200mh2015ptc123456' })).status, 200);
+  const me = await call('/api/company/me', { cookie });
+  assert.equal(me.body.company.verification.gstNumber, '27AAACB1234C1ZF');
+  const list = await call('/api/admin/verifications', { cookie: admin });
+  const row = list.body.companies.find((c: any) => c.id === co!.id);
+  assert.equal(row.verification.status, 'submitted');
+  assert.equal(row.verification.cinNumber, 'U72200MH2015PTC123456');
+  let pub = await call(`/api/public/companies/${co!.slug}`);
+  assert.equal(pub.body.company.trust, null, 'no trust block before approval');
+  assert.equal((await call(`/api/admin/companies/${co!.id}/verified`, { cookie: admin, method: 'POST', body: JSON.stringify({ verified: true }) })).status, 200);
+  pub = await call(`/api/public/companies/${co!.slug}`);
+  assert.equal(pub.body.company.verified, true);
+  assert.deepEqual({ ...pub.body.company.trust, verifiedAt: !!pub.body.company.trust.verifiedAt }, { gstChecked: true, cinChecked: true, documentChecked: true, verifiedAt: true });
+  const text = JSON.stringify(pub.body);
+  assert.ok(!text.includes('AAACB1234C') && !text.includes('PTC123456'), 'numbers never reach the public page');
+  const signedIn = JSON.stringify((await call(`/api/public/companies/${co!.slug}`, { cookie: await login('rahul@client.example.com') })).body);
+  assert.ok(!signedIn.includes('AAACB1234C'), 'not for signed-in clients either');
 });
 
 test('admins sign in only through the admin sign-in', async () => {

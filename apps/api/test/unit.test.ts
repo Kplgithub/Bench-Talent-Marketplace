@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { maskContactDetails, formatINR, slugify } from '@benchhire/shared';
+import { maskContactDetails, formatINR, slugify, isValidGstin, isValidCin, normalizeRegNumber } from '@benchhire/shared';
 import { extractYears, extractRole, roleFit, experienceFit, skillFit } from '../src/services/search';
 import { devForVisitor, devForClient } from '../src/services/developers';
 import { strengthScore } from '../src/services/company';
@@ -76,4 +76,15 @@ test('chat guard catches phone numbers, emails, links and handles in any form, b
   for (const ok of ['We can start on 12 Jan with 2 developers for 3 months at 150000', 'Is the developer available for 6 months?', 'I have 5 years in React and 3 in Node', 'Budget is 1,50,000 per month', 'Interview on 2027-01-05 at 10:30?']) {
     assert.deepEqual(d(ok), [], ok);
   }
+});
+
+test('GST and CIN numbers are checked', () => {
+  assert.ok(isValidGstin('27AAPFU0939F1ZV'));
+  assert.ok(isValidGstin('27aaacb1234c1zf'));
+  assert.ok(!isValidGstin('27AAPFU0939F1ZA'), 'wrong check digit');
+  assert.ok(!isValidGstin('27AAPFU0939F1Z'));
+  assert.ok(isValidCin('U72200MH2015PTC123456'));
+  assert.ok(isValidCin('l17110mh1973plc019786'));
+  assert.ok(!isValidCin('U72200MH2015PTC12345'));
+  assert.equal(normalizeRegNumber(' u72200-mh2015 ptc123456 '), 'U72200MH2015PTC123456');
 });

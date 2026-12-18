@@ -273,6 +273,8 @@ publicRouter.get('/companies/:slug', async (req, res) => {
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null,
     createdAt: c.created_at, featured: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()),
     ratingAvg: Number(c.rating_avg), reviewCount: Number(c.review_count),
+    // Only what was checked, never the numbers themselves.
+    trust: c.verified ? { gstChecked: !!c.gst_number, cinChecked: !!c.cin_number, documentChecked: !!c.verification_doc_key, verifiedAt: c.verified_at ?? null } : null,
   };
   if (!req.user) return res.json({ company, reviewBreakdown, requiresLogin: true });
   const [reviews, devs] = await Promise.all([
