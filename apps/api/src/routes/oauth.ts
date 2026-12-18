@@ -90,6 +90,7 @@ oauthRouter.get('/:provider/callback', async (req, res) => {
     if (!prof.email || !prof.verified) return back(res, '/login', 'oauth_no_email');
     let u = await one(`SELECT u.*, c.id AS company_id FROM users u LEFT JOIN company_members cm ON cm.user_id=u.id LEFT JOIN companies c ON c.id=cm.company_id WHERE u.email=$1 OR (u.auth_provider=$2 AND u.provider_id=$3)`, [prof.email, provider, prof.id]);
     if (u && u.status !== 'active') return back(res, '/login', 'suspended');
+    if (u && u.role === 'admin') return back(res, '/login', 'oauth_failed');
     if (!u) {
       if (st.role === 'company') return back(res, `/signup/company?email=${encodeURIComponent(prof.email)}&name=${encodeURIComponent(prof.name)}`, 'company_needs_details');
       u = await tx(async (c) => {

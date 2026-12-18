@@ -43,7 +43,13 @@ export function setSessionCookie(res: Response, token: string) {
   });
 }
 
+/** The admin cookie has no domain, so it stays on the admin address only. */
+export function setAdminCookie(res: Response, token: string) {
+  res.cookie(config.adminCookieName, token, { httpOnly: true, secure: config.cookieSecure, sameSite: 'strict', path: '/', maxAge: 12 * 3600 * 1000 });
+}
+
 export function clearSessionCookie(res: Response) {
+  res.clearCookie(config.adminCookieName, { path: '/' });
   res.clearCookie(config.cookieName, { path: '/', domain: config.cookieDomain });
 }
 
@@ -75,8 +81,15 @@ export function readToken(raw: string | undefined): { sub: string; role: Role } 
 
 /** Attaches req.user when a valid session cookie is present. Never rejects. */
 export async function sessionMiddleware(req: Request, _res: Response, next: NextFunction) {
+  // An admin cookie (admin address only) wins; it is accepted only for admin accounts.
+  const a = readToken(req.cookies?.[config.adminCookieName]);
+  if (a && a.role === 'admin') {
+    const u = await loadUser(a.sub);
+    if (u && u.role === 'admin') { req.user = u; return next(); }
+  }
   const t = readToken(req.cookies?.[config.cookieName]);
-  if (t) req.user = (await loadUser(t.sub)) ?? undefined;
+  // Admin accounts never get a website session; ignore one if it exists from before.
+  if (t && t.role !== 'admin') req.user = (await loadUser(t.sub)) ?? undefined;
   next();
 }
 

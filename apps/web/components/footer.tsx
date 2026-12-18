@@ -77,7 +77,7 @@ export function Footer({ info }: { info: SiteInfo }) {
               {footer.columns.map((col) => (
                 <div key={col.title}>
                   <h2>{col.title}</h2>
-                  <ul>{col.links.filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+                  <ul>{withRefund(col).filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
                 </div>
               ))}
             </div>
@@ -105,4 +105,13 @@ export function Footer({ info }: { info: SiteInfo }) {
       </div>
     </footer>
   );
+}
+
+/** Footer text saved in Admin before the Refund Policy existed has no link to it; add it to the Legal column. */
+function withRefund(col: { title: string; links: { label: string; href: string }[] }) {
+  if (col.title !== 'Legal' || col.links.some((l) => l.href === '/refund-policy')) return col.links;
+  const i = col.links.findIndex((l) => l.href === '/terms');
+  const links = [...col.links];
+  links.splice(i >= 0 ? i + 1 : links.length, 0, { label: 'Refund Policy', href: '/refund-policy' });
+  return links;
 }

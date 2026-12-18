@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
-import { expectNoAiWord, login } from './helpers';
+import { expectNoAiWord, login, ADMIN } from './helpers';
 
 const DIR = process.env.SHOT_DIR || 'e2e/screenshots';
 fs.mkdirSync(DIR, { recursive: true });
@@ -59,7 +59,7 @@ test('mobile: company developers and billing', async ({ page }) => {
 test('mobile: admin dashboard and skills', async ({ page }) => {
   await login(page, 'admin', '/admin');
   await shot(page, '08-admin-dashboard-mobile');
-  await page.goto('/admin/skills');
+  await page.goto(ADMIN + '/admin/skills');
   await shot(page, '09-admin-skills-mobile');
 });
 

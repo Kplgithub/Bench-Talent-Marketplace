@@ -60,6 +60,55 @@ adminRouter.get('/dashboard', async (_req, res) => {
   res.json({ counts: out, recentSignups: recent.map((r) => ({ id: r.id, name: r.name, email: r.email, role: r.role, createdAt: r.created_at, companyName: r.company_name, companyStatus: r.company_status })) });
 });
 
+/** Chart data for the dashboard: last 30 days by day, last 12 months by month. */
+adminRouter.get('/dashboard/charts', async (_req, res) => {
+  const days = `(SELECT generate_series((now() AT TIME ZONE 'Asia/Kolkata')::date - 29, (now() AT TIME ZONE 'Asia/Kolkata')::date, interval '1 day')::date AS d) days`;
+  const dayOf = (col: string) => `(${col} AT TIME ZONE 'Asia/Kolkata')::date`;
+  const [signups, searches, money, companyStatus, devStatus, topSearches, growth, recentPayments, todo] = await Promise.all([
+    q(`SELECT d AS day,
+              (SELECT COUNT(*) FROM companies WHERE ${dayOf('created_at')}=d) AS companies,
+              (SELECT COUNT(*) FROM developers WHERE ${dayOf('created_at')}=d) AS developers,
+              (SELECT COUNT(*) FROM users WHERE role='client' AND ${dayOf('created_at')}=d) AS clients
+         FROM ${days} ORDER BY d`),
+    q(`SELECT d AS day, (SELECT COUNT(*) FROM search_log WHERE ${dayOf('created_at')}=d) AS searches FROM ${days} ORDER BY d`),
+    q(`SELECT m AS month,
+              (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment' AND date_trunc('month', created_at AT TIME ZONE 'Asia/Kolkata')=m) AS payments,
+              (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund' AND date_trunc('month', created_at AT TIME ZONE 'Asia/Kolkata')=m) AS refunds
+         FROM generate_series(date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') - interval '11 months', date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata'), interval '1 month') AS m ORDER BY m`),
+    q(`SELECT status, COUNT(*) AS n FROM companies GROUP BY status`),
+    q(`SELECT status, COUNT(*) AS n FROM developers WHERE status<>'removed' GROUP BY status`),
+    q(`SELECT lower(trim(query)) AS query, COUNT(*) AS n FROM search_log WHERE created_at > now() - interval '30 days' AND trim(coalesce(query,''))<>'' GROUP BY 1 ORDER BY n DESC, 1 LIMIT 8`),
+    one(`SELECT
+        (SELECT COUNT(*) FROM companies WHERE created_at > now() - interval '30 days') AS companies_30, (SELECT COUNT(*) FROM companies WHERE created_at BETWEEN now() - interval '60 days' AND now() - interval '30 days') AS companies_prev,
+        (SELECT COUNT(*) FROM developers WHERE created_at > now() - interval '30 days') AS developers_30, (SELECT COUNT(*) FROM developers WHERE created_at BETWEEN now() - interval '60 days' AND now() - interval '30 days') AS developers_prev,
+        (SELECT COUNT(*) FROM users WHERE role='client' AND created_at > now() - interval '30 days') AS clients_30, (SELECT COUNT(*) FROM users WHERE role='client' AND created_at BETWEEN now() - interval '60 days' AND now() - interval '30 days') AS clients_prev,
+        (SELECT COUNT(*) FROM threads WHERE created_at > now() - interval '30 days') AS chats_30, (SELECT COUNT(*) FROM threads WHERE created_at BETWEEN now() - interval '60 days' AND now() - interval '30 days') AS chats_prev,
+        (SELECT COUNT(*) FROM search_log WHERE created_at > now() - interval '30 days') AS searches_30, (SELECT COUNT(*) FROM search_log WHERE created_at BETWEEN now() - interval '60 days' AND now() - interval '30 days') AS searches_prev,
+        (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment' AND created_at > now() - interval '30 days') AS revenue_30, (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment' AND created_at BETWEEN now() - interval '60 days' AND now() - interval '30 days') AS revenue_prev`),
+    q(`SELECT o.id, o.amount_paise, o.slots, o.status, COALESCE(o.paid_at, o.created_at) AS at, c.id AS company_id, c.name AS company_name FROM orders o JOIN companies c ON c.id=o.company_id ORDER BY COALESCE(o.paid_at, o.created_at) DESC LIMIT 6`),
+    q(`(SELECT 'company' AS kind, id::text AS id, name AS title, created_at AS at FROM companies WHERE status='pending' ORDER BY created_at LIMIT 5)
+       UNION ALL (SELECT 'verification', id::text, name, created_at FROM companies WHERE verification_status='submitted' ORDER BY created_at LIMIT 5)
+       UNION ALL (SELECT 'review_site', s.id::text, c.name || ' · ' || s.platform, s.submitted_at FROM company_review_sources s JOIN companies c ON c.id=s.company_id WHERE s.status='pending' ORDER BY s.submitted_at LIMIT 5)
+       UNION ALL (SELECT 'review', r.id::text, c.name || ' · ' || r.rating || '★', r.created_at FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.status='pending' ORDER BY r.created_at LIMIT 5)
+       UNION ALL (SELECT 'refund', id::text, 'Refund ' || id::text, created_at FROM refunds WHERE status='failed' ORDER BY created_at LIMIT 5)`),
+  ]);
+  const n = (v: unknown) => Number(v ?? 0);
+  const iso = (d: any) => (d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : String(d).slice(0, 10));
+  const g = growth ?? {};
+  const pair = (k: string) => ({ last30: n(g[`${k}_30`]), prev30: n(g[`${k}_prev`]) });
+  res.json({
+    signups: signups.map((r) => ({ day: iso(r.day), companies: n(r.companies), developers: n(r.developers), clients: n(r.clients) })),
+    searches: searches.map((r) => ({ day: iso(r.day), searches: n(r.searches) })),
+    money: money.map((r) => ({ month: iso(r.month).slice(0, 7), payments: n(r.payments), refunds: n(r.refunds) })),
+    companyStatus: Object.fromEntries(companyStatus.map((r) => [r.status, n(r.n)])),
+    developerStatus: Object.fromEntries(devStatus.map((r) => [r.status, n(r.n)])),
+    topSearches: topSearches.map((r) => ({ query: r.query, count: n(r.n) })),
+    growth: { companies: pair('companies'), developers: pair('developers'), clients: pair('clients'), chats: pair('chats'), searches: pair('searches'), revenue: pair('revenue') },
+    recentPayments: recentPayments.map((r) => ({ id: r.id, amountPaise: n(r.amount_paise), slots: n(r.slots), status: r.status, at: r.at, companyId: r.company_id, companyName: r.company_name })),
+    todo: todo.map((r) => ({ kind: r.kind, id: r.id, title: r.title, at: r.at })),
+  });
+});
+
 /* ---------------- Companies ---------------- */
 
 adminRouter.get('/companies', requireAdmin('companies'), async (req, res) => {
@@ -116,7 +165,24 @@ adminRouter.get('/companies/:id', requireAdmin('companies'), async (req, res) =>
     one(`SELECT COUNT(*) FILTER (WHERE status='available') AS available, COUNT(*) FILTER (WHERE status='active') AS active, COUNT(*) AS total FROM slots WHERE company_id=$1`, [c.id]),
     q(`SELECT o.id, o.slots, o.amount_paise, o.status, o.paid_at, o.created_at, i.number AS invoice_number FROM orders o LEFT JOIN invoices i ON i.order_id=o.id WHERE o.company_id=$1 ORDER BY o.created_at DESC LIMIT 50`, [c.id]),
   ]);
-  res.json({ company: adminCompany(c), developers: devs.map(devForOwner), slots: { available: Number(slots?.available ?? 0), active: Number(slots?.active ?? 0), total: Number(slots?.total ?? 0) }, payments: payments.map((p) => ({ id: p.id, slots: p.slots, amountPaise: p.amount_paise, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNumber: p.invoice_number })) });
+  const [sources, reviews, chats, activity, owner] = await Promise.all([
+    q(`SELECT * FROM company_review_sources WHERE company_id=$1 ORDER BY platform`, [c.id]),
+    q(`SELECT r.id, r.rating, r.title, r.status, r.created_at, u.name AS client_name FROM reviews r JOIN users u ON u.id=r.client_user_id WHERE r.company_id=$1 ORDER BY r.created_at DESC LIMIT 20`, [c.id]),
+    q(`SELECT t.id, t.status, t.reported, t.created_at, t.last_message_at, t.client_messages, t.company_messages, u.name AS client_name, d.name AS developer_name
+         FROM threads t JOIN users u ON u.id=t.client_user_id LEFT JOIN developers d ON d.id=t.developer_id WHERE t.company_id=$1 ORDER BY COALESCE(t.last_message_at, t.created_at) DESC LIMIT 20`, [c.id]),
+    one(`SELECT COUNT(*) FILTER (WHERE kind='search_appearance') AS appearances, COUNT(*) FILTER (WHERE kind='search_appearance' AND created_at > now() - interval '30 days') AS appearances_30,
+            (SELECT COUNT(*) FROM threads WHERE company_id=$1) AS chats, (SELECT COUNT(*) FROM detail_requests WHERE company_id=$1) AS detail_requests,
+            (SELECT COUNT(*) FROM shortlists s JOIN developers d ON d.id=s.developer_id WHERE d.company_id=$1) AS shortlisted
+       FROM company_events WHERE company_id=$1`, [c.id]),
+    one(`SELECT last_login_at, created_at, status FROM users WHERE id=$1`, [c.owner_user_id]),
+  ]);
+  res.json({
+    owner: { lastLoginAt: owner?.last_login_at ?? null, status: owner?.status ?? null },
+    activity: { appearances: Number(activity?.appearances ?? 0), appearances30: Number(activity?.appearances_30 ?? 0), chats: Number(activity?.chats ?? 0), detailRequests: Number(activity?.detail_requests ?? 0), shortlisted: Number(activity?.shortlisted ?? 0) },
+    reviewSources: sources.map(serializeSource),
+    reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, title: r.title, status: r.status, createdAt: r.created_at, clientName: r.client_name })),
+    chats: chats.map((t) => ({ id: t.id, status: t.status, reported: t.reported, createdAt: t.created_at, lastMessageAt: t.last_message_at, messages: Number(t.client_messages ?? 0) + Number(t.company_messages ?? 0), clientName: t.client_name, developerName: t.developer_name })),
+    company: adminCompany(c), developers: devs.map(devForOwner), slots: { available: Number(slots?.available ?? 0), active: Number(slots?.active ?? 0), total: Number(slots?.total ?? 0) }, payments: payments.map((p) => ({ id: p.id, slots: p.slots, amountPaise: p.amount_paise, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNumber: p.invoice_number })) });
 });
 
 adminRouter.post('/companies/:id/status', requireAdmin('companies'), async (req, res) => {
@@ -198,6 +264,7 @@ adminRouter.get('/developers', requireAdmin('developers'), async (req, res) => {
   const dupes = req.query.duplicates === '1';
   const params: unknown[] = [];
   let where = `d.status<>'removed'`;
+  if (typeof req.query.status === 'string' && ['listed', 'hidden', 'draft', 'hired'].includes(req.query.status)) { params.push(req.query.status); where += ` AND d.status=$${params.length}`; }
   if (search) { params.push(search); where += ` AND (d.name ILIKE $${params.length} OR d.peid ILIKE $${params.length} OR d.platform_id ILIKE $${params.length} OR d.email ILIKE $${params.length} OR c.name ILIKE $${params.length})`; }
   if (dupes) where += ` AND (d.email IN (SELECT email FROM developers WHERE email IS NOT NULL AND status<>'removed' GROUP BY email HAVING COUNT(*)>1) OR lower(d.name) IN (SELECT lower(name) FROM developers WHERE status<>'removed' GROUP BY lower(name) HAVING COUNT(*)>1))`;
   const rows = await q(
@@ -207,6 +274,27 @@ adminRouter.get('/developers', requireAdmin('developers'), async (req, res) => {
     params,
   );
   res.json({ total: Number(rows[0]?.total ?? 0), developers: rows.map((d) => ({ ...devForOwner(d), companyName: d.company_name, companySlug: d.company_slug, companyId: d.company_id })) });
+});
+
+adminRouter.get('/developers/:id', requireAdmin('developers'), async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const d = await one(
+    `SELECT d.*, c.name AS company_name, c.id AS company_id, c.slug AS company_slug, c.status AS company_status, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at
+       FROM developers d JOIN companies c ON c.id=d.company_id LEFT JOIN slots s ON s.developer_id=d.id AND s.status='active' WHERE d.id=$1`, [id]);
+  if (!d) throw notFound();
+  const [stats, chats, requests] = await Promise.all([
+    one(`SELECT (SELECT COUNT(*) FROM threads WHERE developer_id=$1) AS chats, (SELECT COUNT(*) FROM shortlists WHERE developer_id=$1) AS shortlisted,
+                (SELECT COUNT(*) FROM detail_requests WHERE developer_id=$1) AS detail_requests, (SELECT COUNT(*) FROM offers o JOIN threads t ON t.id=o.thread_id WHERE t.developer_id=$1) AS offers`, [id]).catch(() => one(`SELECT (SELECT COUNT(*) FROM threads WHERE developer_id=$1) AS chats, (SELECT COUNT(*) FROM shortlists WHERE developer_id=$1) AS shortlisted, (SELECT COUNT(*) FROM detail_requests WHERE developer_id=$1) AS detail_requests, 0 AS offers`, [id])),
+    q(`SELECT t.id, t.status, t.reported, t.created_at, t.last_message_at, t.client_messages, t.company_messages, u.name AS client_name FROM threads t JOIN users u ON u.id=t.client_user_id WHERE t.developer_id=$1 ORDER BY COALESCE(t.last_message_at, t.created_at) DESC LIMIT 20`, [id]),
+    q(`SELECT r.id, r.status, r.created_at, r.decided_at, u.name AS client_name FROM detail_requests r JOIN users u ON u.id=r.client_user_id WHERE r.developer_id=$1 ORDER BY r.created_at DESC LIMIT 20`, [id]),
+  ]);
+  res.json({
+    developer: { ...devForOwner(d), companyId: d.company_id, companyName: d.company_name, companySlug: d.company_slug, companyStatus: d.company_status, engagement: d.engagement },
+    stats: { chats: Number(stats?.chats ?? 0), shortlisted: Number(stats?.shortlisted ?? 0), detailRequests: Number(stats?.detail_requests ?? 0), offers: Number(stats?.offers ?? 0) },
+    chats: chats.map((t) => ({ id: t.id, status: t.status, reported: t.reported, createdAt: t.created_at, lastMessageAt: t.last_message_at, messages: Number(t.client_messages ?? 0) + Number(t.company_messages ?? 0), clientName: t.client_name })),
+    detailRequests: requests.map((r) => ({ id: r.id, status: r.status, createdAt: r.created_at, decidedAt: r.decided_at, clientName: r.client_name })),
+  });
 });
 
 adminRouter.post('/developers/:id/status', requireAdmin('developers'), async (req, res) => {
@@ -243,6 +331,7 @@ adminRouter.get('/clients', requireAdmin('clients'), async (req, res) => {
   const search = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
   const params: unknown[] = [];
   let where = `u.role='client'`;
+  if (req.query.status === 'active' || req.query.status === 'suspended') { params.push(req.query.status); where += ` AND u.status=$${params.length}`; }
   if (search) { params.push(search); where += ` AND (u.name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR cl.company_name ILIKE $${params.length})`; }
   const rows = await q(
     `SELECT u.id, u.name, u.email, u.status, u.created_at, u.last_login_at, cl.company_name,
@@ -251,6 +340,29 @@ adminRouter.get('/clients', requireAdmin('clients'), async (req, res) => {
     params,
   );
   res.json({ total: Number(rows[0]?.total ?? 0), clients: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, status: r.status, companyName: r.company_name, createdAt: r.created_at, lastLoginAt: r.last_login_at, threads: Number(r.threads), shortlisted: Number(r.shortlisted) })) });
+});
+
+adminRouter.get('/clients/:id', requireAdmin('clients'), async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const u = await one(`SELECT u.id, u.name, u.email, u.status, u.created_at, u.last_login_at, u.auth_provider, cl.company_name FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE u.id=$1 AND u.role='client'`, [id]);
+  if (!u) throw notFound();
+  const [chats, shortlist, requirements, reviews, searches] = await Promise.all([
+    q(`SELECT t.id, t.status, t.reported, t.created_at, t.last_message_at, t.client_messages, t.company_messages, c.id AS company_id, c.name AS company_name, d.name AS developer_name
+         FROM threads t JOIN companies c ON c.id=t.company_id LEFT JOIN developers d ON d.id=t.developer_id WHERE t.client_user_id=$1 ORDER BY COALESCE(t.last_message_at, t.created_at) DESC LIMIT 30`, [id]),
+    q(`SELECT d.id, d.name, d.role_title, c.name AS company_name, s.created_at FROM shortlists s JOIN developers d ON d.id=s.developer_id JOIN companies c ON c.id=d.company_id WHERE s.client_user_id=$1 ORDER BY s.created_at DESC LIMIT 30`, [id]),
+    q(`SELECT id, title, status, created_at FROM requirements WHERE client_user_id=$1 ORDER BY created_at DESC LIMIT 20`, [id]),
+    q(`SELECT r.id, r.rating, r.title, r.status, r.created_at, c.name AS company_name FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.client_user_id=$1 ORDER BY r.created_at DESC LIMIT 20`, [id]),
+    one(`SELECT (SELECT COUNT(*) FROM detail_requests WHERE client_user_id=$1) AS detail_requests, (SELECT COUNT(*) FROM client_hires WHERE client_user_id=$1) AS hires`, [id]).catch(() => ({ detail_requests: 0, hires: 0 })),
+  ]);
+  res.json({
+    client: { id: u.id, name: u.name, email: u.email, status: u.status, companyName: u.company_name, createdAt: u.created_at, lastLoginAt: u.last_login_at, signIn: u.auth_provider ?? 'email' },
+    stats: { chats: chats.length, shortlisted: shortlist.length, requirements: requirements.length, reviews: reviews.length, detailRequests: Number(searches?.detail_requests ?? 0), hires: Number(searches?.hires ?? 0) },
+    chats: chats.map((t) => ({ id: t.id, status: t.status, reported: t.reported, createdAt: t.created_at, lastMessageAt: t.last_message_at, messages: Number(t.client_messages ?? 0) + Number(t.company_messages ?? 0), companyId: t.company_id, companyName: t.company_name, developerName: t.developer_name })),
+    shortlist: shortlist.map((d) => ({ id: d.id, name: d.name, roleTitle: d.role_title, companyName: d.company_name, createdAt: d.created_at })),
+    requirements: requirements.map((r) => ({ id: r.id, title: r.title, status: r.status, createdAt: r.created_at })),
+    reviews: reviews.map((r) => ({ id: r.id, rating: r.rating, title: r.title, status: r.status, createdAt: r.created_at, companyName: r.company_name })),
+  });
 });
 
 adminRouter.post('/clients/:id/status', requireAdmin('clients'), async (req, res) => {

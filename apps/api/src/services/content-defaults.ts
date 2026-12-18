@@ -32,8 +32,8 @@ export const DEFAULT_HOME = {
     subtitle: 'Four steps from a search to a developer in your team.',
     steps: [
       { title: 'Search', body: 'Type the skill you need or your job description. Matching developers appear with a match score.' },
-      { title: 'View profiles', body: 'Create a free account to see education, work history, projects and the company that employs the developer.' },
-      { title: 'Chat with the company', body: 'Message the company from the profile. Ask about availability, rates and the developer\'s recent work.' },
+      { title: 'View profiles', body: 'Anyone can see skills, experience and rates. Sign in free to see education and work history, then shortlist the developers you like.' },
+      { title: 'Chat with the company', body: 'Once the company accepts your shortlist, the chat opens. Ask about availability, rates and the developer\'s recent work.' },
       { title: 'Interview and hire', body: 'Send an interview time and meeting link inside the chat, meet the developer and agree terms with the company.' },
     ],
   },
@@ -183,7 +183,7 @@ export const DEFAULT_HOME = {
     subtitle: 'A typical path when the fit is right. Nothing on this page is a guarantee; it is how the platform is built to work.',
     days: [
       { day: 'Day 1', title: 'Search or upload a JD', body: 'See matching developers with a score, best fit first.' },
-      { day: 'Day 1', title: 'Sign in and shortlist', body: 'Open full profiles, projects and work history. Save the ones you like.' },
+      { day: 'Day 1', title: 'Sign in and shortlist', body: 'See education and work history. Shortlisting tells the company you are interested.' },
       { day: 'Day 2', title: 'Chat with the company', body: 'Ask about availability, rates and recent work. Replies land in your inbox and email.' },
       { day: 'Day 3', title: 'Interview', body: 'Pick a date, time and meeting link. The invite sits in the chat as a card.' },
       { day: 'Day 4', title: 'Agree terms', body: 'Rate, duration and start date are agreed directly with the company.' },
@@ -205,12 +205,12 @@ export const DEFAULT_HOME = {
 export const DEFAULT_FAQ = [
   { q: 'What is a bench developer?', a: 'A bench developer is a full-time employee of an IT company who is between projects. They are paid by their company and ready to join a new project quickly.' },
   { q: 'Do I need an account to search?', a: 'No. Anyone can search by skill or upload a job description and see names, experience, skills and match scores. You need a free client account to open a full profile and chat.' },
-  { q: 'Is it free for clients?', a: 'Yes. Searching, shortlisting, chatting and scheduling interviews cost nothing for clients.' },
+  { q: 'Is it free for clients?', a: 'Searching, shortlisting, chatting and interviewing are free. When you decide to hire a developer, you pay a one-time hiring fee, shown to you before you pay.' },
   { q: 'How does JD matching work?', a: 'We read your job description for the skills, role and years of experience it asks for, then give every developer a match score. The two best fits appear first, followed by the top 5 and a longer list.' },
-  { q: 'Why can I not see the company name before signing in?', a: 'Companies list their bench with us so clients contact them through the platform. The company name and contact person appear once you sign in as a client.' },
+  { q: 'Why can I not see the company name or projects?', a: 'Companies list their bench with us so clients talk to them through the platform. The company name, projects and chat open after you shortlist a developer and the company accepts.' },
   { q: 'Who do I sign the contract with?', a: 'You agree terms directly with the company that employs the developer. We help you find and talk to each other.' },
   { q: 'How do companies get approved?', a: 'Our team checks every company that signs up before its developers appear in search. Approved companies can also earn a verified mark.' },
-  { q: 'How much does it cost to list a developer?', a: 'Companies pay one fixed price per developer per month. If a listed developer is not hired within that month, half of that developer\'s fee is refunded automatically.' },
+  { q: 'How much does it cost to list a developer?', a: 'Listing developers is free. When a client shortlists one of them, the company pays to open the chat. That amount is held, kept as our fee if the client hires the developer, and refunded in full if the client rejects them. See the Refund Policy.' },
   { q: 'What is a PEID?', a: 'PEID is a permanent employee ID. When a company enters a developer\'s PEID, we fetch their saved education, experience, skills and projects so nothing needs to be typed twice.' },
   { q: 'Can a client leave a review?', a: 'Yes, once you have had a real chat with a company. Reviews are checked by our team before they are published.' },
 ];
@@ -239,6 +239,7 @@ export const DEFAULT_FOOTER = {
     { title: 'Legal', links: [
       { label: 'Privacy Policy', href: '/privacy' },
       { label: 'Terms of Service', href: '/terms' },
+      { label: 'Refund Policy', href: '/refund-policy' },
       { label: 'Cookie notice', href: '/cookies' },
     ] },
   ],
@@ -348,16 +349,16 @@ export const DEFAULT_LEGAL = {
     body: `This policy explains what information we collect, why we collect it and how we keep it safe.
 
 What we collect
-When you create an account we store your name, email address, phone number and password (as a secure hash). Companies also give us company details and details of the developers they list, including education, work history, projects and resumes. When you use search we store the queries and job descriptions you submit so you can find them again.
+When you create an account we store your name, email address and password (as a secure hash). Companies also give us company details and details of the developers they list, including education, work history, projects and resumes. When you use search we store the queries and job descriptions you submit so you can find them again.
 
 How we use it
 We use your information to run the marketplace: to show search results, to let clients and companies chat, to send the emails you need (such as new message alerts, password resets and payment receipts) and to keep the platform safe.
 
 Who can see what
-Visitors see only a developer's name, years of experience, skills and match score. Signed-in clients also see education, projects, work history, the company name and the contact person. Developer phone numbers, emails and resumes, and company phone numbers, emails and social profiles, are visible only to the company that owns them. Chats are visible only to the two people in them, and to our team only if a chat is reported.
+Visitors see a developer's name, role, experience, skills, rate, availability and match score. Signed-in clients also see education and work history. The company name and the developer's projects appear only after the client shortlists the developer and the company accepts. Companies can see that a developer was shortlisted, but not who the client is, until they accept. Developer phone numbers, emails and resumes, and company phone numbers, emails and social profiles, are visible only to the company that owns them. Chats are visible only to the two sides in them. Our team checks a chat when it is reported or when a message tries to share contact details.
 
 Payments
-Payments are handled by Razorpay. We never see or store your card or bank details.
+Payments and refunds are handled by Razorpay. We never see or store your card or bank details. Refunds go back to the account or card the payment came from, as set out in our Refund Policy.
 
 Keeping and deleting data
 We keep your data while your account is active. You can ask us to delete your account at any time by contacting us.
@@ -375,11 +376,11 @@ We provide a marketplace where IT companies list developers who are between proj
 Accounts
 You must give accurate information and keep your password safe. Companies must have the right to list each developer they add and must keep developer details accurate.
 
-Company listings and payments
-Companies pay a fixed price per developer per month to list developers. Each slot lists one developer for one month from the day the developer is listed. If a listed developer is not marked as hired within that month, a part of that developer's fee is refunded automatically as described on the pricing page. Prices can change; changes apply to new purchases only.
+Payments and refunds
+Listing developers is free. When a client shortlists a developer, the company pays to open the chat with that client. The amount is held: it becomes our fee if the client hires the developer, and it is refunded in full to the same payment source if the client rejects the developer. A client pays a hiring fee before a hire is confirmed. Amounts are set by us and shown before payment. Our Refund Policy explains every case in detail and forms part of these terms.
 
 Conduct
-Do not share contact details to move conversations off the platform, post false reviews, or use the service for anything unlawful. We may suspend accounts that break these rules.
+All conversations stay on the platform. Do not share phone numbers, email addresses, social profiles or any other contact details in chat, in any form. Messages that contain contact details are blocked and reported to our team, and accounts that try to share them may be suspended. Do not post false reviews or use the service for anything unlawful.
 
 Reviews
 Clients may review a company only after a real conversation with it. We may remove reviews that are abusive or not genuine.
@@ -389,6 +390,43 @@ We do our best to keep the service accurate and available but cannot guarantee i
 
 Changes
 We may update these terms. Continued use after an update means you accept the new terms.`,
+  },
+  refund: {
+    title: 'Refund Policy',
+    body: `This policy explains when a payment made on the platform is held, when it becomes our fee and when it is refunded. It applies to IT companies that list developers and to clients who hire them.
+
+Listing developers
+Listing developers on the platform is free. Nothing is charged, and so nothing is refunded, for adding or listing a developer.
+
+When a client shortlists your developer
+When a client shortlists one of your developers, we email you. You can see that the developer was shortlisted, but not who the client is. To open the chat with the client, you pay the amount shown for that developer. This amount is held by us. It is not yet our fee, and it appears in your Billing page as held, against that developer and that client. It stays held until the client either hires the developer or says they are not hiring; there is no time limit.
+
+When the client hires the developer
+If the client marks the developer as hired, the held amount becomes our fee. From that point it is not refundable.
+
+When the client rejects the developer
+If the client rejects the developer, the full held amount is refunded to you, including GST. No part of it is kept as a fee.
+
+When the developer is hired by someone else
+A developer can be shortlisted by more than one client. If another client hires the developer, every other amount you paid and that is still held for that developer is refunded in full automatically, including GST.
+
+Where the refund goes
+A refund always goes back to the same account, card or UPI ID the payment came from. We cannot send a refund to a different account, even on request.
+
+How long a refund takes
+We start the refund as soon as the client rejects the developer or the developer is hired by someone else, and email you when it is on its way. Banks and card networks usually take 5 to 7 working days to show it in your account. You can follow its status in your Billing page.
+
+Payments by clients
+When a client decides to hire a developer, the client pays a one-time hiring fee before the hire is confirmed. The amount is set by us and shown before payment. Once the hire is confirmed, the hiring fee is not refundable.
+
+Payments made by mistake
+If you are charged twice for the same thing, or money leaves your account but the payment fails on our side, the full amount is refunded to the same source. If you notice it before we do, tell us through the Contact page.
+
+Questions about a refund
+If a refund looks wrong or late, write to us through the Contact page with the developer's name and the payment ID from your Billing page.
+
+Changes to this policy
+We may update this policy. Changes apply to payments made after the update; a payment already held follows the policy that applied when it was made.`,
   },
   cookies: {
     title: 'Cookie notice',

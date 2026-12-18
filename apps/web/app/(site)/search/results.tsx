@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { availabilityText, type DevSummary } from '@/components/cards';
+import { type DevSummary } from '@/components/cards';
 import { Icon, SkeletonCards } from '@/components/ui';
 import { errorMessage, req, post } from '@/lib/client';
 import { formatExperience, formatINR, levelLabel } from '@/lib/format';
@@ -14,35 +14,60 @@ interface Filters { budget: string; available: string; engagement: string; level
 
 const QUICK = ['React developer', 'Java Spring Boot, 5 years', 'Flutter developer', 'DevOps engineer', 'Senior .NET developer', 'Python Django'];
 
+const shortDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Ask');
+
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
-/** One developer as a wide row. The whole row opens the profile (visitors are sent to sign in). */
+/**
+ * One developer as a card. The avatar ring shows the match score, skills show years as bars,
+ * and the company stays hidden. The whole card opens the profile.
+ */
 export function DevRow({ d, label, showMatch = true }: { d: DevSummary; label?: string; showMatch?: boolean }) {
+  const match = showMatch && d.matchPercent !== undefined ? d.matchPercent : null;
+  const top = d.skills.slice(0, 3);
+  const extra = d.skills.slice(3, 7);
+  const maxYears = Math.max(1, ...top.map((s) => s.years || 0));
+  const flag = label ?? (d.featured ? 'Featured' : null);
   return (
-    <Link href={`/developers/${d.id}`} className={`dev-card fd-row ${label ? 'is-best' : ''}`}>
-      <span className="fd-avatar" aria-hidden="true">{initials(d.name)}</span>
-      <div className="fd-main">
-        <div className="fd-title">
-          <span className="name">{d.name}</span>
-          {d.verified && <span className="fd-verified"><Icon name="shield" size={12} /> Verified</span>}
-          {label && <span className="fd-label">{label}</span>}
-          {!label && d.featured && <span className="fd-label">Featured</span>}
+    <Link href={`/developers/${d.id}`} className={`dev-card fd-card ${label ? 'is-best' : ''}`}>
+      <div className="fd-c-head">
+        <span className={`fd-ring ${match !== null ? 'has-match' : ''}`} style={match !== null ? { ['--m' as string]: `${match}%` } : undefined} aria-hidden="true">
+          <span className="fd-avatar">{initials(d.name)}</span>
+        </span>
+        <div className="fd-c-id">
+          {flag && <span className="fd-flag">{flag}</span>}
+          <p className="fd-c-name">{d.name}{d.verified && <span className="fd-verified" title="Verified"><Icon name="shield" size={12} /> Verified</span>}</p>
+          <p className="fd-c-role">{d.roleTitle ?? `${levelLabel(d.expMonths)} developer`}</p>
         </div>
-        <div className="fd-role">{d.roleTitle ?? `${levelLabel(d.expMonths)} developer`}</div>
-        <div className="fd-skills">
-          {d.skills.slice(0, 6).map((s) => <span key={s.name}>{s.name}{s.years ? <em>{s.years}y</em> : null}</span>)}
-          {d.skills.length > 6 && <span>+{d.skills.length - 6}</span>}
-        </div>
+        {match !== null && <span className="fd-c-match" aria-label={`${match}% match`}><b>{match}%</b><small>match</small></span>}
       </div>
-      <dl className="fd-facts">
-        <div><dt>Experience</dt><dd>{formatExperience(d.expMonths)}</dd></div>
-        <div><dt>Rate</dt><dd>{d.rates?.monthlyPaise ? <>{formatINR(d.rates.monthlyPaise)}<small>/mo</small></> : 'On request'}</dd></div>
-        <div><dt>Start</dt><dd>{d.availability ? <span className={d.availability.availableNow ? 'avail now' : 'avail'}>{availabilityText(d.availability)}</span> : 'Ask the company'}</dd></div>
+
+      {top.length > 0 && (
+        <ul className="fd-bars" aria-label="Main skills">
+          {top.map((s) => (
+            <li key={s.name}>
+              <span className="fd-bar-name">{s.name}</span>
+              <span className="fd-bar" aria-hidden="true"><i style={{ width: `${Math.max(14, Math.round(((s.years || 0) / maxYears) * 100))}%` }} /></span>
+              <span className="fd-bar-yrs">{s.years ? `${s.years} yr` : 'new'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {extra.length > 0 && (
+        <div className="fd-skills">
+          {extra.map((s) => <span key={s.name}>{s.name}</span>)}
+          {d.skills.length > 7 && <span>+{d.skills.length - 7}</span>}
+        </div>
+      )}
+
+      <dl className="fd-stats">
+        <div><dt><Icon name="briefcase" size={13} /> Experience</dt><dd>{formatExperience(d.expMonths)}</dd></div>
+        <div><dt><Icon name="card" size={13} /> Rate</dt><dd>{d.rates?.monthlyPaise ? <>{formatINR(d.rates.monthlyPaise)}<small>/mo</small></> : 'On request'}</dd></div>
+        <div><dt><Icon name="clock" size={13} /> Start</dt><dd className={d.availability?.availableNow ? 'avail now' : 'avail'}>{d.availability ? (d.availability.availableNow ? 'Now' : shortDate(d.availability.availableFrom)) : 'Ask'}</dd></div>
       </dl>
-      <div className="fd-side">
-        {showMatch && d.matchPercent !== undefined && (
-          <span className="fd-match" style={{ ['--m' as string]: `${d.matchPercent}%` }} aria-label={`${d.matchPercent}% match`}><b>{d.matchPercent}%</b><small>match</small></span>
-        )}
+
+      <div className="fd-c-foot">
+        <span className="fd-c-lock"><Icon name="lock" size={13} /> Company shown after approval</span>
         <span className="fd-open">View profile <Icon name="arrow" size={14} /></span>
       </div>
     </Link>

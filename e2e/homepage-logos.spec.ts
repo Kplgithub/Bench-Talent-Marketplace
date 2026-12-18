@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { login } from './helpers';
+import { login, ADMIN } from './helpers';
 
 // The homepage caches its data for up to a minute, so reload until the change shows.
 async function onHome(page: Page, check: () => Promise<void>) {
@@ -15,12 +15,12 @@ test('admin adds, hides and deletes a homepage logo; homepage shows it with the 
   await login(page, 'admin', '/admin/homepage-logos');
   await expect(page.getByRole('heading', { name: 'Homepage logos' })).toBeVisible();
   // Remove anything a stopped earlier run left behind.
-  const before = await (await page.request.get('/api/admin/homepage-logos')).json();
-  for (const l of before.logos.filter((x: any) => x.name === 'Test Logo Co')) await page.request.delete(`/api/admin/homepage-logos/${l.id}`);
+  const before = await (await page.request.get(ADMIN + '/api/admin/homepage-logos')).json();
+  for (const l of before.logos.filter((x: any) => x.name === 'Test Logo Co')) await page.request.delete(ADMIN + `/api/admin/homepage-logos/${l.id}`);
   await page.reload();
 
   // An SVG or other file is refused.
-  const bad = await page.request.post('/api/admin/homepage-logos', { multipart: { name: 'Bad', file: { name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') } } });
+  const bad = await page.request.post(ADMIN + '/api/admin/homepage-logos', { multipart: { name: 'Bad', file: { name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') } } });
   expect(bad.status()).toBe(400);
 
   await page.fill('#hl-heading', 'Companies that trust BenchHire');
@@ -44,14 +44,14 @@ test('admin adds, hides and deletes a homepage logo; homepage shows it with the 
   await expect(page.locator('.h-wall a[title="Test Logo Co"]')).toHaveAttribute('href', 'https://example.com/');
 
   // Hidden logos leave the homepage.
-  await page.goto('/admin/homepage-logos');
+  await page.goto(ADMIN + '/admin/homepage-logos');
   await row.locator('input[name=visible]').uncheck();
   await row.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Logo saved.')).toBeVisible();
   await onHome(page, () => expect(page.locator('.h-wall img[alt="Test Logo Co"]')).toHaveCount(0, { timeout: 1000 }));
 
   // Clean up: delete the logo and reset the heading.
-  await page.goto('/admin/homepage-logos');
+  await page.goto(ADMIN + '/admin/homepage-logos');
   page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('Logo deleted.')).toBeVisible();
@@ -59,5 +59,5 @@ test('admin adds, hides and deletes a homepage logo; homepage shows it with the 
   await page.fill('#hl-heading', '');
   await page.getByRole('button', { name: 'Save heading' }).click();
   await expect(page.getByText('Heading saved.')).toBeVisible();
-  expect((await (await page.request.get('/api/admin/homepage-logos')).json()).heading).toBe('Some of the companies on BenchHire');
+  expect((await (await page.request.get(ADMIN + '/api/admin/homepage-logos')).json()).heading).toBe('Some of the companies on BenchHire');
 });
