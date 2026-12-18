@@ -13,6 +13,7 @@ import { razorpay } from '../services/razorpay';
 import { recomputeCompany } from '../services/company';
 import { config } from '../config';
 import { maskContactDetails } from '@benchhire/shared';
+import { alertDeveloperShortlisted } from '../services/leads';
 import { recordEvent } from '../services/events';
 import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
@@ -117,6 +118,7 @@ clientRouter.post('/shortlist/:developerId', async (req, res) => {
   if (!d) throw notFound('This developer is not available.');
   await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, d.id]);
   await sendDetailRequest(req.user!.id, d.id);
+  await alertDeveloperShortlisted(req.user!.id, d.id).catch((e) => console.error('[alerts] shortlist', e));
   res.status(201).json({ ok: true, detailStatus: await requestStatus(req.user!.id, d.id) });
 });
 
@@ -205,7 +207,7 @@ const requirementSchema = z.object({
 });
 
 function shapeRequirement(r: any) {
-  return { id: r.id, title: r.title, description: r.description, skills: r.skills, minYears: r.min_years, budgetPaise: r.budget_paise, budgetUnit: r.budget_unit, engagement: r.engagement, startDate: r.start_date, durationMonths: r.duration_months, status: r.status, createdAt: r.created_at, closedAt: r.closed_at, proposalCount: Number(r.proposal_count ?? 0), newProposals: Number(r.new_proposals ?? 0) };
+  return { id: r.id, title: r.title, description: r.description, skills: r.skills, minYears: r.min_years, budgetPaise: r.budget_paise, budgetUnit: r.budget_unit, engagement: r.engagement, startDate: r.start_date, durationMonths: r.duration_months, status: r.status, createdAt: r.created_at, closedAt: r.closed_at, alerts: r.alerts !== false, proposalCount: Number(r.proposal_count ?? 0), newProposals: Number(r.new_proposals ?? 0) };
 }
 
 clientRouter.get('/requirements', async (req, res) => {
@@ -247,6 +249,14 @@ clientRouter.post('/requirements/:id/close', async (req, res) => {
   res.json({ ok: true });
 });
 
+/** Email me when a new matching developer is listed (on by default). */
+clientRouter.post('/requirements/:id/alerts', async (req, res) => {
+  const { on } = z.object({ on: z.boolean() }).parse(req.body);
+  const r = await one(`UPDATE requirements SET alerts=$3, last_alerted_at = CASE WHEN $3 THEN now() ELSE last_alerted_at END WHERE id=$1 AND client_user_id=$2 RETURNING id`, [req.params.id, req.user!.id, on]);
+  if (!r) throw notFound();
+  res.json({ ok: true, on });
+});
+
 clientRouter.post('/requirements/:id/reopen', async (req, res) => {
   const r = await one(`UPDATE requirements SET status='open', closed_at=NULL WHERE id=$1 AND client_user_id=$2 RETURNING id`, [req.params.id, req.user!.id]);
   if (!r) throw notFound();
@@ -260,6 +270,7 @@ clientRouter.post('/proposals/:id/status', async (req, res) => {
   if (status === 'shortlisted') {
     await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
     await sendDetailRequest(req.user!.id, p.developer_id).catch(() => undefined);
+    await alertDeveloperShortlisted(req.user!.id, p.developer_id).catch((e) => console.error('[alerts] shortlist', e));
   }
   res.json({ ok: true });
 });
@@ -272,6 +283,7 @@ clientRouter.post('/proposals/:id/chat', async (req, res) => {
     // The chat opens once the company accepts the shortlist, so shortlist the developer for the client.
     await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
     await sendDetailRequest(req.user!.id, p.developer_id);
+    await alertDeveloperShortlisted(req.user!.id, p.developer_id).catch((e) => console.error('[alerts] shortlist', e));
     return res.json({ threadId: null, shortlisted: true });
   }
   const t = await openThread(req.user!, p.developer_id);

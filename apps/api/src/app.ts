@@ -41,6 +41,7 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/public/search', searchLimiter);
   app.use('/api/public/contact', authLimiter);
+  app.post(['/api/public/requirement-leads', '/api/public/alerts/set'], authLimiter);
   app.use('/api/public/blog', blogPublicRouter);
   app.use('/api/public', publicRouter);
   app.use('/api/company', companyRouter);
