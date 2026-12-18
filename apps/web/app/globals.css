@@ -772,6 +772,15 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .score-parts { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 0.92rem; }
 .score-parts li { display: flex; justify-content: space-between; }
 .score-missing { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }
+.score-missing li + li { margin-top: 4px; }
+#fix-skills, #fix-resume, #fix-education, #fix-work, #fix-projects, #d-role, #d-years, #d-rate-m, #d-email, #d-test { scroll-margin-top: 90px; }
+.card:target { outline: 2px solid var(--copper); outline-offset: 2px; }
+/* Company developer list: on phones the score sits under the name, because the Profile column is off screen. */
+.dev-score-inline { display: none; margin-top: 6px; }
+@media (max-width: 720px) {
+  .dev-score-inline { display: inline-flex; }
+  .table .dev-score-col { display: none; }
+}
 
 /* Homepage: hero fits the screen, tighter sections, JD text box */
 .section { padding: 44px 0; }

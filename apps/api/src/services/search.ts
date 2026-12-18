@@ -213,9 +213,11 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     params,
   );
   const scored = rows.map((d) => ({ d, match: matchPercent(p, d), strength: Number(d.company_strength), featured: !!d.featured, score: profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }).score }));
-  // Same 5-point band: featured companies first, then stronger companies.
+  // Ranking band: the match % plus a small lift (up to 3 points) for a complete profile, so a 100% profile can
+  // move up one 5-point band but never past a clearly better match. The match % shown to clients is unchanged.
+  // Inside a band: featured first, then higher profile score, then stronger companies.
   scored.sort((a, b) => {
-    const band = Math.floor(b.match / 5) - Math.floor(a.match / 5);
+    const band = Math.floor(rankPoints(b.match, b.score) / 5) - Math.floor(rankPoints(a.match, a.score) / 5);
     if (band !== 0) return band;
     if (a.featured !== b.featured) return a.featured ? -1 : 1;
     if (Math.floor(b.score / 10) !== Math.floor(a.score / 10)) return Math.floor(b.score / 10) - Math.floor(a.score / 10);
@@ -226,6 +228,11 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
   const results = scored.slice(0, limit);
   if (opts.track !== false) recordSearchAppearances(results.map((r) => ({ company_id: r.d.company_id, id: r.d.id })));
   return { total: scored.length, results };
+}
+
+/** Match % plus up to 3 points for profile score (0-100). Used only to order results. */
+export function rankPoints(match: number, profileScore: number): number {
+  return match + (Math.max(0, Math.min(100, profileScore)) / 100) * 3;
 }
 
 export async function logSearch(kind: string, query: string | null, count: number) {
