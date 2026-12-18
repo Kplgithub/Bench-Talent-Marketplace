@@ -15,6 +15,7 @@ import { chatRouter } from './routes/chat';
 import { paymentsRouter, webhookBodyParser, webhookHandler } from './routes/payments';
 import { adminRouter } from './routes/admin';
 import { blogPublicRouter } from './routes/blog-public';
+import { supportRouter } from './routes/support';
 
 export function createApp() {
   const app = express();
@@ -45,6 +46,7 @@ export function createApp() {
   app.use('/api/company', companyRouter);
   app.use('/api/client', clientRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/support', supportRouter);
   app.use('/api/payments', paymentsRouter);
   app.use('/api/admin', adminRouter);
 

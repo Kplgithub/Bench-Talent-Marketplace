@@ -21,6 +21,7 @@ import { blogAdminRouter } from './blog-admin';
 import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
 import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
 import { toCsv } from '../services/blog';
+import { getForAdmin, listForAdmin, replyAsAdmin, setStatus as setSupportStatus } from '../services/support';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin());
@@ -44,6 +45,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM company_review_sources WHERE status='pending') AS pending_review_sources,
             (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
             (SELECT COUNT(*) FROM chat_flags WHERE status='open') AS open_chat_alerts,
+            (SELECT COUNT(*) FROM support_conversations c WHERE c.status='open' AND EXISTS (SELECT 1 FROM support_messages m WHERE m.conversation_id=c.id AND m.sender='user' AND m.created_at > COALESCE(c.admin_last_read_at, 'epoch'))) AS support_unread,
             (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
             (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds,
@@ -864,5 +866,27 @@ adminRouter.delete('/homepage-logos/:id', requireAdmin('content'), async (req, r
   const cur = await one('DELETE FROM homepage_logos WHERE id=$1 RETURNING logo_key', [req.params.id]);
   if (!cur) throw notFound();
   await deleteFile(cur.logo_key);
+  res.json({ ok: true });
+});
+
+/* ---------------- Support chat ---------------- */
+
+adminRouter.get('/support', requireAdmin('chats'), async (req, res) => {
+  const status = z.enum(['open', 'closed', 'all']).catch('open').parse(req.query.status);
+  res.json({ conversations: await listForAdmin(status) });
+});
+
+adminRouter.get('/support/:id', requireAdmin('chats'), async (req, res) => {
+  res.json(await getForAdmin(z.uuid().parse(req.params.id)));
+});
+
+adminRouter.post('/support/:id/messages', requireAdmin('chats'), async (req, res) => {
+  const { body } = z.object({ body: z.string().trim().min(1, 'Please write a message.').max(4000) }).parse(req.body);
+  res.status(201).json({ message: await replyAsAdmin(req.user!.id, z.uuid().parse(req.params.id), body) });
+});
+
+adminRouter.post('/support/:id/status', requireAdmin('chats'), async (req, res) => {
+  const { status } = z.object({ status: z.enum(['open', 'closed']) }).parse(req.body);
+  await setSupportStatus(z.uuid().parse(req.params.id), status);
   res.json({ ok: true });
 });
