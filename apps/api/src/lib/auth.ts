@@ -45,7 +45,7 @@ export function setSessionCookie(res: Response, token: string) {
 
 /** The admin cookie has no domain, so it stays on the admin address only. */
 export function setAdminCookie(res: Response, token: string) {
-  res.cookie(config.adminCookieName, token, { httpOnly: true, secure: config.isProd, sameSite: 'strict', path: '/', maxAge: 12 * 3600 * 1000 });
+  res.cookie(config.adminCookieName, token, { httpOnly: true, secure: config.cookieSecure, sameSite: 'strict', path: '/', maxAge: 12 * 3600 * 1000 });
 }
 
 export function clearSessionCookie(res: Response) {

@@ -29,6 +29,19 @@ export function devForVisitor(d: any, matchPercent?: number) {
   };
 }
 
+const norm = (x: string) => String(x ?? '').toLowerCase().replace(/\b(pvt|private|ltd|limited|llp|inc|technologies|technology|tech|solutions|labs|softworks|software|digital|it|services)\b/g, '').replace(/[^a-z0-9]/g, '');
+
+/** Until the company approves, the current job (and any job at the listing company) does not name the employer. */
+function maskEmployer(work: any[], company: any) {
+  const own = company?.name ? norm(company.name) : '';
+  return work.map((w) => {
+    const e = norm(w.employer);
+    const sameCompany = !!own && !!e && (e.includes(own) || own.includes(e));
+    const current = !w.to || /present|current|now/i.test(String(w.to));
+    return sameCompany || current ? { ...w, employer: null, employerHidden: true } : w;
+  });
+}
+
 export function devForClient(d: any, company: any, matchPercent?: number, revealed = true) {
   return {
     ...devForVisitor(d, matchPercent),
@@ -36,8 +49,11 @@ export function devForClient(d: any, company: any, matchPercent?: number, reveal
     peid: d.peid,
     roleTitle: d.role_title,
     education: d.education ?? [],
-    workExperience: d.work_experience ?? [],
-    projects: d.projects ?? [],
+    workExperience: revealed ? d.work_experience ?? [] : maskEmployer(d.work_experience ?? [], company),
+    // Projects can show which company or end client the developer worked for, so they stay hidden until the company approves.
+    projects: revealed ? d.projects ?? [] : [],
+    projectCount: (d.projects ?? []).length,
+    projectsHidden: !revealed,
     status: d.status,
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
     companyRevealed: revealed,
@@ -46,6 +62,21 @@ export function devForClient(d: any, company: any, matchPercent?: number, reveal
       : !revealed
         ? { ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) }
         : { id: company.id, name: company.name, slug: company.slug, contactPerson: company.contact_person, ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified, featured: !!(company.featured_until && new Date(company.featured_until).getTime() > Date.now()) },
+  };
+}
+
+/**
+ * Profile page for a visitor who is not signed in: what the developer knows and how ready they are,
+ * but nothing that tells which company employs them. Work history, education and projects are only counted.
+ */
+export function devForPublicProfile(d: any, company: any) {
+  return {
+    ...devForVisitor(d),
+    roleTitle: d.role_title,
+    status: d.status,
+    loginRequired: true,
+    counts: { workExperience: (d.work_experience ?? []).length, education: (d.education ?? []).length, projects: (d.projects ?? []).length },
+    company: company ? { ratingAvg: Number(company.rating_avg), reviewCount: company.review_count, verified: company.verified } : null,
   };
 }
 

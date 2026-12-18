@@ -52,7 +52,7 @@
   --focus: 0 0 0 3px rgba(176, 100, 58, 0.35);
 }
 
-/* Dark theme (default). Near-black surfaces, ivory text, brighter copper. */
+/* Dark theme (picked by the visitor, or by System). Near-black surfaces, ivory text, brighter copper. */
 :root[data-theme='dark'] {
   color-scheme: dark;
   --ink: #f3efe7;
@@ -969,3 +969,16 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .csg-all:hover { text-decoration: underline; }
 .hdr-search .csg-pop { left: -40px; top: calc(100% + 12px); }
 .mobile-menu .hdr-search .csg-pop { left: -40px; width: calc(100% + 52px); }
+
+/* Locked profile sections: plain grey placeholder lines, no real text underneath. */
+:root { --lock-grey: #e3e3e6; }
+:root[data-theme='dark'] { --lock-grey: #2c2c31; }
+.lock-lines { display: grid; gap: 14px; margin-top: 14px; }
+.lock-row { display: grid; gap: 8px; }
+.lock-lines span { display: block; height: 11px; border-radius: 6px; background: var(--lock-grey); }
+.dev-profile-split { align-items: flex-start; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .dev-profile-split { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.dev-timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+.dev-timeline li { padding-left: 16px; border-left: 2px solid var(--line-2); }
+.dev-timeline .t { font-weight: 600; color: var(--ink); }
+.dev-timeline .s { color: var(--muted); font-size: 0.9rem; }

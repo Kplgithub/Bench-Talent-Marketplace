@@ -28,10 +28,11 @@ test('homepage redesign: JD typing option, no upload, company slider, tech tiles
   await page.waitForURL(/\/companies\?q=Nimbus/);
 });
 
-test('homepage developer card sends a visitor to login and back to the profile', async ({ page }) => {
+test('homepage developer card opens the limited profile for a visitor', async ({ page }) => {
   await page.goto('/');
   await page.locator('.h-dev a', { hasText: 'View profile' }).first().click();
-  await page.waitForURL(/\/login\?next=%2Fdevelopers%2F|\/login\?next=\/developers\//);
+  await page.waitForURL(/\/developers\//);
+  await expect(page.getByRole('link', { name: /Shortlist this developer/ })).toHaveAttribute('href', /\/login\?next=\/developers\//);
 });
 
 test('text search ranks by match percent and hides company names from visitors', async ({ page }) => {
@@ -42,19 +43,25 @@ test('text search ranks by match percent and hides company names from visitors',
   await page.waitForURL(/\/search\?/);
   const cards = page.locator('.dev-card');
   await expect(cards.first()).toBeVisible();
-  await expect(cards.first().locator('.fd-match')).toContainText('%');
+  await expect(cards.first().locator('.fd-c-match')).toContainText('%');
   // Developer results never show the employing company to visitors (the public top-rated companies section further down may).
   const body = await page.locator('.fd-results').innerText();
   expect(body).not.toContain('Nimbus Softworks');
   expect(body).not.toContain('Kestrel Digital');
 });
 
-test('developer profile sends a visitor to the login page', async ({ page }) => {
+test('visitor sees a limited developer profile; shortlist sends to login', async ({ page }) => {
   await page.goto('/search?q=React');
   const href = await page.locator('a.dev-card').first().getAttribute('href');
   await page.goto(href!);
-  await page.waitForURL(/\/login\?next=/);
-  await expect(page.locator('main')).toContainText(/sign in|log in|welcome back/i);
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.locator('.chips .chip').first()).toBeVisible();
+  // Company, work history, education and projects are grey placeholders, never real text.
+  await expect(page.locator('.locked-sec')).toHaveCount(3);
+  const text = await page.locator('main').innerText();
+  expect(text).not.toMatch(/Nimbus|Kestrel|Orbit/);
+  await page.getByRole('link', { name: /Shortlist this developer/ }).click();
+  await page.waitForURL(/\/login\?next=%2Fdevelopers%2F|\/login\?next=\/developers\//);
 });
 
 test('technology landing page has 600+ words, FAQ and schema', async ({ page }) => {
@@ -113,7 +120,7 @@ test('find developers: skill or typed JD, no upload, filters and tech links', as
   await page.goto('/search?q=Java');
   await expect(page.locator('.fd-hero h1')).toBeVisible();
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
-  await expect(page.locator('a.fd-row').first()).toBeVisible();
+  await expect(page.locator('a.fd-card').first()).toBeVisible();
   await page.getByRole('radio', { name: 'Type job description' }).click();
   await expect(page.locator('.fd-jd textarea')).toBeVisible();
   await expect(page.locator('.fd-tech').first()).toHaveAttribute('href', /\/hire\//);
@@ -131,4 +138,13 @@ test('find developers: role, level, why-bench, top companies and FAQ sections', 
   await expect(page.locator('.fd-page .faq details')).toHaveCount(6);
   const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(ld.join('')).toContain('FAQPage');
+});
+
+test('site opens in the light theme unless the visitor picks another one', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => localStorage.setItem('theme', 'system'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });

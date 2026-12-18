@@ -135,7 +135,12 @@ test('privacy and auth rules are enforced by the API', async ({ request }) => {
   expect(dev.company).toBeUndefined();
   expect(dev.roleTitle).toBeUndefined();
   expect(s).not.toMatch(/@|Nimbus|Kestrel|Orbit/);
-  expect((await request.get(`/api/client/developers/${dev.id}`)).status()).toBe(401);
+  const profile = await request.get(`/api/client/developers/${dev.id}`);
+  expect(profile.status()).toBe(200);
+  const pj = await profile.json();
+  expect(pj.developer.projects).toBeUndefined();
+  expect(pj.developer.company?.name).toBeUndefined();
+  expect(JSON.stringify(pj)).not.toMatch(/@|Nimbus|Kestrel|Orbit/);
   const headers = (await request.get('/')).headers();
   expect(headers['x-frame-options'] || headers['content-security-policy']).toBeTruthy();
   expect(headers['x-content-type-options']).toBe('nosniff');

@@ -9,8 +9,8 @@ const OPTIONS: { value: Pref; label: string }[] = [
   { value: 'system', label: 'System' },
 ];
 
-/** Runs before paint (inlined in <head>) so the page never flashes the wrong theme. Dark is the default. */
-export const THEME_INIT = `(function(){try{var p=localStorage.getItem('theme')||'dark';var t=p==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;var d=document.documentElement;d.setAttribute('data-theme',t);d.setAttribute('data-theme-pref',p);}catch(e){}})();`;
+/** Runs before paint (inlined in <head>) so the page never flashes the wrong theme. Light is the default; System follows the phone or computer setting. */
+export const THEME_INIT = `(function(){try{var p=localStorage.getItem('theme')||'light';var t=p==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;var d=document.documentElement;d.setAttribute('data-theme',t);d.setAttribute('data-theme-pref',p);}catch(e){}})();`;
 
 function apply(pref: Pref) {
   const t = pref === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : pref;
@@ -27,15 +27,15 @@ function ThemeIcon({ pref, size = 17 }: { pref: Pref; size?: number }) {
 
 /** Light / Dark / System picker. The choice is remembered in this browser. */
 export function ThemeSwitch({ inline = false }: { inline?: boolean }) {
-  const [pref, setPref] = useState<Pref>('dark');
+  const [pref, setPref] = useState<Pref>('light');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const saved = (localStorage.getItem('theme') as Pref | null) ?? 'dark';
+    const saved = (localStorage.getItem('theme') as Pref | null) ?? 'light';
     setPref(saved);
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => { if ((localStorage.getItem('theme') ?? 'dark') === 'system') apply('system'); };
+    const onChange = () => { if (localStorage.getItem('theme') === 'system') apply('system'); };
     mq.addEventListener('change', onChange);
     const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('click', onDoc);

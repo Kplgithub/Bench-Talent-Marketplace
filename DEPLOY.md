@@ -237,7 +237,6 @@ Ab browser me kholiye:
 - Website: http://168.144.21.227.nip.io
 - Admin: http://admin.168.144.21.227.nip.io (step 4 wala admin email/password)
 
-Note: admin ka alag address (admin.…) wala kaam PR #23/#24 merge hone ke baad aayega. Tab tak admin panel website par `/admin` par khulta hai.
 
 ---
 

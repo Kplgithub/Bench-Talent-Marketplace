@@ -45,13 +45,21 @@ test('visitor search hides company and private fields', async () => {
   assert.equal(r.body.bestFit.length, 2);
 });
 
-test('full profile needs a client login; the company stays hidden until it approves the request', async () => {
+test('visitors see a limited profile; full profile needs a client login; company and projects stay hidden until approval', async () => {
   const s = await call('/api/public/search?q=Angular%20developer');
   const rohit = await one(`SELECT id FROM developers WHERE name='Rohit Verma'`);
   const pooja = await one(`SELECT id FROM developers WHERE name='Pooja Iyer'`);
   assert.ok(s.body.all.length > 0);
   const anon = await call(`/api/client/developers/${rohit!.id}`);
-  assert.equal(anon.status, 401);
+  assert.equal(anon.status, 200);
+  assert.equal(anon.body.visitor, true);
+  assert.ok(anon.body.developer.skills.length > 0);
+  assert.equal(anon.body.developer.company.name, undefined);
+  assert.equal(anon.body.developer.projects, undefined);
+  assert.equal(anon.body.developer.workExperience, undefined);
+  assert.equal(anon.body.developer.education, undefined);
+  assert.ok(anon.body.developer.counts.projects >= 0);
+  assert.doesNotMatch(JSON.stringify(anon.body), /@|Nimbus|Kestrel|Orbit/);
   const cookie = await login('rahul@client.example.com');
   // Approved request: the company is visible, contact details never are.
   const r = await call(`/api/client/developers/${rohit!.id}`, { cookie });
@@ -60,6 +68,7 @@ test('full profile needs a client login; the company stays hidden until it appro
   assert.ok(r.body.developer.company.name);
   assert.ok(r.body.developer.company.contactPerson);
   assert.ok(Array.isArray(r.body.developer.education));
+  assert.equal(r.body.developer.projectsHidden, false);
   assert.equal(r.body.developer.mobile, undefined);
   assert.equal(r.body.developer.email, undefined);
   assert.equal(r.body.developer.company.workEmail, undefined);
@@ -67,6 +76,9 @@ test('full profile needs a client login; the company stays hidden until it appro
   const p = await call(`/api/client/developers/${pooja!.id}`, { cookie });
   assert.equal(p.body.detailStatus, 'pending');
   assert.ok(Array.isArray(p.body.developer.education));
+  assert.deepEqual(p.body.developer.projects, []);
+  assert.equal(p.body.developer.projectsHidden, true);
+  assert.doesNotMatch(JSON.stringify(p.body), /Orbit|Nimbus|Kestrel/);
   assert.equal(p.body.developer.company.name, undefined);
   assert.equal(p.body.developer.company.slug, undefined);
   assert.equal(p.body.developer.company.id, undefined);
