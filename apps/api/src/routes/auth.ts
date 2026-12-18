@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { checkCompanyEmail, checkWorkEmail, slugify } from '@benchhire/shared';
 import { one, q, tx } from '../lib/db';
 import { badRequest, unauthorized } from '../lib/errors';
-import { checkPassword, clearSessionCookie, hashPassword, setSessionCookie, signSession } from '../lib/auth';
+import { checkPassword, clearSessionCookie, hashPassword, setAdminCookie, setSessionCookie, signSession } from '../lib/auth';
 import { sendLater } from '../lib/email';
 import { config } from '../config';
 import { recomputeCompany } from '../services/company';
@@ -92,11 +92,23 @@ authRouter.post('/login', async (req, res) => {
     [b.email],
   );
   if (u && !u.password_hash) throw unauthorized(`This account signs in with ${u.auth_provider === 'linkedin' ? 'LinkedIn' : 'Google'}. Use that button, or set a password with "Forgot your password?".`);
-  if (!u || !(await checkPassword(b.password, u.password_hash))) throw unauthorized('Email or password is incorrect.');
+  // Admins sign in only on the admin address; here they get the same answer as a wrong password.
+  if (!u || u.role === 'admin' || !(await checkPassword(b.password, u.password_hash))) throw unauthorized('Email or password is incorrect.');
   if (u.status !== 'active') throw unauthorized('This account has been suspended. Contact support for help.');
   await q('UPDATE users SET last_login_at=now() WHERE id=$1', [u.id]);
   setSessionCookie(res, signSession(u.id, u.role));
   res.json({ user: sessionPayload({ ...u, companyId: u.company_id, companyStatus: u.company_status }) });
+});
+
+/** Admin sign-in, used only by the admin address. Sets the admin-only cookie. */
+authRouter.post('/admin-login', async (req, res) => {
+  const b = z.object({ email: z.string().trim().min(3).max(200), password: z.string().min(1) }).parse(req.body);
+  const u = await one(`SELECT * FROM users WHERE email=$1 AND role='admin'`, [b.email]);
+  if (!u || !u.password_hash || !(await checkPassword(b.password, u.password_hash))) throw unauthorized('Email or password is incorrect.');
+  if (u.status !== 'active') throw unauthorized('This account has been suspended.');
+  await q('UPDATE users SET last_login_at=now() WHERE id=$1', [u.id]);
+  setAdminCookie(res, signSession(u.id, u.role));
+  res.json({ user: sessionPayload(u) });
 });
 
 authRouter.post('/logout', (_req, res) => {

@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Client area', robots: { index: false
 export default async function ClientLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   if (!user) redirect('/login?next=/client');
-  if (user.role !== 'client') redirect(user.role === 'admin' ? '/admin' : '/company');
+  if (user.role !== 'client') redirect(user.role === 'admin' ? '/' : '/company');
   const [info, me, scr] = await Promise.all([getSiteInfo(), api<any>('/api/client/me'), api<any>('/api/client/screening')]);
   const nav = [
     { href: '/client', label: 'Overview', exact: true },

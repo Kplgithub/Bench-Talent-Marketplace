@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { expectNoAiWord, login } from './helpers';
+import { expectNoAiWord, login, ADMIN } from './helpers';
 
 const title = `E2E article ${Date.now()}`;
 
@@ -54,21 +54,21 @@ test.describe.serial('blog, hiring and platform features', () => {
     await page.getByRole('button', { name: 'Publish now' }).click();
     await expect(page.locator('.form-success')).toBeVisible();
     await expect.poll(async () => (await request.get(`/api/public/blog/${slug}`)).status()).toBe(200);
-    await page.goto('/admin/blog/analytics?days=30');
+    await page.goto(ADMIN + '/admin/blog/analytics?days=30');
     await expect(page.locator('.stat-row')).toContainText('Views');
     await expect(page.locator('.chart svg').first()).toBeVisible();
-    expect((await page.request.get('/api/admin/blog/analytics/export.csv?type=posts&days=30')).ok()).toBeTruthy();
-    await page.goto('/admin/blog');
+    expect((await page.request.get(ADMIN + '/api/admin/blog/analytics/export.csv?type=posts&days=30')).ok()).toBeTruthy();
+    await page.goto(ADMIN + '/admin/blog');
     await page.locator('tr', { hasText: title }).getByRole('button', { name: 'Delete' }).click();
   });
 
   test('blog scripts are stripped from the article body', async ({ page, request }) => {
     await login(page, 'admin', '/admin/blog/new');
-    const r = await page.request.post('/api/admin/blog/posts', { data: { title: 'Sanitise test post', bodyHtml: '<p>ok</p><script>window.__x=1</script><img src=x onerror="window.__x=1">', status: 'published' } });
+    const r = await page.request.post(ADMIN + '/api/admin/blog/posts', { data: { title: 'Sanitise test post', bodyHtml: '<p>ok</p><script>window.__x=1</script><img src=x onerror="window.__x=1">', status: 'published' } });
     expect(r.ok()).toBeTruthy();
     const body = (await r.json()).post;
     expect(body.bodyHtml).not.toMatch(/script|onerror/i);
-    await page.request.delete(`/api/admin/blog/posts/${body.id}`);
+    await page.request.delete(ADMIN + `/api/admin/blog/posts/${body.id}`);
   });
 
   test('client filters by budget and availability and sees rate on cards', async ({ page }) => {
@@ -197,10 +197,10 @@ test.describe.serial('blog, hiring and platform features', () => {
   test('admin: verification queue, reports, notifications', async ({ page }) => {
     await login(page, 'admin', '/admin/verifications');
     await expect(page.getByRole('heading', { name: /Waiting for review/ })).toBeVisible();
-    await page.goto('/admin/reports');
+    await page.goto(ADMIN + '/admin/reports');
     await expect(page.locator('.stat-row')).toContainText('Payments received');
-    expect((await page.request.get('/api/admin/reports/export.csv?type=payments')).ok()).toBeTruthy();
-    await page.goto('/admin/notifications');
+    expect((await page.request.get(ADMIN + '/api/admin/reports/export.csv?type=payments')).ok()).toBeTruthy();
+    await page.goto(ADMIN + '/admin/notifications');
     await expect(page.locator('h1')).toContainText('WhatsApp and SMS');
     await page.getByLabel('Send as SMS').check();
     await page.getByRole('button', { name: 'Save' }).click();

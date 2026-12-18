@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
-import { login, USERS } from './helpers';
+import { login, USERS, ADMIN } from './helpers';
 
 const PNG = path.join(__dirname, '../apps/web/public/icons/review/designrush.png');
 
@@ -18,7 +18,7 @@ test('admin ticks which companies show on the homepage logo strip', async ({ pag
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(box).toBeChecked();
-  await page.goto('/admin/companies?homepage=1');
+  await page.goto(ADMIN + '/admin/companies?homepage=1');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText('Nimbus Softworks');
 
@@ -28,12 +28,12 @@ test('admin ticks which companies show on the homepage logo strip', async ({ pag
   expect(mono.headers()['content-type']).toBe('image/png');
 
   // A company without a logo cannot be ticked.
-  const companies = await (await page.request.get('/api/admin/companies?status=approved')).json();
+  const companies = await (await page.request.get(ADMIN + '/api/admin/companies?status=approved')).json();
   const noLogo = companies.companies.find((c: any) => !c.hasLogo);
-  if (noLogo) expect((await page.request.post(`/api/admin/companies/${noLogo.id}/homepage`, { data: { on: true } })).status()).toBe(400);
+  if (noLogo) expect((await page.request.post(ADMIN + `/api/admin/companies/${noLogo.id}/homepage`, { data: { on: true } })).status()).toBe(400);
 
   // Untick again so other tests see the default strip.
-  await page.goto('/admin/companies?homepage=1');
+  await page.goto(ADMIN + '/admin/companies?homepage=1');
   await page.getByRole('checkbox', { name: /show nimbus softworks on the homepage/i }).uncheck();
   await expect(page.locator('tbody')).toContainText('No companies match.');
 });
