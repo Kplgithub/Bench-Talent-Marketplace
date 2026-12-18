@@ -4,9 +4,10 @@ import { config } from '../config';
 import { one, q, tx } from '../lib/db';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { getBilling } from '../lib/settings';
-import { sendLater } from '../lib/email';
+import { sendLater, type Attachment } from '../lib/email';
 import { razorpay } from './razorpay';
 import { recordEvent } from './events';
+import { notifyCompany, notifyUser } from './notifications';
 import { hireWaiver, useWaiver } from './guarantee';
 
 /**
@@ -70,7 +71,7 @@ export async function applyUnlock(c: PoolClient, requestId: string, orderId: str
 }
 
 /** After the payment is saved: emails both sides and records the event. */
-export async function afterUnlock(requestId: string, invoiceNumber: string | null) {
+export async function afterUnlock(requestId: string, invoiceNumber: string | null, invoicePdf?: Promise<Attachment[] | undefined>) {
   const r = await one(
     `SELECT r.*, d.name AS developer_name, t.id AS thread_id, c.name AS company_name, ou.name AS owner_name, ou.email AS owner_email, cu.name AS client_name, cu.email AS client_email
        FROM detail_requests r JOIN developers d ON d.id=r.developer_id JOIN companies c ON c.id=r.company_id JOIN users ou ON ou.id=c.owner_user_id
@@ -81,9 +82,10 @@ export async function afterUnlock(requestId: string, invoiceNumber: string | nul
   if (!r) return;
   recordEvent(r.company_id, 'chat_started', r.developer_id, r.client_user_id);
   if (r.amount_paise > 0) {
-    sendLater('unlock_paid', r.owner_email, { name: r.owner_name, developerName: r.developer_name, amount: formatINR(r.amount_paise), invoiceNumber: invoiceNumber ?? '', threadUrl: `${config.publicSiteUrl}/company/inbox/${r.thread_id}` });
+    sendLater('unlock_paid', r.owner_email, { name: r.owner_name, developerName: r.developer_name, amount: formatINR(r.amount_paise), invoiceNumber: invoiceNumber ?? '', threadUrl: `${config.publicSiteUrl}/company/inbox/${r.thread_id}` }, invoicePdf);
   }
   sendLater('details_approved', r.client_email, { name: r.client_name, companyName: r.company_name, developerName: r.developer_name, shortlistUrl: `${config.publicSiteUrl}/client/chats/${r.thread_id}` });
+  notifyUser(r.client_user_id, { kind: 'shortlist_approved', title: `${r.company_name} accepted your shortlist`, body: `The chat about ${r.developer_name} is open now.`, url: r.thread_id ? `/client/chats/${r.thread_id}` : '/client/shortlist' });
 }
 
 /* ------------------------------------------------------------------------ */
@@ -105,6 +107,8 @@ export async function clientNotHiring(clientUserId: string, developerId: string,
     await queueUnlockRefund(c, r.id, 'The client decided not to hire this developer.');
   });
   await systemMessage(clientUserId, developerId, 'The client decided not to hire this developer. The company\'s held amount is being refunded in full.');
+  const info = await one(`SELECT d.name, t.id AS thread_id FROM developers d LEFT JOIN threads t ON t.client_user_id=$1 AND t.developer_id=d.id WHERE d.id=$2`, [clientUserId, developerId]);
+  notifyCompany(r.company_id, { kind: 'not_hiring', title: `Client is not hiring ${info?.name ?? 'the developer'}`, body: 'Your held amount is being refunded in full.', url: info?.thread_id ? `/company/inbox/${info.thread_id}` : '/company/requests' });
   await runUnlockRefunds();
 }
 
@@ -156,6 +160,7 @@ export async function completeHire(clientUserId: string, developerId: string, wa
     [clientUserId, developerId],
   );
   if (info) {
+    notifyCompany(done.company_id, { kind: 'hired', title: `${info.client_name} hired ${info.developer_name}`, body: 'The hire is confirmed on the platform.', url: info.thread_id ? `/company/inbox/${info.thread_id}` : '/company/requests' });
     if (done.amount_paise > 0) sendLater('unlock_captured', info.owner_email, { name: info.owner_name, developerName: info.developer_name, amount: formatINR(done.amount_paise), threadUrl: `${config.publicSiteUrl}/company/inbox/${info.thread_id}` });
     sendLater('hire_confirmed', info.client_email, {
       name: info.client_name, developerName: info.developer_name,

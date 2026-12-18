@@ -5,7 +5,9 @@ import { ADMIN_PERMISSIONS, slugify } from '@benchhire/shared';
 import { hashPassword, requireAdmin } from '../lib/auth';
 import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
-import { DEFAULT_BILLING, getBilling, putSetting } from '../lib/settings';
+import { DEFAULT_BILLING, getBilling, getInvoiceSettings, putSetting } from '../lib/settings';
+import { GST_STATES, gstinStateCode, normalizeGstin } from '@benchhire/shared';
+import { loadInvoice, sendPdf } from '../services/invoice';
 import { DEFAULT_LOGO_WALL_HEADING, logoWallHeading, serializeLogo } from '../services/homepage-logos';
 import { sendLater } from '../lib/email';
 import { config } from '../config';
@@ -21,7 +23,10 @@ import { blogAdminRouter } from './blog-admin';
 import { deleteFile, getFile, MIME, newKey, putFile, sendVideo, sniff } from '../lib/storage';
 import { adminReplacements } from '../services/guarantee';
 import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
-import { toCsv } from '../services/blog';
+import { rangeFromQuery, toCsv } from '../services/blog';
+import { notifyCompany } from '../services/notifications';
+import { siteAnalytics } from '../services/site-analytics';
+import { getForAdmin, listForAdmin, replyAsAdmin, setStatus as setSupportStatus } from '../services/support';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin());
@@ -45,6 +50,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM company_review_sources WHERE status='pending') AS pending_review_sources,
             (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
             (SELECT COUNT(*) FROM chat_flags WHERE status='open') AS open_chat_alerts,
+            (SELECT COUNT(*) FROM support_conversations c WHERE c.status='open' AND EXISTS (SELECT 1 FROM support_messages m WHERE m.conversation_id=c.id AND m.sender='user' AND m.created_at > COALESCE(c.admin_last_read_at, 'epoch'))) AS support_unread,
             (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
             (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds,
@@ -55,6 +61,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM blog_posts WHERE status='published') AS blog_posts,
             (SELECT COUNT(*) FROM blog_views WHERE created_at > now() - interval '7 days') AS blog_views_7d,
             (SELECT COUNT(*) FROM requirements WHERE status='open') AS open_requirements,
+            (SELECT COUNT(*) FROM requirement_leads WHERE status='new') AS new_leads,
             (SELECT COUNT(*) FROM offers WHERE status='accepted') AS offers_accepted`,
   );
   const recent = await q(`SELECT u.id, u.name, u.email, u.role, u.created_at, c.name AS company_name, c.status AS company_status FROM users u LEFT JOIN companies c ON c.owner_user_id=u.id WHERE u.role<>'admin' ORDER BY u.created_at DESC LIMIT 10`);
@@ -155,7 +162,7 @@ function adminCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url, website: c.website, location: c.location,
     teamSize: c.team_size, technologies: c.technologies, yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null, about: c.about, status: c.status, verified: c.verified, completeness: c.completeness,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, strength: Number(c.strength), developerCount: Number(c.developer_count ?? 0), createdAt: c.created_at, approvedAt: c.approved_at, ownerEmail: c.owner_email,
-    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key },
+    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key, gstNumber: c.gst_number ?? null, cinNumber: c.cin_number ?? null, verifiedAt: c.verified_at ?? null },
     featuredUntil: c.featured_until, onHomepage: !!c.on_homepage, hasLogo: !!c.logo_key,
   };
 }
@@ -200,7 +207,7 @@ adminRouter.post('/companies/:id/status', requireAdmin('companies'), async (req,
 
 adminRouter.post('/companies/:id/verified', requireAdmin('companies'), async (req, res) => {
   const { verified, note } = z.object({ verified: z.boolean(), note: z.string().trim().max(500).optional() }).parse(req.body);
-  const c = await one(`UPDATE companies SET verified=$2, verification_status = CASE WHEN $2 THEN 'verified' WHEN verification_status='submitted' THEN 'rejected' ELSE verification_status END, verification_note = COALESCE($3, verification_note) WHERE id=$1 RETURNING *`, [req.params.id, verified, note ?? null]);
+  const c = await one(`UPDATE companies SET verified=$2, verified_at = CASE WHEN $2 THEN COALESCE(CASE WHEN verified THEN verified_at END, now()) ELSE NULL END, verification_status = CASE WHEN $2 THEN 'verified' WHEN verification_status='submitted' THEN 'rejected' ELSE verification_status END, verification_note = COALESCE($3, verification_note) WHERE id=$1 RETURNING *`, [req.params.id, verified, note ?? null]);
   if (!c) throw notFound();
   const owner = await one('SELECT name, email FROM users WHERE id=$1', [c.owner_user_id]);
   if (owner && verified) sendLater('company_verified', owner.email, { name: owner.name, companyName: c.name });
@@ -454,8 +461,10 @@ adminRouter.get('/reviews', requireAdmin('reviews'), async (req, res) => {
 
 adminRouter.post('/reviews/:id/status', requireAdmin('reviews'), async (req, res) => {
   const { status } = z.object({ status: z.enum(['approved', 'removed', 'pending']) }).parse(req.body);
-  const r = await one('UPDATE reviews SET status=$2, removal_requested_at=NULL WHERE id=$1 RETURNING company_id', [req.params.id, status]);
+  const before = await one('SELECT status FROM reviews WHERE id=$1', [req.params.id]);
+  const r = await one('UPDATE reviews SET status=$2, removal_requested_at=NULL WHERE id=$1 RETURNING company_id, rating', [req.params.id, status]);
   if (!r) throw notFound();
+  if (status === 'approved' && before?.status !== 'approved') notifyCompany(r.company_id, { kind: 'review_live', title: `Your ${r.rating}-star review is live`, body: 'It now shows on your company page.', url: '/company/reviews' });
   await q('UPDATE review_reports SET resolved=true WHERE review_id=$1', [req.params.id]);
   await recomputeCompany(r.company_id);
   res.json({ ok: true });
@@ -739,6 +748,27 @@ adminRouter.get('/reports/export.csv', requireAdmin('reports'), async (req, res)
   res.send(csv);
 });
 
+/* ---------------- Leads & demand analytics ---------------- */
+
+adminRouter.get('/analytics', requireAdmin('reports'), async (req, res) => {
+  res.json(await siteAnalytics(rangeFromQuery(req.query)));
+});
+
+adminRouter.get('/analytics/export.csv', requireAdmin('reports'), async (req, res) => {
+  const range = rangeFromQuery(req.query);
+  const a = await siteAnalytics(range);
+  const type = String(req.query.type ?? 'sources');
+  let csv: string;
+  if (type === 'skills') csv = toCsv(a.skills, ['name', 'searches', 'requirements', 'shortlists', 'hires', 'hireRate', 'listed', 'lowSupply']);
+  else if (type === 'cities') csv = toCsv(a.cities, ['city', 'visits', 'clients', 'companies', 'requirements', 'shortlists']);
+  else if (type === 'daily') csv = toCsv(a.daily, ['day', 'visits', 'signups', 'requirements', 'shortlists']);
+  else if (type === 'pages') csv = toCsv(a.landingPages, ['path', 'visits', 'signups']);
+  else csv = toCsv(a.sources, ['source', 'visits', 'clients', 'companies', 'contacts', 'leads', 'signupRate', 'requirements', 'shortlists', 'hires', 'hireRate']);
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="leads-${type}-${range.from.toISOString().slice(0, 10)}-to-${range.to.toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
 /* ---------------- Admin users ---------------- */
 
 adminRouter.get('/admins', requireAdmin('admins'), async (_req, res) => {
@@ -783,7 +813,7 @@ adminRouter.get('/billing', requireAdmin('billing'), async (_req, res) => {
     q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, c.name AS company_name FROM invoices i LEFT JOIN companies c ON c.id=i.company_id ORDER BY i.issued_at DESC LIMIT 200`),
   ]);
   res.json({
-    settings: billing, defaults: DEFAULT_BILLING,
+    settings: billing, defaults: DEFAULT_BILLING, invoiceSettings: await getInvoiceSettings(),
     companies: companies.map((c) => ({ id: c.id, name: c.name, slug: c.slug, status: c.status, available: Number(c.available), active: Number(c.active), totalSlots: Number(c.total_slots), paidPaise: Number(c.paid_paise), refundedPaise: Number(c.refunded_paise) })),
     payments: payments.map((p) => ({ id: p.id, purpose: p.purpose, slots: p.slots, amountPaise: p.amount_paise, status: p.status, razorpayOrderId: p.razorpay_order_id, paymentId: p.razorpay_payment_id, createdAt: p.created_at, paidAt: p.paid_at, companyName: p.company_name, clientName: p.client_name, invoiceNumber: p.invoice_number, invoiceId: p.invoice_id })),
     refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, attempts: r.attempts, lastError: r.last_error, razorpayRefundId: r.razorpay_refund_id, createdAt: r.created_at, processedAt: r.processed_at, companyName: r.company_name, developerName: r.developer_name })),
@@ -812,9 +842,29 @@ adminRouter.put('/billing/settings', requireAdmin('billing'), async (req, res) =
 });
 
 adminRouter.get('/billing/invoices/:id', requireAdmin('billing'), async (req, res) => {
-  const inv = await one(`SELECT i.*, o.slots, o.razorpay_payment_id, o.paid_at FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1`, [req.params.id]);
-  if (!inv) throw notFound();
-  res.json({ invoice: { id: inv.id, number: inv.number, amountPaise: inv.amount_paise, issuedAt: inv.issued_at, paidAt: inv.paid_at, paymentId: inv.razorpay_payment_id, ...inv.data } });
+  res.json({ invoice: await loadInvoice(String(req.params.id), { admin: true }) });
+});
+
+adminRouter.get('/billing/invoices/:id/pdf', requireAdmin('billing'), async (req, res) => {
+  await sendPdf(res, await loadInvoice(String(req.params.id), { admin: true }), req.query.view === '1');
+});
+
+/** Seller details on every new invoice (old invoices keep what they were issued with). */
+adminRouter.put('/billing/invoice-settings', requireAdmin('billing'), async (req, res) => {
+  const b = z.object({
+    legalName: z.string().trim().max(200).default(''),
+    gstin: z.string().max(20).default(''),
+    address: z.string().trim().max(500).default(''),
+    stateCode: z.string().max(2).default(''),
+    sacCode: z.string().trim().regex(/^\d{0,8}$/, 'SAC code is digits only, like 998599.').default('998599'),
+    email: z.union([z.literal(''), z.string().trim().email()]).default(''),
+    note: z.string().trim().max(300).default(''),
+  }).parse(req.body);
+  const gstin = normalizeGstin(b.gstin);
+  if (gstin && !gstinStateCode(gstin)) throw badRequest('This GSTIN does not look right. It has 15 characters, like 27ABCDE1234F1Z5.');
+  const stateCode = gstinStateCode(gstin) ?? (GST_STATES.some((s) => s.code === b.stateCode) ? b.stateCode : '');
+  await putSetting('invoice', { ...b, gstin, stateCode });
+  res.json({ ok: true, gstin, stateCode });
 });
 
 adminRouter.post('/billing/refunds/:id/retry', requireAdmin('billing'), async (req, res) => {
@@ -833,6 +883,25 @@ adminRouter.post('/billing/run-jobs', requireAdmin('billing'), async (_req, res)
 adminRouter.get('/contact-messages', requireAdmin('content'), async (_req, res) => {
   const rows = await q('SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200');
   res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, company: m.company, role: m.role, topic: m.topic, subject: m.subject, message: m.message, createdAt: m.created_at })) });
+});
+
+/* ---------------- Requirement leads (posted without an account) ---------------- */
+
+adminRouter.get('/leads', requireAdmin('clients'), async (req, res) => {
+  const status = z.enum(['all', 'new', 'contacted', 'converted', 'closed']).catch('all').parse(req.query.status ?? 'all');
+  const rows = await q(`SELECT l.*, (SELECT id FROM users u WHERE u.email=l.email LIMIT 1) AS user_id FROM requirement_leads l ${status === 'all' ? '' : 'WHERE l.status=$1'} ORDER BY l.created_at DESC LIMIT 300`, status === 'all' ? [] : [status]);
+  const counts = await one(`SELECT COUNT(*) FILTER (WHERE status='new') AS new, COUNT(*) AS total FROM requirement_leads`);
+  res.json({
+    counts: { new: Number(counts?.new ?? 0), total: Number(counts?.total ?? 0) },
+    leads: rows.map((l) => ({ id: l.id, token: l.token, name: l.name, email: l.email, companyName: l.company_name, skills: l.skills, minYears: l.min_years, budgetPaise: l.budget_paise, budgetUnit: l.budget_unit, engagement: l.engagement, city: l.city, notes: l.notes, matchCount: l.match_count, alerts: l.alerts, status: l.status, adminNote: l.admin_note, hasAccount: !!l.user_id, createdAt: l.created_at })),
+  });
+});
+
+adminRouter.post('/leads/:id', requireAdmin('clients'), async (req, res) => {
+  const b = z.object({ status: z.enum(['new', 'contacted', 'converted', 'closed']), adminNote: z.string().trim().max(2000).optional().nullable() }).parse(req.body);
+  const r = await one('UPDATE requirement_leads SET status=$2, admin_note=COALESCE($3, admin_note), updated_at=now() WHERE id=$1 RETURNING id', [req.params.id, b.status, b.adminNote ?? null]);
+  if (!r) throw notFound();
+  res.json({ ok: true });
 });
 
 /* ---------------- Screening requests ---------------- */
@@ -920,5 +989,27 @@ adminRouter.delete('/homepage-logos/:id', requireAdmin('content'), async (req, r
   const cur = await one('DELETE FROM homepage_logos WHERE id=$1 RETURNING logo_key', [req.params.id]);
   if (!cur) throw notFound();
   await deleteFile(cur.logo_key);
+  res.json({ ok: true });
+});
+
+/* ---------------- Support chat ---------------- */
+
+adminRouter.get('/support', requireAdmin('chats'), async (req, res) => {
+  const status = z.enum(['open', 'closed', 'all']).catch('open').parse(req.query.status);
+  res.json({ conversations: await listForAdmin(status) });
+});
+
+adminRouter.get('/support/:id', requireAdmin('chats'), async (req, res) => {
+  res.json(await getForAdmin(z.uuid().parse(req.params.id)));
+});
+
+adminRouter.post('/support/:id/messages', requireAdmin('chats'), async (req, res) => {
+  const { body } = z.object({ body: z.string().trim().min(1, 'Please write a message.').max(4000) }).parse(req.body);
+  res.status(201).json({ message: await replyAsAdmin(req.user!.id, z.uuid().parse(req.params.id), body) });
+});
+
+adminRouter.post('/support/:id/status', requireAdmin('chats'), async (req, res) => {
+  const { status } = z.object({ status: z.enum(['open', 'closed']) }).parse(req.body);
+  await setSupportStatus(z.uuid().parse(req.params.id), status);
   res.json({ ok: true });
 });

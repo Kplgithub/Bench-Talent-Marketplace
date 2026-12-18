@@ -162,9 +162,9 @@ export async function seedTestAccounts() {
   const ownerId: string = owner!.id;
   const co = await one(
     `INSERT INTO companies(owner_user_id, name, slug, contact_person, work_email, linkedin_url, about, website, location, team_size, technologies, years_in_business, founded_year,
-                           status, verified, verification_status, approved_at, services, industries, created_at)
+                           status, verified, verification_status, approved_at, services, industries, created_at, gst_number, cin_number, verified_at)
      VALUES ($1,'Codevista Technologies',$2,'Sanjay Deshmukh',$3,'https://www.linkedin.com/company/codevista-technologies-example',$4,'https://codevista.example.com','Indore, Madhya Pradesh','51-200',$5,12,2014,
-             'approved', true, 'verified', now() - interval '110 days', $6, $7, now() - interval '120 days') RETURNING id`,
+             'approved', true, 'verified', now() - interval '110 days', $6, $7, now() - interval '120 days', '23AAJCC4821K1ZP', 'U72200MP2014PTC033512', now() - interval '100 days') RETURNING id`,
     [
       ownerId, slugify('Codevista Technologies'), TEST_COMPANY.email,
       'Codevista Technologies is a 140-person software company in Indore that builds web apps, mobile apps and cloud platforms for retail, healthcare and finance businesses. Since 2014 we have delivered more than 260 projects for clients in India, the UAE, the UK and the US. Our developers work in your time zone, join your stand-ups and use your tools from the first day.',
@@ -177,7 +177,7 @@ export async function seedTestAccounts() {
   await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'owner') ON CONFLICT DO NOTHING`, [cid, ownerId]);
   // A second team member, so the Team page has someone in it.
   const recruiter = await one(`INSERT INTO users(email, password_hash, role, name) VALUES ('meenal@codevista.example.com',$1,'company','Meenal Soni') ON CONFLICT (email) DO NOTHING RETURNING id`, [await hashPassword(TEST_COMPANY.password)]);
-  if (recruiter) await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING`, [cid, recruiter.id]);
+  if (recruiter) await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'hr') ON CONFLICT DO NOTHING`, [cid, recruiter.id]);
 
   const dev: Record<string, string> = {};
   for (const d of DEVS) {
@@ -227,7 +227,7 @@ export async function seedTestAccounts() {
     { by: uid, side: 'client', at: daysAgo(8.7), body: 'Hi Sanjay, we are rebuilding our D2C storefront in Next.js and need a senior React developer for 6 months. Aman\'s storefront project looks very close to what we need. Is he free from next week?' },
     { by: ownerId, side: 'company', at: daysAgo(8.6), body: 'Hello Aditi, thanks for reaching out. Yes, Aman has just wrapped up his last project and can start on Monday. He led the storefront rebuild you saw and knows server rendering and Core Web Vitals well.' },
     { by: uid, side: 'client', at: daysAgo(8.5), body: 'Great. Our team works 10 am to 7 pm IST and uses Jira and GitHub. Could we do a 45-minute technical round with our tech lead?' },
-    { by: uid, side: 'client', at: daysAgo(8.4), body: '', interview: { scheduledAt: daysAgo(6).toISOString(), meetingLink: 'https://meet.example.com/brightcart-aman', note: 'Technical round with Karthik (tech lead): React, Next.js, performance' } },
+    { by: uid, side: 'client', at: daysAgo(8.4), body: '', interview: { scheduledAt: daysAgo(6).toISOString(), meetingLink: 'https://meet.google.com/brt-aman-int', note: 'Technical round with Karthik (tech lead): React, Next.js, performance' } },
     { by: ownerId, side: 'company', at: daysAgo(8.3), body: 'Confirmed, Aman will join. He is comfortable with Jira and GitHub and those hours.' },
     { by: uid, side: 'client', at: daysAgo(5.8), body: 'The interview went well, our lead was impressed. Sending the offer for 6 months now.' },
   ]);
@@ -340,6 +340,7 @@ export async function seedTestAccounts() {
   );
   await q(`INSERT INTO company_events(company_id, developer_id, kind, actor_user_id, created_at) VALUES ($1,$2,'interview',$3,$4), ($1,$2,'offer',$3,$5), ($1,$6,'hired',$3,$7)`, [cid, dev.aman, uid, daysAgo(8.4), daysAgo(5.7), dev.yash, daysAgo(36)]);
 
+  await q(`UPDATE developers SET interview_hours='{"days":[1,2,3,4,5],"from":"10:00","to":"17:00","slotMinutes":45,"timeZone":"Asia/Kolkata"}' WHERE company_id=$1 AND status='listed'`, [cid]);
   await recomputeReviewTotals(cid).catch(() => undefined);
   await recomputeCompany(cid);
 

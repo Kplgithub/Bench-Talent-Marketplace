@@ -1,3 +1,4 @@
+import { roleBlock } from '@/components/company-role';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { BarList, LineChart, Stat, dayLabel } from '@/components/charts';
@@ -10,6 +11,8 @@ function pct(now: number, prev: number): number | null {
 }
 
 export default async function CompanyAnalyticsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const blocked = await roleBlock('analytics');
+  if (blocked) return blocked;
   const sp = await searchParams;
   const days = RANGES.some(([d]) => d === sp.days) ? sp.days! : '30';
   const a = await api<any>(`/api/company/analytics?days=${days}`);
