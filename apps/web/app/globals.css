@@ -982,3 +982,13 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .dev-timeline li { padding-left: 16px; border-left: 2px solid var(--line-2); }
 .dev-timeline .t { font-weight: 600; color: var(--ink); }
 .dev-timeline .s { color: var(--muted); font-size: 0.9rem; }
+
+/* Company team page */
+.team-table .input-sm { padding: 6px 10px; min-height: 0; font-size: .9rem; width: auto; }
+@media (max-width: 640px) {
+  .team-table thead { display: none; }
+  .team-table, .team-table tbody, .team-table tr, .team-table td { display: block; width: 100%; }
+  .team-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .team-table td { border: 0; padding: 4px 0; }
+  .team-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
+}

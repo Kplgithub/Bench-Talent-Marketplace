@@ -2,12 +2,12 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import { z } from 'zod';
-import { checkWorkEmail, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
+import { companyRoleCan, COMPANY_ROLE_LABELS, type CompanyArea, checkWorkEmail, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
 import { recomputeReviewTotals, serializeSource, SOURCE_STALE_DAYS } from '../services/review-sources';
 import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
 import { one, q, tx } from '../lib/db';
-import { badRequest, notFound } from '../lib/errors';
+import { badRequest, forbidden, notFound } from '../lib/errors';
 import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
 import { sendLater } from '../lib/email';
 import { peid } from '../services/peid';
@@ -27,6 +27,26 @@ import { hashPassword } from '../lib/auth';
 
 export const companyRouter = Router();
 companyRouter.use(requireRole('company'));
+
+/** Which part of the company area a request belongs to, so team roles (owner, manager, hr) can be enforced here and not only in the menu. */
+function areaOf(method: string, path: string): CompanyArea | null {
+  if (path.startsWith('/team')) return 'team';
+  if (path.startsWith('/analytics')) return 'analytics';
+  if (path.startsWith('/reviews') || path.startsWith('/review-requests') || path.startsWith('/review-sources')) return 'reviews';
+  if (path.startsWith('/verification') || (path.startsWith('/me') && method !== 'GET')) return 'profile';
+  if (path.startsWith('/requirements')) return 'requirements';
+  if (path.startsWith('/requests')) return 'requests';
+  if (path.startsWith('/developers') || path.startsWith('/peid')) return 'developers';
+  // GET /billing is read by the overview and profile pages too; paying is open to every role.
+  if (path.startsWith('/billing') && method !== 'GET') return 'billing';
+  return null;
+}
+
+companyRouter.use((req, _res, next) => {
+  const area = areaOf(req.method, req.path);
+  if (area && !companyRoleCan(req.user?.companyRole ?? 'owner', area)) return next(forbidden('Your team role does not include this. Ask your account owner.'));
+  next();
+});
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
 
@@ -667,43 +687,63 @@ companyRouter.post('/verification/order', async (req, res) => {
   });
 });
 
-/* ---------------- Team members ---------------- */
+/* ---------------- Team members (owner only, enforced above) ---------------- */
 
-function requireOwner(req: any) {
-  if (req.user?.companyRole !== 'owner') throw badRequest('Only the account owner can manage team members.');
+const inviteRole = z.enum(['manager', 'hr']);
+
+async function sendInvite(companyId: string, userId: string, inviterName: string) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const m = await one(`UPDATE users u SET reset_token_hash=$2, reset_expires_at=now() + interval '7 days' FROM company_members cm, companies c
+     WHERE u.id=$1 AND cm.user_id=u.id AND cm.company_id=$3 AND c.id=cm.company_id RETURNING u.email, u.name, cm.member_role, c.name AS company_name`, [userId, hash, companyId]);
+  if (!m) throw notFound('Team member not found.');
+  sendLater('team_invite', m.email, { name: m.name, inviterName, companyName: m.company_name, roleName: COMPANY_ROLE_LABELS[m.member_role as 'manager' | 'hr'] ?? 'Manager', setPasswordUrl: `${config.publicSiteUrl}/reset-password?token=${token}&welcome=1` });
 }
 
 companyRouter.get('/team', async (req, res) => {
   const id = companyIdOf(req);
   const rows = await q(`SELECT u.id, u.name, u.email, u.status, u.last_login_at, cm.member_role, cm.created_at FROM company_members cm JOIN users u ON u.id=cm.user_id WHERE cm.company_id=$1 ORDER BY (cm.member_role='owner') DESC, cm.created_at`, [id]);
-  res.json({ members: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, status: m.status, role: m.member_role, lastLoginAt: m.last_login_at, joinedAt: m.created_at })), myRole: req.user!.companyRole ?? 'owner' });
+  res.json({ members: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, status: m.status, role: m.member_role, invitePending: m.member_role !== 'owner' && !m.last_login_at, lastLoginAt: m.last_login_at, joinedAt: m.created_at })), myRole: req.user!.companyRole ?? 'owner' });
 });
 
 companyRouter.post('/team', async (req, res) => {
   const id = companyIdOf(req);
-  requireOwner(req);
-  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email().max(200) }).parse(req.body);
+  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email().max(200), role: inviteRole.default('manager') }).parse(req.body);
+  const email = b.email.trim().toLowerCase();
   const count = await one('SELECT COUNT(*) AS n FROM company_members WHERE company_id=$1', [id]);
   if (Number(count?.n ?? 0) >= 10) throw badRequest('A company can have up to 10 team members.');
-  const exists = await one('SELECT id FROM users WHERE email=$1', [b.email]);
+  const exists = await one('SELECT id FROM users WHERE lower(email)=$1', [email]);
   if (exists) throw badRequest('An account with this email already exists. Ask them to use a different email, or contact support.');
-  const token = crypto.randomBytes(32).toString('hex');
-  const hash = crypto.createHash('sha256').update(token).digest('hex');
-  const c = await loadCompany(id);
   const u = await tx(async (cx) => {
-    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name, reset_token_hash, reset_expires_at) VALUES ($1,$2,'company',$3,$4, now() + interval '7 days') RETURNING id, email, name`, [b.email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name, hash]);
-    await cx.query(`INSERT INTO company_members(company_id, user_id, member_role, invited_by) VALUES ($1,$2,'member',$3)`, [id, r.rows[0].id, req.user!.id]);
+    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name) VALUES ($1,$2,'company',$3) RETURNING id`, [email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name]);
+    await cx.query(`INSERT INTO company_members(company_id, user_id, member_role, invited_by) VALUES ($1,$2,$3,$4)`, [id, r.rows[0].id, b.role, req.user!.id]);
     return r.rows[0];
   });
-  sendLater('team_invite', u.email, { name: u.name, inviterName: req.user!.name, companyName: c.name, setPasswordUrl: `${config.publicSiteUrl}/reset-password?token=${token}&welcome=1` });
+  await sendInvite(id, u.id, req.user!.name);
   res.status(201).json({ id: u.id });
+});
+
+companyRouter.put('/team/:userId', async (req, res) => {
+  const id = companyIdOf(req);
+  const b = z.object({ role: inviteRole }).parse(req.body);
+  const m = await one(`UPDATE company_members SET member_role=$3 WHERE company_id=$1 AND user_id=$2 AND member_role<>'owner' RETURNING user_id`, [id, req.params.userId, b.role]);
+  if (!m) throw notFound('Team member not found.');
+  res.json({ ok: true });
+});
+
+companyRouter.post('/team/:userId/resend', async (req, res) => {
+  const id = companyIdOf(req);
+  const m = await one(`SELECT u.last_login_at FROM company_members cm JOIN users u ON u.id=cm.user_id WHERE cm.company_id=$1 AND cm.user_id=$2 AND cm.member_role<>'owner'`, [id, req.params.userId]);
+  if (!m) throw notFound('Team member not found.');
+  if (m.last_login_at) throw badRequest('This person has already logged in.');
+  await sendInvite(id, req.params.userId, req.user!.name);
+  res.json({ ok: true });
 });
 
 companyRouter.delete('/team/:userId', async (req, res) => {
   const id = companyIdOf(req);
-  requireOwner(req);
   if (req.params.userId === req.user!.id) throw badRequest('You cannot remove yourself.');
-  const m = await one(`DELETE FROM company_members WHERE company_id=$1 AND user_id=$2 AND member_role='member' RETURNING user_id`, [id, req.params.userId]);
+  const m = await one(`DELETE FROM company_members WHERE company_id=$1 AND user_id=$2 AND member_role<>'owner' RETURNING user_id`, [id, req.params.userId]);
   if (!m) throw notFound('Team member not found.');
   await q(`DELETE FROM users WHERE id=$1 AND role='company'`, [m.user_id]);
   res.json({ ok: true });
