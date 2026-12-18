@@ -13,11 +13,13 @@ import { razorpay } from '../services/razorpay';
 import { recomputeCompany } from '../services/company';
 import { config } from '../config';
 import { maskContactDetails } from '@benchhire/shared';
+import { alertDeveloperShortlisted } from '../services/leads';
 import { recordEvent } from '../services/events';
 import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
 import { openThread } from '../services/chat';
 import { clientNotHiring, completeHire, hireQuote } from '../services/unlock';
+import { notifyCompany } from '../services/notifications';
 import { emailInvoice, loadInvoice, parseBillingDetails, sendPdf } from '../services/invoice';
 
 export const clientRouter = Router();
@@ -118,6 +120,7 @@ clientRouter.post('/shortlist/:developerId', async (req, res) => {
   if (!d) throw notFound('This developer is not available.');
   await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, d.id]);
   await sendDetailRequest(req.user!.id, d.id);
+  await alertDeveloperShortlisted(req.user!.id, d.id).catch((e) => console.error('[alerts] shortlist', e));
   res.status(201).json({ ok: true, detailStatus: await requestStatus(req.user!.id, d.id) });
 });
 
@@ -206,7 +209,7 @@ const requirementSchema = z.object({
 });
 
 function shapeRequirement(r: any) {
-  return { id: r.id, title: r.title, description: r.description, skills: r.skills, minYears: r.min_years, budgetPaise: r.budget_paise, budgetUnit: r.budget_unit, engagement: r.engagement, startDate: r.start_date, durationMonths: r.duration_months, status: r.status, createdAt: r.created_at, closedAt: r.closed_at, proposalCount: Number(r.proposal_count ?? 0), newProposals: Number(r.new_proposals ?? 0) };
+  return { id: r.id, title: r.title, description: r.description, skills: r.skills, minYears: r.min_years, budgetPaise: r.budget_paise, budgetUnit: r.budget_unit, engagement: r.engagement, startDate: r.start_date, durationMonths: r.duration_months, status: r.status, createdAt: r.created_at, closedAt: r.closed_at, alerts: r.alerts !== false, proposalCount: Number(r.proposal_count ?? 0), newProposals: Number(r.new_proposals ?? 0) };
 }
 
 clientRouter.get('/requirements', async (req, res) => {
@@ -248,6 +251,14 @@ clientRouter.post('/requirements/:id/close', async (req, res) => {
   res.json({ ok: true });
 });
 
+/** Email me when a new matching developer is listed (on by default). */
+clientRouter.post('/requirements/:id/alerts', async (req, res) => {
+  const { on } = z.object({ on: z.boolean() }).parse(req.body);
+  const r = await one(`UPDATE requirements SET alerts=$3, last_alerted_at = CASE WHEN $3 THEN now() ELSE last_alerted_at END WHERE id=$1 AND client_user_id=$2 RETURNING id`, [req.params.id, req.user!.id, on]);
+  if (!r) throw notFound();
+  res.json({ ok: true, on });
+});
+
 clientRouter.post('/requirements/:id/reopen', async (req, res) => {
   const r = await one(`UPDATE requirements SET status='open', closed_at=NULL WHERE id=$1 AND client_user_id=$2 RETURNING id`, [req.params.id, req.user!.id]);
   if (!r) throw notFound();
@@ -261,6 +272,7 @@ clientRouter.post('/proposals/:id/status', async (req, res) => {
   if (status === 'shortlisted') {
     await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
     await sendDetailRequest(req.user!.id, p.developer_id).catch(() => undefined);
+    await alertDeveloperShortlisted(req.user!.id, p.developer_id).catch((e) => console.error('[alerts] shortlist', e));
   }
   res.json({ ok: true });
 });
@@ -273,6 +285,7 @@ clientRouter.post('/proposals/:id/chat', async (req, res) => {
     // The chat opens once the company accepts the shortlist, so shortlist the developer for the client.
     await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
     await sendDetailRequest(req.user!.id, p.developer_id);
+    await alertDeveloperShortlisted(req.user!.id, p.developer_id).catch((e) => console.error('[alerts] shortlist', e));
     return res.json({ threadId: null, shortlisted: true });
   }
   const t = await openThread(req.user!, p.developer_id);
@@ -322,6 +335,7 @@ clientRouter.post('/reviews', async (req, res) => {
   await q(`INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body) VALUES ($1,$2,$3,$4,$5,$6)`, [b.companyId, req.user!.id, thread!.id, b.rating, b.title ? maskContactDetails(b.title) : null, maskContactDetails(b.body)]);
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [b.companyId]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  notifyCompany(b.companyId, { kind: 'review_received', title: `New ${b.rating}-star review`, body: 'It goes live after a quick check by our team.', url: '/company/reviews' });
   await recomputeCompany(b.companyId);
   res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
@@ -330,12 +344,13 @@ clientRouter.post('/reviews', async (req, res) => {
 
 clientRouter.get('/review-requests', async (req, res) => {
   const rows = await q(
-    `SELECT rr.id, rr.company_id, rr.created_at, c.name AS company_name, c.slug, d.name AS developer_name
+    `SELECT rr.id, rr.company_id, rr.created_at, rr.kind, c.name AS company_name, c.slug, d.name AS developer_name,
+            (SELECT dr.outcome_at FROM detail_requests dr WHERE dr.client_user_id=rr.client_user_id AND dr.developer_id=rr.developer_id AND dr.outcome='hired') AS hired_at
        FROM review_requests rr JOIN companies c ON c.id=rr.company_id JOIN developers d ON d.id=rr.developer_id
       WHERE rr.client_user_id=$1 AND rr.status='open' ORDER BY rr.created_at DESC`,
     [req.user!.id],
   );
-  res.json({ requests: rows.map((r) => ({ id: r.id, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, createdAt: r.created_at })) });
+  res.json({ requests: rows.map((r) => ({ id: r.id, kind: r.kind, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, hiredAt: r.hired_at, createdAt: r.created_at })) });
 });
 
 /** Answering a request saves the review as pending: like every review, it goes live after the admin approves it. */
@@ -353,6 +368,7 @@ clientRouter.post('/review-requests/:id/review', async (req, res) => {
   });
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [rr.company_id]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  notifyCompany(rr.company_id, { kind: 'review_received', title: `New ${b.rating}-star review`, body: 'It goes live after a quick check by our team.', url: '/company/reviews' });
   res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
 

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { checkWorkEmail, EXPERIENCE_LEVELS } from '@benchhire/shared';
+import { checkWorkEmail, EXPERIENCE_LEVELS, maskContactDetails } from '@benchhire/shared';
 import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { getContent, getSiteSettings } from '../services/content';
@@ -12,6 +12,7 @@ import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
 import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
 import { publicLogoWall } from '../services/homepage-logos';
 import { monoLogo } from '../services/logo-mono';
+import { createLead, leadByToken, matchesFor, setAlerts, shapeLeadPublic, shapeMatches } from '../services/leads';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -25,7 +26,11 @@ publicRouter.get('/site', async (req, res) => {
     footer,
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
-    pricing: { pricePerDeveloperPaise: billing.pricePerDeveloperPaise, refundPercent: billing.refundPercent, listingDays: billing.listingDays, gstPercent: billing.gstPercent, maxSlotsPerPurchase: billing.maxSlotsPerPurchase },
+    pricing: {
+      pricePerDeveloperPaise: billing.pricePerDeveloperPaise, refundPercent: billing.refundPercent, listingDays: billing.listingDays, gstPercent: billing.gstPercent, maxSlotsPerPurchase: billing.maxSlotsPerPurchase,
+      hireFeePaise: billing.clientHireChargeEnabled ? Math.max(0, billing.clientHireChargePaise) : 0,
+      unlockPricePaise: billing.unlockPricePaise ?? billing.pricePerDeveloperPaise,
+    },
   });
 });
 
@@ -58,9 +63,9 @@ publicRouter.get('/home', async (req, res) => {
     q(`SELECT c.id, c.name, c.slug, c.rating_avg, c.review_count, c.verified, c.technologies, c.featured_until, c.location, c.logo_key, c.about,
               (SELECT COUNT(*) FROM developers d WHERE d.company_id=c.id AND d.status='listed') AS developer_count
          FROM companies c WHERE c.status='approved' ORDER BY (c.featured_until IS NOT NULL AND c.featured_until > now()) DESC, c.strength DESC, c.name LIMIT 12`),
-    q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, u.name AS client_name, cl.company_name AS client_company
+    q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, c.slug AS company_slug, u.name AS client_name, cl.company_name AS client_company
          FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
-        WHERE r.status='approved' ORDER BY r.created_at DESC LIMIT 6`),
+        WHERE ${APPROVED_REVIEW_SQL} ORDER BY r.created_at DESC LIMIT 6`),
     allSkills(),
     q(`SELECT s.id, s.name, s.slug, COUNT(*) AS n FROM skills s JOIN developers d ON s.id = ANY(d.skill_ids) JOIN companies c ON c.id=d.company_id WHERE ${VISIBLE_DEV_SQL} GROUP BY s.id ORDER BY n DESC, s.name LIMIT 16`),
     q(`SELECT k.slug, COUNT(d.id) AS n
@@ -84,7 +89,8 @@ publicRouter.get('/home', async (req, res) => {
     stats: { developers: Number(stats?.developers ?? 0), companies: Number(stats?.companies ?? 0), skills: Number(stats?.skills ?? 0) },
     featured: featured.map((d) => serializeDeveloper('visitor', d, null, { isOwner: false })),
     topCompanies: topCompanies.map((c) => ({ ...publicCompany(c), about: typeof c.about === 'string' ? (c.about.length > 150 ? c.about.slice(0, c.about.lastIndexOf(' ', 150)) + '…' : c.about) : null })),
-    reviews: reviews.map((r) => ({ rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, companyName: r.company_name, clientName: firstNameInitial(r.client_name), clientCompany: r.client_company })),
+    reviews: reviews.map(publicReview),
+    reviewStats: await reviewStats(),
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
     levels: EXPERIENCE_LEVELS,
@@ -102,6 +108,39 @@ publicRouter.post('/search/parse', async (req, res) => {
   const { text } = z.object({ text: z.string().max(20000) }).parse(req.body);
   const parsed = await parseQuery(text);
   res.json({ parsed: { skills: parsed.skills.map((s) => ({ name: s.name, slug: s.slug })), role: parsed.role, minYears: parsed.minYears, maxYears: parsed.maxYears } });
+});
+
+/* ---------------- Client reviews (only reviews the admin approved, for approved companies) ---------------- */
+
+const APPROVED_REVIEW_SQL = `r.status='approved' AND c.status='approved'`;
+
+function publicReview(r: any) {
+  return { rating: r.rating, title: r.title, body: r.body, createdAt: r.created_at, companyName: r.company_name, companySlug: r.company_slug, clientName: firstNameInitial(r.client_name), clientCompany: r.client_company };
+}
+
+async function reviewStats() {
+  const rows = await q<{ rating: number; n: string }>(`SELECT r.rating, COUNT(*) AS n FROM reviews r JOIN companies c ON c.id=r.company_id WHERE ${APPROVED_REVIEW_SQL} GROUP BY r.rating`);
+  const byStar: Record<string, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let count = 0, sum = 0;
+  for (const r of rows) { byStar[r.rating] = Number(r.n); count += Number(r.n); sum += r.rating * Number(r.n); }
+  return { count, average: count ? Math.round((sum / count) * 10) / 10 : 0, byStar };
+}
+
+publicRouter.get('/reviews', async (req, res) => {
+  const p = z.object({ rating: z.coerce.number().int().min(1).max(5).optional().catch(undefined), page: z.coerce.number().int().min(1).max(1000).catch(1).default(1) }).parse(req.query);
+  const perPage = 12;
+  const where = `${APPROVED_REVIEW_SQL}${p.rating ? ' AND r.rating = $1' : ''}`;
+  const args = p.rating ? [p.rating] : [];
+  const [rows, total, stats] = await Promise.all([
+    q(`SELECT r.rating, r.title, r.body, r.created_at, c.name AS company_name, c.slug AS company_slug, u.name AS client_name, cl.company_name AS client_company
+         FROM reviews r JOIN companies c ON c.id=r.company_id JOIN users u ON u.id=r.client_user_id LEFT JOIN clients cl ON cl.user_id=u.id
+        WHERE ${where} ORDER BY r.created_at DESC LIMIT ${perPage} OFFSET ${(p.page - 1) * perPage}`, args),
+    one<{ n: string }>(`SELECT COUNT(*) AS n FROM reviews r JOIN companies c ON c.id=r.company_id WHERE ${where}`, args),
+    reviewStats(),
+  ]);
+  const n = Number(total?.n ?? 0);
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ reviews: rows.map(publicReview), total: n, page: p.page, pages: Math.max(1, Math.ceil(n / perPage)), rating: p.rating ?? null, stats });
 });
 
 function firstNameInitial(name: string) {
@@ -291,6 +330,8 @@ publicRouter.get('/companies/:slug', async (req, res) => {
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null,
     createdAt: c.created_at, featured: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()),
     ratingAvg: Number(c.rating_avg), reviewCount: Number(c.review_count),
+    // Only what was checked, never the numbers themselves.
+    trust: c.verified ? { gstChecked: !!c.gst_number, cinChecked: !!c.cin_number, documentChecked: !!c.verification_doc_key, verifiedAt: c.verified_at ?? null } : null,
   };
   if (!req.user) return res.json({ company, reviewBreakdown, requiresLogin: true });
   const [reviews, devs] = await Promise.all([
@@ -355,6 +396,49 @@ publicRouter.post('/contact', async (req, res) => {
   const subject = CONTACT_TOPICS[b.topic];
   await q('INSERT INTO contact_messages(name, email, company, role, topic, subject, message) VALUES ($1,$2,$3,$4,$5,$6,$7)', [b.name, b.email.toLowerCase(), b.company, b.role, b.topic, subject, b.message]);
   res.status(201).json({ ok: true });
+});
+
+/* ---------------- Post a requirement without an account ---------------- */
+
+publicRouter.post('/requirement-leads', async (req, res) => {
+  const b = z
+    .object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().trim().max(200),
+      companyName: z.string().trim().min(2).max(150),
+      skills: z.array(z.string().trim().min(1).max(60)).min(1).max(10),
+      minYears: z.coerce.number().int().min(0).max(30).default(0),
+      budget: z.coerce.number().int().min(0).max(100000000).optional().nullable(),
+      budgetUnit: z.enum(['month', 'hour']).default('month'),
+      engagement: z.enum(['full-time', 'part-time', 'both']).default('full-time'),
+      city: z.string().trim().max(80).optional().nullable(),
+      notes: z.string().trim().max(1000).optional().nullable(),
+      website: z.string().optional(), // hidden field; people never fill it
+    })
+    .parse(req.body);
+  if (b.website) return res.status(201).json({ token: null, total: 0, developers: [] });
+  const check = checkWorkEmail(b.email);
+  if (!check.ok) throw badRequest(check.message, 'email');
+  const { lead, total, results } = await createLead({
+    name: b.name, email: b.email, companyName: b.companyName, skills: b.skills, minYears: b.minYears,
+    budgetPaise: b.budget ? b.budget * 100 : null, budgetUnit: b.budgetUnit, engagement: b.engagement,
+    city: b.city || null, notes: b.notes ? maskContactDetails(b.notes) : null,
+  });
+  res.status(201).json({ token: lead.token, lead: shapeLeadPublic(lead), total, developers: shapeMatches(results) });
+});
+
+/** Private matches page for a lead (the link is in the email). */
+publicRouter.get('/requirement-leads/:token', async (req, res) => {
+  const lead = await leadByToken(String(req.params.token));
+  if (!lead) throw notFound('This link is not valid any more.');
+  const { total, results } = await matchesFor(lead, { limit: 20 });
+  res.json({ lead: shapeLeadPublic(lead), total, developers: shapeMatches(results) });
+});
+
+publicRouter.post('/alerts/set', async (req, res) => {
+  const b = z.object({ kind: z.enum(['lead', 'req']), id: z.string().uuid(), sig: z.string().max(64), on: z.boolean() }).parse(req.body);
+  if (!(await setAlerts(b.kind, b.id, b.sig, b.on))) throw notFound('This link is not valid any more.');
+  res.json({ ok: true, on: b.on });
 });
 
 const CONTACT_TOPICS = { hire: 'Hiring a developer', list: 'Listing our bench', account: 'Account or billing help', partnership: 'Partnership', other: 'Something else' } as const;
