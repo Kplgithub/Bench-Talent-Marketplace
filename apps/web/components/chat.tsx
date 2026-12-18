@@ -5,13 +5,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { io, type Socket } from 'socket.io-client';
 import { Icon } from './ui';
-import { errorMessage, post } from '@/lib/client';
+import { ApiError, errorMessage, post, req } from '@/lib/client';
+import { startCheckout } from './checkout';
+import './deal.css';
 import { formatDate, formatINR, timeAgo } from '@/lib/format';
 
 export interface ThreadSummary { id: string; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; lastMessageAt: string | null; lastPreview: string | null; unread: number; reported: boolean; status: 'active' | 'closed' }
 export interface Offer { id: string; status: 'sent' | 'accepted' | 'rejected' | 'withdrawn'; startDate: string; durationMonths: number; engagement: 'full-time' | 'part-time'; ratePaise: number; rateUnit: 'month' | 'hour'; note: string | null; responseNote: string | null; createdAt: string; respondedAt: string | null }
 export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: { scheduledAt: string; meetingLink: string; note?: string } | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
-export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
+export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number }
+export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; deal?: Deal; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
 
 let socket: Socket | null = null;
 function getSocket() {
@@ -48,8 +51,11 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
   const [showOffer, setShowOffer] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [reported, setReported] = useState(t.reported);
-  const [closed, setClosed] = useState(t.status === 'closed');
-  const [confirmClose, setConfirmClose] = useState(false);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [showHire, setShowHire] = useState(false);
+  const [showNotHiring, setShowNotHiring] = useState(false);
+  const deal = t.deal;
+  const open = !deal?.outcome;
   const [connected, setConnected] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -60,11 +66,9 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
     const onMessage = (m: Message) => { if (m.threadId === t.id) { setMessages((prev) => applyOffer(prev.some((x) => x.id === m.id) ? prev : [...prev, m], m)); s.emit('seen', t.id); } };
     const onTyping = (p: { threadId: string; side: string; typing: boolean }) => { if (p.threadId === t.id && p.side !== side) setTyping(p.typing); };
     const onSeen = (p: { threadId: string; side: string; at: string }) => { if (p.threadId === t.id && p.side !== side) setSeenAt(p.at); };
-    const onClosed = (p: { threadId: string }) => { if (p.threadId === t.id) setClosed(true); };
-    s.on('closed', onClosed);
     s.on('connect', onConnect); s.on('message', onMessage); s.on('typing', onTyping); s.on('seen', onSeen);
     if (s.connected) onConnect();
-    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); s.off('closed', onClosed); };
+    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); };
   }, [t.id, side]);
 
   useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [messages.length, typing]);
@@ -78,12 +82,15 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
   }
 
   async function send(payload: { body?: string; interview?: unknown }) {
-    setError(null);
+    setError(null); setBlocked(null);
     try {
       const r = await post<{ message: Message }>(`/api/chat/threads/${t.id}/messages`, payload);
       setMessages((prev) => (prev.some((x) => x.id === r.message.id) ? prev : [...prev, r.message]));
       getSocket().emit('typing', t.id, false);
-    } catch (e) { setError(errorMessage(e)); throw e; }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'contact_blocked') setBlocked(e.message); else setError(errorMessage(e));
+      throw e;
+    }
   }
 
   async function sendOffer(input: unknown) {
@@ -107,14 +114,6 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
     await send({ body }).catch(() => setText(body));
   }
 
-  async function closeChat() {
-    setError(null);
-    try { await post(`/api/chat/threads/${t.id}/close`); setClosed(true); setConfirmClose(false); router.refresh(); } catch (err) { setError(errorMessage(err)); }
-  }
-  async function reopen() {
-    setError(null);
-    try { await post('/api/chat/threads', { developerId: t.developer.id }); setClosed(false); router.refresh(); } catch (err) { setError(errorMessage(err)); }
-  }
 
   const other = side === 'client' ? t.company.name : `${t.client.name}${t.client.companyName ? `, ${t.client.companyName}` : ''}`;
   const lastMine = [...messages].reverse().find((m) => m.senderSide === side);
@@ -129,17 +128,12 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
           <div className="small muted">About <Link href={`/developers/${t.developer.id}`}>{t.developer.name}</Link>, {t.developer.roleTitle}{t.developer.status !== 'listed' ? ' (no longer listed)' : ''}</div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {!closed && side === 'client' && <button className="btn btn-outline btn-sm" onClick={() => setShowInterview(true)}><Icon name="calendar" size={14} /> Schedule interview</button>}
-          {!closed && side === 'client' && t.developer.status === 'listed' && <button className="btn btn-copper btn-sm" onClick={() => setShowOffer(true)}><Icon name="briefcase" size={14} /> Send offer</button>}
-          {closed ? <span className="badge badge-grey">Closed</span> : confirmClose ? (
-            <>
-              <button className="btn btn-danger btn-sm" onClick={closeChat}>Yes, close chat</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClose(false)}>Keep open</button>
-            </>
-          ) : <button className="btn btn-outline btn-sm" onClick={() => setConfirmClose(true)}>Close chat</button>}
+          {open && side === 'client' && <button className="btn btn-outline btn-sm" onClick={() => setShowInterview(true)}><Icon name="calendar" size={14} /> Schedule interview</button>}
+          {open && side === 'client' && t.developer.status === 'listed' && <button className="btn btn-outline btn-sm" onClick={() => setShowOffer(true)}><Icon name="briefcase" size={14} /> Send offer</button>}
           {!reported ? <button className="btn btn-ghost btn-sm" onClick={() => setShowReport(true)}>Report</button> : <span className="badge badge-amber">Reported</span>}
         </div>
       </div>
+      {deal && <DealBar deal={deal} side={side} developer={t.developer} onHire={() => setShowHire(true)} onNotHiring={() => setShowNotHiring(true)} />}
       <div className="chat-body" ref={bodyRef}>
         {messages.length === 0 && <p className="muted small" style={{ textAlign: 'center' }}>Say hello. Ask about availability, rates and recent work.</p>}
         {messages.map((m) => {
@@ -174,22 +168,146 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       </div>
       <div className="typing">{typing ? `${other} is typing...` : !connected ? 'Connecting...' : ''}</div>
       {error && <div className="form-error" style={{ margin: '0 12px' }}>{error}</div>}
-      {closed ? (
-        <div className="chat-closed">
-          <span>This chat is closed. No new messages can be sent.</span>
-          {side === 'client' && t.developer.status === 'listed' && <button className="btn btn-outline btn-sm" onClick={reopen}>Open it again</button>}
-        </div>
-      ) : (
+      {blocked && <div className="chat-blocked" role="alert">{blocked}</div>}
       <form className="chat-foot" onSubmit={submit}>
-        <textarea className="textarea" value={text} onChange={(e) => onType(e.target.value)} placeholder="Write a message" rows={1} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); } }} aria-label="Message" />
+        <textarea className="textarea" value={text} onChange={(e) => { setBlocked(null); onType(e.target.value); }} placeholder="Write a message" rows={1} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); } }} aria-label="Message" />
         <button className="btn btn-primary" type="submit" disabled={!text.trim()}>Send</button>
       </form>
-      )}
-      <p className="tiny muted" style={{ padding: '0 14px 10px', margin: 0 }}>Phone numbers, emails and outside links are hidden automatically. Keep the conversation here.</p>
+      <p className="chat-guard"><Icon name="shield" size={15} /><span>Do not share phone numbers, emails, links or social handles, in any form. Such messages are blocked, our team is alerted and the account can be suspended. This chat stays here for good.</span></p>
 
       {showOffer && <OfferModal developer={t.developer.name} onClose={() => setShowOffer(false)} onSend={async (o) => { await sendOffer(o); setShowOffer(false); }} />}
       {showInterview && <InterviewModal onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
+      {showHire && <HireModal developerId={t.developer.id} developer={t.developer.name} roleTitle={t.developer.roleTitle} companyName={t.company.name} onClose={() => setShowHire(false)} onDone={() => { setShowHire(false); router.refresh(); }} />}
+      {showNotHiring && <NotHiringModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowNotHiring(false)} onDone={() => { setShowNotHiring(false); router.refresh(); }} />}
       {showReport && <ReportModal threadId={t.id} onClose={() => setShowReport(false)} onDone={() => { setReported(true); setShowReport(false); }} />}
+    </div>
+  );
+}
+
+/** Where the deal stands. Client: Hire and Not hiring buttons. Company: what happens to the held amount. */
+function DealBar({ deal, side, developer, onHire, onNotHiring }: { deal: Deal; side: 'client' | 'company'; developer: { name: string; status: string }; onHire: () => void; onNotHiring: () => void }) {
+  const held = deal.heldPaise > 0 ? formatINR(deal.heldPaise) : null;
+  if (side === 'client') {
+    if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> You hired {developer.name}.</span></div>;
+    if (deal.outcome === 'not_hired') return <div className="deal-bar"><span>You told the company you are not hiring {developer.name}. You can still chat here.</span></div>;
+    if (deal.outcome === 'hired_elsewhere') return <div className="deal-bar"><span>{developer.name} has been hired by another client.</span></div>;
+    return (
+      <div className="deal-bar">
+        <span>Ready to decide on {developer.name}?</span>
+        <span className="actions">
+          {developer.status === 'listed' && <button className="btn btn-copper btn-sm" onClick={onHire}><Icon name="check" size={14} /> Hire</button>}
+          <button className="btn btn-ghost btn-sm" onClick={onNotHiring}>Not hiring</button>
+        </span>
+      </div>
+    );
+  }
+  if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> The client hired {developer.name}.{held ? ` The ${held} on hold is now our fee.` : ''}</span></div>;
+  if (deal.outcome) return <div className="deal-bar"><span>{deal.outcome === 'not_hired' ? 'The client decided not to hire.' : 'The developer was hired by another client.'}{held ? ` Your ${held} ${deal.holdStatus === 'refunded' ? 'has been refunded' : 'is being refunded'} to the account you paid from.` : ''}</span></div>;
+  return held ? <div className="deal-bar"><span><Icon name="shield" size={14} /> {held} is on hold. If the client hires, it is our fee. If not, you get it all back.</span></div> : null;
+}
+
+function HireModal({ developerId, developer, roleTitle, companyName, onClose, onDone }: { developerId: string; developer: string; roleTitle: string; companyName: string; onClose: () => void; onDone: () => void }) {
+  const [quote, setQuote] = useState<{ amountPaise: number; totalPaise: number; gstPercent: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [agree, setAgree] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { req(`/api/client/hire/${developerId}`).then(setQuote).catch((e) => setError(errorMessage(e))); }, [developerId]);
+  async function hire() {
+    setBusy(true); setError(null);
+    try {
+      const r = await post(`/api/client/hire/${developerId}/order`);
+      if (r?.order) await startCheckout(r.order, r.checkout, `Hire ${developer}`);
+      onDone();
+    } catch (e) { setError(errorMessage(e)); setBusy(false); }
+  }
+  const gst = quote ? quote.totalPaise - quote.amountPaise : 0;
+  const free = !!quote && quote.totalPaise <= 0;
+  const initials = developer.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  return (
+    <div className="modal-backdrop co-backdrop" onClick={onClose}>
+      <div className="modal co" role="dialog" aria-modal="true" aria-labelledby="hire-title" onClick={(e) => e.stopPropagation()}>
+        <div className="co-top">
+          <span className="co-secure"><Icon name="lock" size={13} /> Secure checkout</span>
+          <button type="button" className="co-x" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
+        </div>
+        <h2 id="hire-title" className="co-title">Complete your hire</h2>
+        <ol className="co-steps" aria-label="Steps">
+          <li className="done"><span><Icon name="check" size={12} /></span>Shortlisted</li>
+          <li className="done"><span><Icon name="check" size={12} /></span>Chatted</li>
+          <li className="now"><span>3</span>Pay and hire</li>
+        </ol>
+
+        <div className="co-dev">
+          <span className="co-avatar" aria-hidden="true">{initials}</span>
+          <div>
+            <strong>{developer}</strong>
+            <div className="small muted">{roleTitle}{companyName ? ` · ${companyName}` : ''}</div>
+          </div>
+        </div>
+
+        {error && <div className="form-error">{error}</div>}
+        {!quote ? (!error && <div className="skeleton" style={{ height: 150, borderRadius: 14 }} />) : (
+          <section className="co-summary" aria-label="Order summary">
+            <div className="co-sum-head">Order summary</div>
+            <dl>
+              <dt>Hiring fee</dt><dd>{free ? 'Free' : formatINR(quote.amountPaise)}</dd>
+              {gst > 0 && <><dt>GST ({quote.gstPercent}%)</dt><dd>{formatINR(gst)}</dd></>}
+            </dl>
+            <div className="co-total"><span>Total to pay</span><strong>{free ? '₹0' : formatINR(quote.totalPaise)}</strong></div>
+          </section>
+        )}
+
+        <ul className="co-gets">
+          <li><Icon name="check" size={15} /> {developer} is marked as hired for you</li>
+          <li><Icon name="check" size={15} /> The company is told straight away</li>
+          <li><Icon name="check" size={15} /> Invoice saved in your account</li>
+          <li><Icon name="check" size={15} /> Your chat with the company stays open</li>
+        </ul>
+
+        {!free && (
+          <div className="co-methods" aria-label="Ways to pay">
+            <span>UPI</span><span>Cards</span><span>Net banking</span><span>Wallets</span>
+          </div>
+        )}
+
+        <label className="co-agree">
+          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+          <span>I understand the hiring fee is not refundable once the hire is confirmed. See the <Link href="/refund-policy" target="_blank">refund policy</Link>.</span>
+        </label>
+
+        <button className="btn btn-copper btn-block co-pay" disabled={busy || !quote || !agree} onClick={hire}>
+          <Icon name="lock" size={16} /> {busy ? 'Opening payment...' : !quote ? 'Loading...' : free ? 'Confirm hire' : `Pay ${formatINR(quote.totalPaise)} and hire`}
+        </button>
+        <div className="co-foot">
+          <span><Icon name="shield" size={13} /> Payments secured by Razorpay</span>
+          <button type="button" className="co-cancel" onClick={onClose}>Not now</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NotHiringModal({ developerId, developer, onClose, onDone }: { developerId: string; developer: string; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { await post(`/api/client/hire/${developerId}/not-hiring`, { note: note.trim() || undefined }); onDone(); } catch (err) { setError(errorMessage(err)); setBusy(false); }
+  }
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2 style={{ fontSize: '1.3rem' }}>Not hiring {developer}?</h2>
+        <p className="muted small">We will let the company know. You cannot hire {developer} from this chat after this, but the chat stays open.</p>
+        {error && <div className="form-error">{error}</div>}
+        <div className="field"><label htmlFor="nh-note">Reason (optional, shared with the company)</label><textarea id="nh-note" className="textarea" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: budget changed, picked another profile" /></div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy}>Yes, not hiring</button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -223,7 +341,7 @@ function OfferCard({ m, offer, side, onRespond }: { m: Message; offer: Offer; si
         </div>
       )}
       {offer.status === 'sent' && side === 'client' && <div><button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => act('withdrawn')}>Withdraw offer</button></div>}
-      {offer.status === 'accepted' && <p className="small" style={{ margin: 0, color: 'var(--green)' }}>{side === 'company' ? 'The developer is now marked as hired.' : 'Accepted. The company has marked the developer as hired for you.'}</p>}
+      {offer.status === 'accepted' && <p className="small" style={{ margin: 0, color: 'var(--green)' }}>{side === 'company' ? 'Accepted. The client can now complete the hire.' : 'Accepted. Press Hire at the top of the chat to complete the hire.'}</p>}
       <span className="time">{m.senderName}, {formatDate(m.createdAt, true)}</span>
     </div>
   );

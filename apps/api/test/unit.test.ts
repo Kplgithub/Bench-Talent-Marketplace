@@ -60,3 +60,20 @@ test('formatting helpers', () => {
   assert.equal(slugify('C#'), 'csharp');
   assert.equal(slugify('.NET'), 'net');
 });
+
+test('chat guard catches phone numbers, emails, links and handles in any form, but not normal hiring talk', async () => {
+  const { detectContactPatterns: d } = await import('@benchhire/shared');
+  assert.ok(d('call me at 98765 43210').includes('phone'));
+  assert.ok(d('my no is nine eight seven six five four three two one zero').includes('spelled_number'));
+  assert.ok(d('double nine eight seven six five four three two').includes('spelled_number'));
+  assert.ok(d('rahul@gmail.com').includes('email'));
+  assert.ok(d('reach me rahul at gmail dot com').includes('email_words'));
+  assert.ok(d('see www.example.com').includes('link'));
+  assert.ok(d('visit mycompany.in').includes('link'));
+  assert.ok(d('lets talk on whatsapp').includes('off_platform_app'));
+  assert.ok(d('insta @rahul_dev').includes('social_handle'));
+  assert.ok(d('3210', ['9876', '54']).includes('split_number'));
+  for (const ok of ['We can start on 12 Jan with 2 developers for 3 months at 150000', 'Is the developer available for 6 months?', 'I have 5 years in React and 3 in Node', 'Budget is 1,50,000 per month', 'Interview on 2027-01-05 at 10:30?']) {
+    assert.deepEqual(d(ok), [], ok);
+  }
+});

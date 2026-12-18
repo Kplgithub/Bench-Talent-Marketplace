@@ -32,6 +32,7 @@ export function ProfileActions({ developerId, shortlisted, threadId, listed, hir
       router.push(`/client/chats/${r.threadId}`);
     } catch (e) { setError(errorMessage(e)); setBusy(null); }
   }
+  const chatOpen = status === 'approved';
 
   async function screen() {
     const focus = window.prompt('What should we check in this developer? (optional)') ?? '';
@@ -43,31 +44,20 @@ export function ProfileActions({ developerId, shortlisted, threadId, listed, hir
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(null); }
   }
 
-  async function hire() {
-    setBusy('hire'); setError(null);
-    try {
-      const r = await post(`/api/client/hire/${developerId}/order`);
-      await startCheckout(r.order, r.checkout, 'Developer hire charge');
-      router.refresh();
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(null); }
-  }
 
   return (
     <div className="card">
       {error && <div className="form-error">{error}</div>}
       <div style={{ display: 'grid', gap: 10 }}>
-        <button className="btn btn-primary btn-block" onClick={chat} disabled={!listed || busy !== null}><Icon name="chat" size={16} /> {threadId ? 'Open chat with the company' : 'Chat with the company'}</button>
-        <button className={`btn btn-block ${isShortlisted ? 'btn-outline' : 'btn-copper'}`} onClick={toggleShortlist} disabled={busy !== null}>
-          <Icon name={isShortlisted ? 'check' : 'list'} size={16} /> {!isShortlisted ? 'Shortlist and request details' : status === 'approved' ? 'Shortlisted' : status === 'declined' ? 'Shortlisted' : 'Shortlisted · waiting for approval'}
+        {chatOpen && <button className="btn btn-primary btn-block" onClick={chat} disabled={busy !== null}><Icon name="chat" size={16} /> Open chat with the company</button>}
+        <button className={`btn btn-block ${isShortlisted ? 'btn-outline' : 'btn-copper'}`} onClick={toggleShortlist} disabled={busy !== null || (isShortlisted && chatOpen)}>
+          <Icon name={isShortlisted ? 'check' : 'list'} size={16} /> {!isShortlisted ? 'Shortlist this developer' : status === 'approved' ? 'Shortlisted · chat open' : status === 'declined' ? 'Shortlisted' : 'Shortlisted · waiting for the company'}
         </button>
         {screening && listed && (
           <button className="btn btn-outline btn-block" onClick={screen} disabled={busy !== null}><Icon name="check" size={16} /> Screen this developer ({formatINR(screening.pricePaise)})</button>
         )}
-        {hireCharge && listed && (
-          <button className="btn btn-outline btn-block" onClick={hire} disabled={busy !== null}><Icon name="card" size={16} /> Hire now ({formatINR(hireCharge.amountPaise)})</button>
-        )}
       </div>
-      <p className="tiny muted" style={{ margin: '12px 0 0' }}>{status === 'approved' ? 'The company approved your request. Its details are now visible.' : status === 'declined' ? 'The company could not share this developer right now.' : 'Shortlisting is free. It sends a request to the company; when it approves, its name and contact person are shown to you.'}</p>
+      <p className="tiny muted" style={{ margin: '12px 0 0' }}>{status === 'approved' ? 'The company opened a chat with you. Talk to them and press Hire in the chat when you are ready.' : status === 'declined' ? 'The company could not share this developer right now.' : isShortlisted ? 'We have told the company. As soon as it opens the chat, you can see the company and talk to them here.' : 'Shortlisting is free. We tell the company, and when it opens the chat you see its details and can talk to them.'}</p>
     </div>
   );
 }

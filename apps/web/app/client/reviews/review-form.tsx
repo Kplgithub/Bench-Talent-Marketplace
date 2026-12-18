@@ -4,8 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { errorMessage, post } from '@/lib/client';
 
-/** Answer a company's review request: 1 to 5 stars and a few words. The review is published straight away. */
-export function ReviewRequestForm({ id, companyName, developerName }: { id: string; companyName: string; developerName: string }) {
+/** Answer a company's review request (id) or review a company directly (companyId): 1 to 5 stars and a few words. Goes live after the admin approves it. */
+export function ReviewRequestForm({ id, companyId, companyName, developerName }: { id?: string; companyId?: string; companyName: string; developerName: string }) {
   const router = useRouter();
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
@@ -17,12 +17,16 @@ export function ReviewRequestForm({ id, companyName, developerName }: { id: stri
     e.preventDefault();
     if (!rating) return setError('Choose a star rating.');
     setBusy(true); setError(null);
-    try { await post(`/api/client/review-requests/${id}/review`, { rating, title: title || undefined, body }); router.refresh(); } catch (err) { setError(errorMessage(err)); setBusy(false); }
+    try {
+      if (id) await post(`/api/client/review-requests/${id}/review`, { rating, title: title || undefined, body });
+      else await post('/api/client/reviews', { companyId, rating, title: title || undefined, body });
+      router.refresh();
+    } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
   return (
     <form className="card review-request" onSubmit={submit}>
-      <h2 style={{ fontSize: '1.15rem' }}>{companyName} asked for your review</h2>
-      <p className="muted small">You worked with them on {developerName}. Tell others how it went.</p>
+      <h2 style={{ fontSize: '1.15rem' }}>{id ? `${companyName} asked for your review` : `Review ${companyName}`}</h2>
+      <p className="muted small">You talked to them about {developerName}. Tell others how it went. Your review goes live after a quick check.</p>
       {error && <div className="form-error">{error}</div>}
       <div className="star-pick" role="radiogroup" aria-label="Rating" onMouseLeave={() => setHover(0)}>
         {[1, 2, 3, 4, 5].map((n) => (
@@ -31,9 +35,13 @@ export function ReviewRequestForm({ id, companyName, developerName }: { id: stri
           </button>
         ))}
       </div>
-      <div className="field"><label htmlFor={`rt-${id}`}>Headline (optional)</label><input id={`rt-${id}`} className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
-      <div className="field"><label htmlFor={`rb-${id}`}>Your review</label><textarea id={`rb-${id}`} className="textarea" rows={4} minLength={10} maxLength={2000} required value={body} onChange={(e) => setBody(e.target.value)} placeholder="What went well, and what could be better?" /></div>
+      <div className="field"><label htmlFor={`rt-${id ?? companyId}`}>Headline (optional)</label><input id={`rt-${id ?? companyId}`} className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+      <div className="field"><label htmlFor={`rb-${id ?? companyId}`}>Your review</label><textarea id={`rb-${id ?? companyId}`} className="textarea" rows={4} minLength={id ? 10 : 20} maxLength={2000} required value={body} onChange={(e) => setBody(e.target.value)} placeholder="What went well, and what could be better?" /></div>
       <button className="btn btn-primary" disabled={busy}>{busy ? 'Posting...' : 'Post review'}</button>
     </form>
   );
+}
+
+export function DirectReviewForm({ companyId, companyName, developerName }: { companyId: string; companyName: string; developerName: string }) {
+  return <ReviewRequestForm companyId={companyId} companyName={companyName} developerName={developerName} />;
 }

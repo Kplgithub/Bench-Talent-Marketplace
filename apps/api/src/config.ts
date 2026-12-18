@@ -25,6 +25,8 @@ export const config = {
   /** Secure cookies need HTTPS. Default on in production; set COOKIE_SECURE=false while a server runs on plain http. */
   cookieSecure: env('COOKIE_SECURE', isProd ? 'true' : 'false') === 'true',
   publicSiteUrl: env('PUBLIC_SITE_URL', 'http://localhost:3000'),
+  /** Where admin links in alert emails point. Set it when the admin panel has its own address. */
+  adminSiteUrl: env('ADMIN_SITE_URL', env('PUBLIC_SITE_URL', 'http://localhost:3000')),
   corsOrigins: env('CORS_ORIGINS', 'http://localhost:3000').split(',').map((s) => s.trim()),
   mail: {
     from: env('MAIL_FROM', `${BRAND_NAME} <no-reply@example.com>`),

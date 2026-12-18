@@ -88,35 +88,96 @@ test('visitors see a limited profile; full profile needs a client login; company
   assert.ok(threads.body.threads.every((t: any) => t.developer.id !== pooja!.id || t.company.name === 'The company'));
 });
 
-test('shortlisting sends a request; the company approves it and pays for the developer; the client then sees the company', async () => {
+async function pay(cookie: string, order: { razorpayOrderId: string }) {
+  const sig = await call('/api/payments/mock-pay', { cookie, method: 'POST', body: JSON.stringify({ razorpayOrderId: order.razorpayOrderId }) });
+  assert.equal(sig.status, 200);
+  assert.equal((await call('/api/payments/verify', { cookie, method: 'POST', body: JSON.stringify(sig.body) })).status, 200);
+}
+
+async function shortlistAndUnlock(clientEmail: string, companyEmail: string, devName: string) {
+  const client = await login(clientEmail);
+  const company = await login(companyEmail);
+  const dev = await one(`SELECT id FROM developers WHERE name=$1`, [devName]);
+  assert.equal((await call(`/api/client/shortlist/${dev!.id}`, { cookie: client, method: 'POST' })).status, 201);
+  const list = await call('/api/company/requests', { cookie: company });
+  const req = list.body.requests.find((x: any) => x.developerId === dev!.id && x.status === 'pending');
+  const u = await call(`/api/company/requests/${req.id}/unlock`, { cookie: company, method: 'POST' });
+  assert.equal(u.status, 201);
+  await pay(company, u.body.order);
+  return { client, company, devId: dev!.id as string, requestId: req.id as string };
+}
+
+test('shortlist emails the company without client details; the company pays (held) to open the chat; the client then sees the company', async () => {
   const client = await login('fatima@client.example.com');
   const kestrelCookie = await login('amit@kestrel.example.com');
-  const co = await one(`SELECT id FROM companies WHERE work_email='amit@kestrel.example.com'`);
   const karan = await one(`SELECT id FROM developers WHERE name='Karan Patel'`);
   const sl = await call(`/api/client/shortlist/${karan!.id}`, { cookie: client, method: 'POST' });
   assert.equal(sl.status, 201);
   assert.equal(sl.body.detailStatus, 'pending');
+  const mail = await one(`SELECT subject, body_text FROM email_log WHERE to_email='amit@kestrel.example.com' AND template_key='details_requested' ORDER BY created_at DESC LIMIT 1`);
+  assert.match(mail!.subject, /Karan Patel was shortlisted/);
+  assert.ok(!mail!.body_text.includes('Fatima'), 'the email does not name the client');
   const list = await call('/api/company/requests', { cookie: kestrelCookie });
   const req = list.body.requests.find((x: any) => x.developerId === karan!.id);
   assert.equal(req.status, 'pending');
-  // No free slot and no month running: the company has to pay first.
-  await q(`UPDATE slots SET status='closed', outcome='no_refund', closed_at=now() WHERE developer_id=$1 AND status='active'`, [karan!.id]);
-  await q(`UPDATE slots SET status='closed', outcome='no_refund', closed_at=now() WHERE company_id=$1 AND status='available'`, [co!.id]);
-  const blocked = await call(`/api/company/requests/${req.id}/approve`, { cookie: kestrelCookie, method: 'POST' });
-  assert.equal(blocked.status, 402);
-  assert.equal(blocked.body.code, 'payment_required');
-  const order = await call('/api/company/billing/orders', { cookie: kestrelCookie, method: 'POST', body: JSON.stringify({ slots: 1 }) });
-  assert.equal(order.status, 201);
-  const sig = await call('/api/payments/mock-pay', { cookie: kestrelCookie, method: 'POST', body: JSON.stringify({ razorpayOrderId: order.body.order.razorpayOrderId }) });
-  assert.equal(sig.status, 200);
-  assert.equal((await call('/api/payments/verify', { cookie: kestrelCookie, method: 'POST', body: JSON.stringify(sig.body) })).status, 200);
-  const ok = await call(`/api/company/requests/${req.id}/approve`, { cookie: kestrelCookie, method: 'POST' });
-  assert.equal(ok.status, 200);
-  const active = await one(`SELECT 1 FROM slots WHERE developer_id=$1 AND status='active'`, [karan!.id]);
-  assert.ok(active, 'the developer month started');
+  assert.equal(req.clientName, null, 'client details hidden before payment');
+  assert.equal(req.clientCompany, null);
+  // The client cannot open a chat before the company pays.
+  const locked = await call('/api/chat/threads', { cookie: client, method: 'POST', body: JSON.stringify({ developerId: karan!.id }) });
+  assert.equal(locked.status, 403);
+  assert.equal(locked.body.code, 'chat_locked');
+  const u = await call(`/api/company/requests/${req.id}/unlock`, { cookie: kestrelCookie, method: 'POST' });
+  assert.equal(u.status, 201);
+  await pay(kestrelCookie, u.body.order);
+  const after = (await call(`/api/company/requests/${req.id}`, { cookie: kestrelCookie })).body.request;
+  assert.equal(after.status, 'approved');
+  assert.equal(after.holdStatus, 'held');
+  assert.equal(after.clientName, 'Fatima Khan');
+  assert.ok(after.threadId, 'chat created for both sides');
+  const billing = await call('/api/company/billing', { cookie: kestrelCookie });
+  assert.ok(billing.body.holds.some((h: any) => h.id === req.id && h.holdStatus === 'held'), 'held amount shows in billing');
   const seen = await call(`/api/client/developers/${karan!.id}`, { cookie: client });
   assert.equal(seen.body.detailStatus, 'approved');
   assert.equal(seen.body.developer.company.name, 'Kestrel Digital');
+  // Paying twice is refused.
+  assert.equal((await call(`/api/company/requests/${req.id}/unlock`, { cookie: kestrelCookie, method: 'POST' })).status, 400);
+});
+
+test('client hires after paying the hire charge: the company amount is kept and other held amounts for the developer are refunded', async () => {
+  const a = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Pooja Iyer');
+  const b = await shortlistAndUnlock('fatima@client.example.com', 'ravi@orbit.example.com', 'Pooja Iyer');
+  const quote = await call(`/api/client/hire/${a.devId}`, { cookie: a.client });
+  assert.equal(quote.status, 200);
+  assert.ok(quote.body.totalPaise > 0, 'admin-set hire charge');
+  const o = await call(`/api/client/hire/${a.devId}/order`, { cookie: a.client, method: 'POST' });
+  assert.equal(o.status, 201);
+  await pay(a.client, o.body.order);
+  const dev = await one(`SELECT status FROM developers WHERE id=$1`, [a.devId]);
+  assert.equal(dev!.status, 'hired');
+  const ra = await one(`SELECT outcome, hold_status FROM detail_requests WHERE id=$1`, [a.requestId]);
+  assert.deepEqual([ra!.outcome, ra!.hold_status], ['hired', 'captured']);
+  const rb = await one(`SELECT outcome, hold_status FROM detail_requests WHERE id=$1`, [b.requestId]);
+  assert.deepEqual([rb!.outcome, rb!.hold_status], ['hired_elsewhere', 'refunded']);
+  const refund = await one(`SELECT r.amount_paise, o.amount_paise AS paid FROM refunds r JOIN orders o ON o.id=r.order_id WHERE r.detail_request_id=$1`, [b.requestId]);
+  assert.equal(refund!.amount_paise, refund!.paid, 'full refund');
+  assert.equal(await one(`SELECT 1 FROM refunds WHERE detail_request_id=$1`, [a.requestId]), null, 'no refund once hired');
+  assert.equal((await call(`/api/client/hire/${a.devId}/not-hiring`, { cookie: a.client, method: 'POST' })).status, 400);
+});
+
+test('client says not hiring: the full held amount goes back to the company', async () => {
+  const a = await shortlistAndUnlock('rahul@client.example.com', 'priya@nimbus.example.com', 'Arjun Mehta');
+  const r = await call(`/api/client/hire/${a.devId}/not-hiring`, { cookie: a.client, method: 'POST', body: JSON.stringify({ note: 'Budget changed' }) });
+  assert.equal(r.status, 200);
+  const dr = await one(`SELECT outcome, hold_status FROM detail_requests WHERE id=$1`, [a.requestId]);
+  assert.deepEqual([dr!.outcome, dr!.hold_status], ['not_hired', 'refunded']);
+  const led = await one(`SELECT l.amount_paise FROM ledger_entries l JOIN refunds r ON r.id=l.refund_id WHERE r.detail_request_id=$1`, [a.requestId]);
+  assert.ok(Number(led!.amount_paise) < 0);
+  const mail = await one(`SELECT subject FROM email_log WHERE template_key='unlock_refunded' ORDER BY created_at DESC LIMIT 1`);
+  assert.match(mail!.subject, /Refund of/);
+  // The chat stays open for good.
+  const t = await one(`SELECT id FROM threads WHERE developer_id=$1 AND client_user_id=(SELECT id FROM users WHERE email='rahul@client.example.com')`, [a.devId]);
+  assert.equal((await call(`/api/chat/threads/${t!.id}/close`, { cookie: a.client, method: 'POST' })).status, 400);
+  assert.equal((await call(`/api/chat/threads/${t!.id}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ body: 'Thanks for your time.' }) })).status, 201);
 });
 
 test('company sees its own developers with private fields, and cannot see another company', async () => {
@@ -204,18 +265,28 @@ test('a hired developer gets no refund when the month ends', async () => {
   assert.equal((await q(`SELECT 1 FROM refunds WHERE slot_id=$1`, [slot!.id])).length, 0);
 });
 
-test('a client can review only after a real chat, and chat text is masked', async () => {
+test('a client can review only after a real chat; contact details in chat are blocked and the admin is alerted', async () => {
   const cookie = await login('fatima@client.example.com');
   const nimbus = await one(`SELECT id FROM companies WHERE work_email='priya@nimbus.example.com'`);
   const no = await call('/api/client/reviews', { cookie, method: 'POST', body: JSON.stringify({ companyId: nimbus!.id, rating: 5, body: 'Great team, very responsive and professional.' }) });
   assert.equal(no.status, 403);
-  const dev = await one(`SELECT id FROM developers WHERE company_id=$1 AND status='listed' LIMIT 1`, [nimbus!.id]);
-  const t = await call('/api/chat/threads', { cookie, method: 'POST', body: JSON.stringify({ developerId: dev!.id }) });
+  const { devId } = await shortlistAndUnlock('fatima@client.example.com', 'priya@nimbus.example.com', 'Sneha Kulkarni');
+  const t = await call('/api/chat/threads', { cookie, method: 'POST', body: JSON.stringify({ developerId: devId }) });
   assert.equal(t.status, 201);
-  const m = await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie, method: 'POST', body: JSON.stringify({ body: 'Hi, call me on 9876543210 or email me@x.com' }) });
+  for (const bad of ['Hi, call me on 9876543210', 'mail me at fatima at gmail dot com', 'lets talk on whatsapp', 'nine eight seven six five four three two one zero']) {
+    const m = await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie, method: 'POST', body: JSON.stringify({ body: bad }) });
+    assert.equal(m.status, 422, bad);
+    assert.equal(m.body.code, 'contact_blocked');
+  }
+  const flags = await q(`SELECT patterns FROM chat_flags WHERE thread_id=$1`, [t.body.threadId]);
+  assert.equal(flags.length, 4);
+  await new Promise((r) => setTimeout(r, 300)); // alert emails are sent in the background
+  const alert = await one(`SELECT subject, body_text FROM email_log WHERE template_key='chat_contact_alert' AND body_text LIKE '%nine eight seven%' LIMIT 1`);
+  assert.ok(alert, 'admin got an alert with the message');
+  assert.match(alert!.subject, /Fatima Khan tried to share/);
+  assert.match(alert!.body_text, /Attempts by this account so far: 4/);
+  const m = await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie, method: 'POST', body: JSON.stringify({ body: 'Hi, is Sneha available from 2027-01-05 for 6 months?' }) });
   assert.equal(m.status, 201);
-  assert.ok(!m.body.message.body.includes('9876543210'));
-  assert.ok(!m.body.message.body.includes('me@x.com'));
   const stillNo = await call('/api/client/reviews', { cookie, method: 'POST', body: JSON.stringify({ companyId: nimbus!.id, rating: 5, body: 'Great team, very responsive and professional.' }) });
   assert.equal(stillNo.status, 403, 'company has not replied yet');
   const coCookie = await login('priya@nimbus.example.com');
@@ -223,8 +294,23 @@ test('a client can review only after a real chat, and chat text is masked', asyn
   assert.equal(reply.status, 201);
   const yes = await call('/api/client/reviews', { cookie, method: 'POST', body: JSON.stringify({ companyId: nimbus!.id, rating: 5, body: 'Great team, very responsive and professional.' }) });
   assert.equal(yes.status, 201);
+  assert.equal(yes.body.status, 'pending');
+  assert.match(yes.body.message, /go live shortly/);
+  const pub = await call(`/api/companies/${(await one('SELECT slug FROM companies WHERE id=$1', [nimbus!.id]))!.slug}`, { cookie });
+  assert.ok(!JSON.stringify(pub.body).includes('Great team, very responsive'), 'not public before the admin approves');
   const other = await call(`/api/chat/threads/${t.body.threadId}`, { cookie: await login('amit@kestrel.example.com') });
   assert.equal(other.status, 403);
+  // Admin sees the alert and suspends the account; a suspended account cannot sign in.
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie;
+  const alerts = await call('/api/admin/chat-alerts', { cookie: admin });
+  const mine = alerts.body.alerts.filter((a: any) => a.threadId === t.body.threadId);
+  assert.equal(mine.length, 4);
+  assert.equal(mine[0].attempts, 4);
+  assert.equal((await call(`/api/admin/chat-alerts/${mine[0].id}/suspend`, { cookie: admin, method: 'POST' })).status, 200);
+  const blocked = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'fatima@client.example.com', password: 'Demo@12345' }) });
+  assert.notEqual(blocked.status, 200);
+  assert.equal((await call(`/api/admin/chat-alerts/${mine[0].id}/reactivate`, { cookie: admin, method: 'POST' })).status, 200);
+  await login('fatima@client.example.com');
 });
 
 test('admin routes need an admin, and pending companies are invisible in search', async () => {
@@ -258,17 +344,17 @@ test('a developer needs the company email domain and several developers can shar
   assert.equal((await dev('Shared Two', 'bench@nimbus.example.com')).status, 201);
 });
 
-test('after a hire the company asks for a review; the client answers; only reviews of 3 stars or less can be sent for removal', async () => {
+test('a company asks a client it chats with for a review; the review goes live only after admin approval; low reviews can be sent for removal', async () => {
   const company = await login('priya@nimbus.example.com');
   const client = await login('fatima@client.example.com');
   const dev = await one(`SELECT id FROM developers WHERE name='Sneha Kulkarni'`);
   const fatima = await one(`SELECT id FROM users WHERE email='fatima@client.example.com'`);
   const body = JSON.stringify({ developerId: dev!.id, clientUserId: fatima!.id });
   await q(`DELETE FROM reviews WHERE client_user_id=$1`, [fatima!.id]); // start without an earlier review
-  // Not hired yet: no request.
-  await q(`UPDATE developers SET status='listed' WHERE id=$1`, [dev!.id]);
-  assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body })).status, 400);
-  await q(`UPDATE developers SET status='hired', hired_at=now() WHERE id=$1`, [dev!.id]);
+  // A client with no chat with this company cannot be asked.
+  const stranger = JSON.stringify({ developerId: dev!.id, clientUserId: (await one(`SELECT id FROM users WHERE email='rahul@client.example.com'`))!.id });
+  await q(`DELETE FROM threads WHERE company_id=(SELECT company_id FROM developers WHERE id=$1) AND developer_id=$1 AND client_user_id=(SELECT id FROM users WHERE email='rahul@client.example.com')`, [dev!.id]);
+  assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body: stranger })).status, 400);
   const asked = await call('/api/company/review-requests', { cookie: company, method: 'POST', body });
   assert.equal(asked.status, 201);
   assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body })).status, 400); // only once
@@ -276,12 +362,20 @@ test('after a hire the company asks for a review; the client answers; only revie
   assert.equal(mine.body.requests.length, 1);
   const done = await call(`/api/client/review-requests/${mine.body.requests[0].id}/review`, { cookie: client, method: 'POST', body: JSON.stringify({ rating: 2, body: 'The developer did not start on the agreed date.' }) });
   assert.equal(done.status, 201);
-  const list = await call('/api/company/reviews', { cookie: company });
-  const review = list.body.reviews.find((r: any) => r.rating === 2);
-  assert.ok(review, 'review is public straight away');
+  assert.equal(done.body.status, 'pending');
+  let list = await call('/api/company/reviews', { cookie: company });
+  let review = list.body.reviews.find((r: any) => r.rating === 2);
+  assert.equal(review.status, 'pending', 'company sees it is waiting');
+  assert.equal(review.canRequestRemoval, false);
+  const admin = await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
+  const pending = await call('/api/admin/reviews?status=pending', { cookie: admin.cookie });
+  assert.ok(pending.body.reviews.some((r: any) => r.id === review.id));
+  assert.equal((await call(`/api/admin/reviews/${review.id}/status`, { cookie: admin.cookie, method: 'POST', body: JSON.stringify({ status: 'approved' }) })).status, 200);
+  list = await call('/api/company/reviews', { cookie: company });
+  review = list.body.reviews.find((r: any) => r.rating === 2);
+  assert.equal(review.status, 'approved');
   assert.equal(review.canRequestRemoval, true);
   assert.equal((await call(`/api/company/reviews/${review.id}/request-removal`, { cookie: company, method: 'POST', body: JSON.stringify({ reason: 'The start date was agreed in writing.' }) })).status, 200);
-  const admin = await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
   const queue = await call('/api/admin/reviews?status=removal', { cookie: admin.cookie });
   assert.equal(queue.body.reviews.length, 1);
   // A 4 or 5 star review never offers removal.
