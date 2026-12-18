@@ -1059,7 +1059,11 @@ test('Google sign-in: existing accounts log in, new people finish the sign-up fo
 });
 
 test('48-hour replacement guarantee: client asks after a hire, company offers a replacement, the replacement hire has no fee', async () => {
-  const a = await shortlistAndUnlock('fatima@client.example.com', 'priya@nimbus.example.com', 'Divya Raman');
+  // Any listed Orbit developer this client has not shortlisted yet (earlier tests hire some of them).
+  const pick = await one(`SELECT d.name FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='ravi@orbit.example.com' AND d.status='listed'
+                            AND NOT EXISTS (SELECT 1 FROM shortlists s JOIN users u ON u.id=s.client_user_id WHERE s.developer_id=d.id AND u.email='fatima@client.example.com') ORDER BY d.name LIMIT 1`);
+  assert.ok(pick, 'a free Orbit developer');
+  const a = await shortlistAndUnlock('fatima@client.example.com', 'ravi@orbit.example.com', pick!.name);
   // Not hired yet: no claim possible.
   assert.equal((await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) })).status, 403);
   const o = await call(`/api/client/hire/${a.devId}/order`, { cookie: a.client, method: 'POST' });
@@ -1072,7 +1076,7 @@ test('48-hour replacement guarantee: client asks after a hire, company offers a 
   assert.equal((await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) })).status, 400, 'one claim per hire');
   for (let i = 0; i < 20 && !(await one(`SELECT 1 FROM email_log WHERE template_key='replacement_requested'`)); i++) await new Promise((r) => setTimeout(r, 100));
   const mail = await one(`SELECT subject FROM email_log WHERE template_key='replacement_requested' ORDER BY created_at DESC LIMIT 1`);
-  assert.match(mail!.subject, /Divya Raman/);
+  assert.ok(mail!.subject.includes(pick!.name));
 
   const list = await call('/api/company/replacements', { cookie: a.company });
   assert.equal(list.status, 200);
@@ -1080,11 +1084,11 @@ test('48-hour replacement guarantee: client asks after a hire, company offers a 
   assert.ok(c);
   // A developer this client has not shortlisted yet, so the chat must open without any payment.
   const sneha = await one(
-    `SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.name='Nimbus Softworks' AND d.status='listed' AND d.id<>$1
+    `SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='ravi@orbit.example.com' AND d.status='listed' AND d.id<>$1
        AND NOT EXISTS (SELECT 1 FROM detail_requests r JOIN users u ON u.id=r.client_user_id WHERE r.developer_id=d.id AND u.email='fatima@client.example.com') LIMIT 1`,
     [a.devId],
   );
-  assert.ok(sneha, 'a free Nimbus developer for the replacement');
+  assert.ok(sneha, 'a free Orbit developer for the replacement');
   assert.equal((await call(`/api/company/replacements/${c.id}/offer`, { cookie: a.company, method: 'POST', body: JSON.stringify({ developerId: a.devId }) })).status, 400, 'not the same developer');
   const off = await call(`/api/company/replacements/${c.id}/offer`, { cookie: a.company, method: 'POST', body: JSON.stringify({ developerId: sneha!.id }) });
   assert.equal(off.status, 200);
@@ -1107,7 +1111,11 @@ test('replacement guarantee: no offer within 48 hours means the next hire anywhe
   await pay(a.client, o.body.order);
   const claim = await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) });
   assert.equal(claim.status, 201);
-  const b = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Suresh Babu');
+  // Any listed developer at another company that this client has not shortlisted yet.
+  const other = await one(`SELECT d.name, c.work_email FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email IN ('ravi@orbit.example.com','priya@nimbus.example.com') AND d.status='listed'
+                             AND NOT EXISTS (SELECT 1 FROM shortlists s JOIN users u ON u.id=s.client_user_id WHERE s.developer_id=d.id AND u.email='rahul@client.example.com') ORDER BY d.name LIMIT 1`);
+  assert.ok(other, 'a free developer at another company');
+  const b = await shortlistAndUnlock('rahul@client.example.com', other!.work_email, other!.name);
   assert.ok((await call(`/api/client/hire/${b.devId}`, { cookie: b.client })).body.totalPaise > 0, 'still charged while the company has time');
   await q(`UPDATE replacement_requests SET created_at = now() - interval '49 hours' WHERE id=$1`, [claim.body.claim.id]);
   const list = await call('/api/company/replacements', { cookie: a.company });
