@@ -77,7 +77,7 @@ export function Footer({ info }: { info: SiteInfo }) {
               {footer.columns.map((col) => (
                 <div key={col.title}>
                   <h2>{col.title}</h2>
-                  <ul>{withReviews(withRefund(col)).map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+                  <ul>{withResources(withReviews(withRefund(col))).map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
                 </div>
               ))}
             </div>
@@ -117,6 +117,13 @@ function withReviews(links: { label: string; href: string }[]) {
   if (links.some((l) => l.href === '/reviews') || !links.some((l) => l.href === '/about')) return links;
   const i = links.findIndex((l) => l.href === '/about');
   return [...links.slice(0, i + 1), { label: 'Client reviews', href: '/reviews' }, ...links.slice(i + 1)];
+}
+
+/** Footer text saved in Admin before Free resources existed has no link to it; add it after Blog. */
+function withResources(links: { label: string; href: string }[]) {
+  const i = links.findIndex((l) => l.href === '/blog');
+  if (i < 0 || links.some((l) => l.href === '/resources')) return links;
+  return [...links.slice(0, i + 1), { label: 'Free resources', href: '/resources' }, ...links.slice(i + 1)];
 }
 
 /** Footer text saved in Admin before the Refund Policy existed has no link to it; add it to the Legal column. */

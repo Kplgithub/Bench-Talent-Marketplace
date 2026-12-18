@@ -1,0 +1,61 @@
+/* Free resources pages. Scoped under .rs. */
+.rs-eyebrow { display: inline-block; color: var(--copper); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 10px; }
+.rs-hero { padding: 40px 0 36px; background: radial-gradient(55% 70% at 90% 10%, rgba(176, 100, 58, 0.13), transparent 70%); }
+.rs-hero-sm { padding: 20px 0 8px; }
+.rs-hero h1 { max-width: 22ch; }
+.rs-hero .lede { font-size: 1.12rem; color: var(--muted); max-width: 62ch; margin: 0; }
+.rs-jump { margin-top: 18px; }
+.rs-section { padding: 40px 0 56px; }
+.rs-top { padding-top: 24px; }
+.rs-alt { background: var(--paper); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.rs-h2 { margin-bottom: 18px; }
+
+.rs-cards { display: grid; gap: 20px; }
+.rs-card { display: grid; gap: 18px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px; box-shadow: var(--shadow-sm); }
+.rs-alt .rs-card { background: var(--ivory); }
+.rs-card-cover { display: block; align-self: start; border-radius: 10px; overflow: hidden; background: var(--skeleton); border: 1px solid var(--line); max-width: 220px; }
+.rs-card-cover img, .rs-cover img { display: block; width: 100%; height: auto; aspect-ratio: 600 / 849; object-fit: cover; }
+.rs-card-body { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.rs-card h2, .rs-card h3 { font-size: 1.45rem; margin: 6px 0 8px; }
+.rs-card h2 a, .rs-card h3 a { color: var(--ink); }
+.rs-card p { color: var(--muted); margin: 0 0 14px; }
+.rs-meta { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.rs-list { list-style: none; padding: 0; margin: 0 0 18px; display: grid; gap: 8px; }
+.rs-list li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
+.rs-list li svg { flex: none; color: var(--green); margin-top: 3px; }
+.rs-list-lg li { font-size: 1.02rem; }
+
+.rs-detail { display: grid; gap: 28px; align-items: start; }
+.rs-main { display: grid; gap: 24px; }
+.rs-cover { align-self: start; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); max-width: 300px; background: var(--skeleton); }
+.rs-main h2 { font-size: 1.5rem; margin-bottom: 14px; }
+.rs-main h3 { font-size: 1.1rem; margin: 8px 0 6px; }
+.rs-main p { color: var(--muted); margin: 0 0 10px; }
+.rs-note { display: flex; gap: 8px; align-items: center; font-size: 0.92rem; }
+.rs-form-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 22px; box-shadow: var(--shadow); scroll-margin-top: 80px; }
+.rs-form-card h2 { font-size: 1.5rem; margin-bottom: 4px; }
+.rs-form-intro { color: var(--muted); margin: 0 0 16px; font-size: 0.95rem; }
+.rs-field-error { color: var(--red); font-size: 0.86rem; }
+.rs-form-card .input[aria-invalid='true'] { border-color: var(--red); }
+.rs-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.rs-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 0.86rem; margin: 12px 0 0; }
+.rs-done { text-align: center; padding: 18px 4px; }
+.rs-done-icon { display: inline-grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--green-soft); color: var(--green); margin-bottom: 14px; }
+.rs-done h2 { font-size: 1.45rem; }
+.rs-done p { color: var(--muted); margin: 0 0 18px; }
+
+.rs-blog { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; }
+.rs-blog h2 { margin-bottom: 6px; }
+.rs-blog p { color: var(--muted); margin: 0; max-width: 56ch; }
+
+@media (min-width: 640px) {
+  .rs-card { grid-template-columns: 200px 1fr; padding: 22px; gap: 24px; }
+  .rs-main { grid-template-columns: 240px 1fr; }
+}
+@media (min-width: 1000px) {
+  .rs-cards { grid-template-columns: 1fr 1fr; }
+  .rs-cards-one { grid-template-columns: 1fr; max-width: 820px; }
+  .rs-detail { grid-template-columns: 1fr 400px; gap: 40px; }
+  .rs-form-card { position: sticky; top: 88px; }
+  .rs-jump { display: none; }
+}

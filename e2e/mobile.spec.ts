@@ -177,3 +177,31 @@ test('mobile: company sets interview times, client books a slot in the chat (tes
   await client.screenshot({ path: `${DIR}/32-client-interview-card-mobile.png` });
   await ctx.close();
 });
+
+test('mobile: free resources pages fit the screen and the form works', async ({ page }) => {
+  await page.goto('/resources');
+  await expect(page.locator('.rs-card')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '30-resources-mobile');
+  await page.goto('/resources/developer-hiring-checklist');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await shot(page, '31-resource-checklist-mobile');
+  await page.fill('#r-name', 'Kiran Rao');
+  await page.fill('#r-email', `mobile-${Date.now()}@brightcart.example.com`);
+  await page.fill('#r-company', 'Brightcart');
+  await page.selectOption('#r-role', 'company');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download free PDF' }).click();
+  await download;
+  await expect(page.getByRole('heading', { name: 'Your download has started' })).toBeVisible();
+  await page.locator('#get').screenshot({ path: `${DIR}/32-resource-done-mobile.png` });
+});
+
+test('mobile: blog article from the starter set', async ({ page }) => {
+  await page.goto('/blog/developer-salaries-in-india-2026-what-to-budget-for-each-role');
+  await expect(page.locator('h1')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '33-blog-salary-article-mobile');
+});

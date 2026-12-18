@@ -8,6 +8,8 @@ test.describe.serial('blog, hiring and platform features', () => {
     await page.goto('/blog');
     await expect(page.locator('.post-card').first()).toBeVisible();
     await expectNoAiWord(page);
+    // More articles than fit on the first page now, so find this one with the blog search.
+    await page.goto('/blog?q=bench%20developer%207%20days');
     await page.locator('.post-card', { hasText: 'How to hire a bench developer in 7 days' }).first().click();
     await expect(page.locator('h1')).toContainText('How to hire a bench developer');
     await expect(page.locator('script[type="application/ld+json"]').first()).toBeAttached();

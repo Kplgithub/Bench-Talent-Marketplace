@@ -235,6 +235,7 @@ export const DEFAULT_FOOTER = {
       { label: 'About', href: '/about' },
       { label: 'Client reviews', href: '/reviews' },
       { label: 'Blog', href: '/blog' },
+      { label: 'Free resources', href: '/resources' },
       { label: 'Contact', href: '/contact' },
     ] },
     { title: 'Legal', links: [

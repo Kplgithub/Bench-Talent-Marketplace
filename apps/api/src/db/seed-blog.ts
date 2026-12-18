@@ -39,7 +39,7 @@ export const BLOG_POSTS: DemoPost[] = [
 <h2>3. Two or three projects with outcomes</h2><p>What was built, for whom, and what changed. One sentence each is enough.</p>
 <h2>4. Availability</h2><p>Set the available-from date and notice period. Profiles with a date get far more messages than profiles without one.</p>
 <h2>5. A verified company</h2><p>Upload your registration document from the company profile. Verified companies get a badge on every developer card.</p>
-<p>Listing a developer takes one slot for one month. If the developer is not hired by the end of the month, half the slot fee is refunded automatically.</p>`,
+<p>Listing a developer is free. Clients shortlist for free, and you pay only to open the chat when a client shortlists one of your developers. That amount is held and refunded in full if the client does not hire.</p>`,
   },
   {
     title: 'New on the platform: offers, requirements and a compare view', category: 'product-updates', tags: ['updates', 'features'], daysAgo: 3, author: `${BRAND_NAME} Team`,

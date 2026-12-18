@@ -10,3 +10,4 @@ export * from './team';
 export * from './places';
 export * from './meeting';
 export * from './guarantee';
+export * from './resources';

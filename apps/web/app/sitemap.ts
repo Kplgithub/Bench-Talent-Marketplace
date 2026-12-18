@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next';
 import { api } from '@/lib/api';
 import { SITE_URL } from '@/lib/brand';
 import { SOLUTIONS } from '@/lib/solutions';
+import { FREE_RESOURCES } from '@benchhire/shared';
 
 // Rendered per request so a build without a running API never bakes an empty sitemap. Data is at most a few seconds old, the same as the pages, so the sitemap never lists a page that has just turned noindex.
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/refund-policy`, lastModified: now, changeFrequency: 'yearly', priority: 0.3 },
     { url: `${SITE_URL}/cookies`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE_URL}/blog`, lastModified: now, changeFrequency: 'daily', priority: 0.8 },
+    { url: `${SITE_URL}/resources`, lastModified: now, changeFrequency: 'monthly', priority: 0.7 },
+    ...FREE_RESOURCES.map((r) => ({ url: `${SITE_URL}/resources/${r.slug}`, lastModified: now, changeFrequency: 'monthly' as const, priority: 0.7 })),
     ...blog.posts.map((p) => ({ url: `${SITE_URL}/blog/${p.slug}`, lastModified: new Date(p.updatedAt), changeFrequency: 'monthly' as const, priority: 0.6 })),
     ...SOLUTIONS.map((s) => ({ url: `${SITE_URL}/solutions/${s.slug}`, lastModified: now, changeFrequency: 'monthly' as const, priority: 0.7 })),
     { url: `${SITE_URL}/solutions/rate-calculator`, lastModified: now, changeFrequency: 'monthly', priority: 0.5 },
