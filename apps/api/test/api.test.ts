@@ -45,13 +45,21 @@ test('visitor search hides company and private fields', async () => {
   assert.equal(r.body.bestFit.length, 2);
 });
 
-test('full profile needs a client login; the company stays hidden until it approves the request', async () => {
+test('visitors see a limited profile; full profile needs a client login; company and projects stay hidden until approval', async () => {
   const s = await call('/api/public/search?q=Angular%20developer');
   const rohit = await one(`SELECT id FROM developers WHERE name='Rohit Verma'`);
   const pooja = await one(`SELECT id FROM developers WHERE name='Pooja Iyer'`);
   assert.ok(s.body.all.length > 0);
   const anon = await call(`/api/client/developers/${rohit!.id}`);
-  assert.equal(anon.status, 401);
+  assert.equal(anon.status, 200);
+  assert.equal(anon.body.visitor, true);
+  assert.ok(anon.body.developer.skills.length > 0);
+  assert.equal(anon.body.developer.company.name, undefined);
+  assert.equal(anon.body.developer.projects, undefined);
+  assert.equal(anon.body.developer.workExperience, undefined);
+  assert.equal(anon.body.developer.education, undefined);
+  assert.ok(anon.body.developer.counts.projects >= 0);
+  assert.doesNotMatch(JSON.stringify(anon.body), /@|Nimbus|Kestrel|Orbit/);
   const cookie = await login('rahul@client.example.com');
   // Approved request: the company is visible, contact details never are.
   const r = await call(`/api/client/developers/${rohit!.id}`, { cookie });
@@ -60,6 +68,7 @@ test('full profile needs a client login; the company stays hidden until it appro
   assert.ok(r.body.developer.company.name);
   assert.ok(r.body.developer.company.contactPerson);
   assert.ok(Array.isArray(r.body.developer.education));
+  assert.equal(r.body.developer.projectsHidden, false);
   assert.equal(r.body.developer.mobile, undefined);
   assert.equal(r.body.developer.email, undefined);
   assert.equal(r.body.developer.company.workEmail, undefined);
@@ -67,6 +76,9 @@ test('full profile needs a client login; the company stays hidden until it appro
   const p = await call(`/api/client/developers/${pooja!.id}`, { cookie });
   assert.equal(p.body.detailStatus, 'pending');
   assert.ok(Array.isArray(p.body.developer.education));
+  assert.deepEqual(p.body.developer.projects, []);
+  assert.equal(p.body.developer.projectsHidden, true);
+  assert.doesNotMatch(JSON.stringify(p.body), /Orbit|Nimbus|Kestrel/);
   assert.equal(p.body.developer.company.name, undefined);
   assert.equal(p.body.developer.company.slug, undefined);
   assert.equal(p.body.developer.company.id, undefined);
@@ -289,7 +301,7 @@ test('a client can review only after a real chat; contact details in chat are bl
   const other = await call(`/api/chat/threads/${t.body.threadId}`, { cookie: await login('amit@kestrel.example.com') });
   assert.equal(other.status, 403);
   // Admin sees the alert and suspends the account; a suspended account cannot sign in.
-  const admin = (await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie;
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie;
   const alerts = await call('/api/admin/chat-alerts', { cookie: admin });
   const mine = alerts.body.alerts.filter((a: any) => a.threadId === t.body.threadId);
   assert.equal(mine.length, 4);
@@ -304,7 +316,7 @@ test('a client can review only after a real chat; contact details in chat are bl
 test('admin routes need an admin, and pending companies are invisible in search', async () => {
   const client = await login('rahul@client.example.com');
   assert.equal((await call('/api/admin/dashboard', { cookie: client })).status, 403);
-  const admin = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
+  const admin = await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
   const dash = await call('/api/admin/dashboard', { cookie: admin.cookie });
   assert.equal(dash.status, 200);
   assert.ok(dash.body.counts.pending_companies >= 1);
@@ -355,7 +367,7 @@ test('a company asks a client it chats with for a review; the review goes live o
   let review = list.body.reviews.find((r: any) => r.rating === 2);
   assert.equal(review.status, 'pending', 'company sees it is waiting');
   assert.equal(review.canRequestRemoval, false);
-  const admin = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
+  const admin = await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
   const pending = await call('/api/admin/reviews?status=pending', { cookie: admin.cookie });
   assert.ok(pending.body.reviews.some((r: any) => r.id === review.id));
   assert.equal((await call(`/api/admin/reviews/${review.id}/status`, { cookie: admin.cookie, method: 'POST', body: JSON.stringify({ status: 'approved' }) })).status, 200);
@@ -375,7 +387,7 @@ test('a company asks a client it chats with for a review; the review goes live o
 
 test('screening stays hidden until the admin switches it on; then client pays and admin sends the video', async () => {
   const client = await login('rahul@client.example.com');
-  const admin = (await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
   const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.status='listed' AND c.status='approved' ORDER BY d.name LIMIT 1`);
   assert.equal((await call(`/api/client/developers/${dev!.id}`, { cookie: client })).body.screening, null);
   assert.equal((await call(`/api/client/screening/${dev!.id}/order`, { cookie: client, method: 'POST', body: '{}' })).status, 403);
@@ -413,7 +425,7 @@ test('company developers carry a profile score of 10 / 20 / 70 parts', async () 
 
 test('a company can pay to feature one developer, and pays a fee before verification when the admin sets one', async () => {
   const cookie = await login('priya@nimbus.example.com');
-  const admin = (await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
   const cur = (await call('/api/admin/billing', { cookie: admin })).body.settings;
   await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur, verificationPricePaise: 300000, featuredPricePaise: 199900 }) });
   const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='priya@nimbus.example.com' AND d.status='listed' LIMIT 1`);
@@ -436,4 +448,15 @@ test('a company can pay to feature one developer, and pays a fee before verifica
   assert.equal((await call('/api/payments/verify', { cookie, method: 'POST', body: JSON.stringify(vs.body) })).status, 200);
   assert.ok((await one(`SELECT verification_paid_at FROM companies WHERE id=$1`, [co!.id]))!.verification_paid_at);
   await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur }) });
+});
+
+test('admins sign in only through the admin sign-in', async () => {
+  const site = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
+  assert.equal(site.status, 401);
+  const company = await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'priya@nimbus.example.com', password: 'Demo@12345' }) });
+  assert.equal(company.status, 401);
+  const admin = await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) });
+  assert.equal(admin.status, 200);
+  assert.ok(admin.cookie?.startsWith('bh_admin='));
+  assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
 });

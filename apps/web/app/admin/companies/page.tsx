@@ -19,6 +19,7 @@ export default async function AdminCompanies({ searchParams }: { searchParams: P
         {statuses.map((s) => <Link key={s} href={`/admin/companies${s ? `?status=${s}` : ''}`} className={(sp.status ?? '') === s && sp.homepage !== '1' ? 'active' : ''}>{s || 'All'}</Link>)}
         <Link href="/admin/companies?homepage=1" className={sp.homepage === '1' ? 'active' : ''}>On homepage ({d.onHomepage})</Link>
       </div>
+      <p className="list-count">{d.total} compan{d.total === 1 ? 'y' : 'ies'}</p>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Logo</th><th>Company</th><th>Contact</th><th>Developers</th><th>Profile</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead>

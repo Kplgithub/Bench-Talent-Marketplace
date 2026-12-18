@@ -27,7 +27,7 @@ npm run seed                    # migrations + reference data + demo data (SEED_
 npm run dev                     # API on :4000, website on :3000
 ```
 
-Open http://localhost:3000. The admin panel is at http://localhost:3000/admin.
+Open http://localhost:3000. The admin panel has its own address: http://admin.localhost:3000 (live: admin.<your domain>, or set ADMIN_HOST). It is not served on the website address.
 
 Demo logins (password `Demo@12345` unless noted):
 
@@ -50,7 +50,7 @@ npm test                 # API unit + integration tests (needs the database)
 npm run typecheck        # both apps
 npm run seed:reset       # drop everything and seed again
 npm run jobs -w @benchhire/api   # run the month-end refund job once by hand
-PW_CHANNEL=chrome npx playwright test   # end-to-end tests against the running site
+PW_CHANNEL=chrome npx playwright test   # end-to-end tests against the running site (start it with ADMIN_HOST=127.0.0.1)
 ```
 
 ## How the main pieces work
@@ -99,7 +99,7 @@ Nginx sends `/api/` and `/socket.io/` to the API on :4000 and everything else to
 5. **Website.** 19 homepage sections, header and premium footer, search results, company directory and pages, developer profiles behind login, one landing page per technology with 600+ words and live developers, experience-level pages, pricing, for-companies, how it works, about, contact, legal pages, grey skeleton loaders. Run: `npm run dev -w @benchhire/web`.
 6. **Client area.** Signup, full profiles, free shortlist, saved searches and past JDs, chat from any profile, interview scheduling card, reviews only after a real chat, hire charge behind the admin flag (off). Run: log in as rahul@client.example.com.
 7. **Chat and email.** Socket.io chat with history, unread, typing and seen; Nodemailer emails from editable templates with per-thread throttling; all contact details masked. Run: open a chat in two browsers as client and company.
-8. **Admin panel.** Dashboard, companies, developers, clients, reviews, reported chats, skills and synonyms with landing copy, website content, contact messages, SEO, email templates, plans and payments, settings, admin users and permissions. Run: log in as admin@example.com at /admin.
+8. **Admin panel.** Dashboard, companies, developers, clients, reviews, reported chats, skills and synonyms with landing copy, website content, contact messages, SEO, email templates, plans and payments, settings, admin users and permissions. Run: log in as admin@example.com at http://admin.localhost:3000.
 9. **SEO, tests, security, deployment.** Unique titles, canonicals, Open Graph, JSON-LD, sitemap, robots; 16 API tests and 20 Playwright end-to-end tests with mobile screenshots; helmet security headers, rate limits, signed webhooks, file-type sniffing; CI/CD workflow, Nginx, PM2 and Docker files. Run: `npm test`, `npx playwright test`.
 
 10. **Platform v2.** Blog (admin editor, scheduling, categories, RSS, sitemap, share buttons) with read analytics (views, unique readers, read time, scroll depth, source, device, city, 7/30/90-day graph, top posts, CSV; no cookies, daily salted visitor hash). Developer availability calendar, verified badge with skill test, offer flow in chat, rate card and budget/availability filters. Clients: requirements with company proposals, compare 2 to 4 developers, saved-search alerts. Companies: analytics, featured listing (Razorpay), team members. Platform: WhatsApp/SMS notifications (logged until keys are set), Google and LinkedIn login, admin reports CSV. Run: `npm run seed:reset -w @benchhire/api`, then see /blog and /admin/blog/analytics.
