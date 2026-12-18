@@ -16,8 +16,11 @@ test('admin ticks which companies show on the homepage logo strip', async ({ pag
   const row = page.locator('tr', { hasText: 'Nimbus Softworks' });
   const box = row.getByRole('checkbox', { name: /show nimbus softworks on the homepage/i });
   await expect(box).not.toBeChecked();
+  // Wait for the save to finish before leaving the page, or the list below can load before it lands.
+  const saved = page.waitForResponse((r) => r.request().method() !== 'GET' && r.url().includes('/api/admin/companies/'));
   await box.check();
   await expect(box).toBeChecked();
+  expect((await saved).ok()).toBeTruthy();
   await page.goto('/admin/companies?homepage=1');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText('Nimbus Softworks');
