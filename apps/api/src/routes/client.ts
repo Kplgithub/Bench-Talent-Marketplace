@@ -19,6 +19,7 @@ import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
 import { openThread } from '../services/chat';
 import { clientNotHiring, completeHire, hireQuote } from '../services/unlock';
+import { notifyCompany } from '../services/notifications';
 
 export const clientRouter = Router();
 
@@ -333,6 +334,7 @@ clientRouter.post('/reviews', async (req, res) => {
   await q(`INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body) VALUES ($1,$2,$3,$4,$5,$6)`, [b.companyId, req.user!.id, thread!.id, b.rating, b.title ? maskContactDetails(b.title) : null, maskContactDetails(b.body)]);
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [b.companyId]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  notifyCompany(b.companyId, { kind: 'review_received', title: `New ${b.rating}-star review`, body: 'It goes live after a quick check by our team.', url: '/company/reviews' });
   await recomputeCompany(b.companyId);
   res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
@@ -365,6 +367,7 @@ clientRouter.post('/review-requests/:id/review', async (req, res) => {
   });
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [rr.company_id]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  notifyCompany(rr.company_id, { kind: 'review_received', title: `New ${b.rating}-star review`, body: 'It goes live after a quick check by our team.', url: '/company/reviews' });
   res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
 

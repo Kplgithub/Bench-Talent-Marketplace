@@ -539,6 +539,72 @@ test('admins sign in only through the admin sign-in', async () => {
   assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
 });
 
+test('bell: shortlist, chat and review events notify the right side; blocked messages never notify; opening a chat marks it read', async () => {
+  const kinds = async (email: string) => (await q(`SELECT n.kind, n.title, n.body, n.count, n.read_at FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.email=$1 ORDER BY n.created_at DESC`, [email]));
+  await q(`DELETE FROM notifications`);
+  const wait = () => new Promise((r) => setTimeout(r, 300)); // notifications are written in the background
+  const { client, company, devId } = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Neha Gupta');
+  await wait();
+  const co = await kinds('ravi@orbit.example.com');
+  assert.ok(co.some((n) => n.kind === 'shortlist_new' && /Neha Gupta was shortlisted/.test(n.title)), 'company told about the shortlist');
+  assert.ok(!JSON.stringify(co).includes('Rahul'), 'client stays anonymous in the shortlist notification');
+  const cl = await kinds('rahul@client.example.com');
+  assert.ok(cl.some((n) => n.kind === 'shortlist_approved'), 'client told the chat is open');
+
+  const t = await call('/api/chat/threads', { cookie: client, method: 'POST', body: JSON.stringify({ developerId: devId }) });
+  const bad = await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: client, method: 'POST', body: JSON.stringify({ body: 'call me on 9876543210' }) });
+  assert.equal(bad.status, 422);
+  for (const body of ['Hi, is Neha free next month?', 'Also, can she work in IST hours?']) {
+    assert.equal((await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: client, method: 'POST', body: JSON.stringify({ body }) })).status, 201);
+  }
+  await wait();
+  const chat = (await kinds('ravi@orbit.example.com')).filter((n) => n.kind === 'chat_message');
+  assert.equal(chat.length, 1, 'one bell entry per chat');
+  assert.equal(chat[0].count, 2);
+  assert.match(chat[0].body, /IST hours/);
+  assert.ok(!JSON.stringify(chat).includes('9876543210'), 'blocked message is not in any notification');
+
+  const list = await call('/api/notifications', { cookie: company });
+  assert.equal(list.status, 200);
+  assert.ok(list.body.unread >= 2);
+  const before = list.body.unread;
+  assert.equal((await call(`/api/chat/threads/${t.body.threadId}`, { cookie: company })).status, 200);
+  await wait();
+  const after = await call('/api/notifications', { cookie: company });
+  assert.equal(after.body.unread, before - 1, 'opening the chat marks its entry read');
+  assert.equal((await call('/api/notifications/read-all', { cookie: company, method: 'POST' })).body.ok, true);
+  assert.equal((await call('/api/notifications', { cookie: company })).body.unread, 0);
+
+  // Company asks for a review -> client; client writes it -> company; admin approves -> company.
+  assert.equal((await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: company, method: 'POST', body: JSON.stringify({ body: 'Yes, she is free from the 1st.' }) })).status, 201);
+  const rahul = await one(`SELECT id FROM users WHERE email='rahul@client.example.com'`);
+  // An earlier test may have left a review from this client for this company; one review per client per company.
+  await q(`DELETE FROM reviews WHERE client_user_id=$1 AND company_id=(SELECT company_id FROM developers WHERE id=$2)`, [rahul!.id, devId]);
+  assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body: JSON.stringify({ developerId: devId, clientUserId: rahul!.id }) })).status, 201);
+  await wait();
+  const cl2 = await kinds('rahul@client.example.com');
+  assert.ok(cl2.some((n) => n.kind === 'chat_message'), 'client told about the reply');
+  assert.ok(cl2.some((n) => n.kind === 'review_request'));
+  const rr = (await call('/api/client/review-requests', { cookie: client })).body.requests[0];
+  assert.equal((await call(`/api/client/review-requests/${rr.id}/review`, { cookie: client, method: 'POST', body: JSON.stringify({ rating: 5, body: 'Very smooth hiring, quick replies.' }) })).status, 201);
+  await wait();
+  assert.ok((await kinds('ravi@orbit.example.com')).some((n) => n.kind === 'review_received'));
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie;
+  const review = await one(`SELECT r.id FROM reviews r JOIN companies c ON c.id=r.company_id WHERE c.work_email='ravi@orbit.example.com' AND r.status='pending' ORDER BY r.created_at DESC LIMIT 1`);
+  assert.equal((await call(`/api/admin/reviews/${review!.id}/status`, { cookie: admin, method: 'POST', body: JSON.stringify({ status: 'approved' }) })).status, 200);
+  await wait();
+  assert.ok((await kinds('ravi@orbit.example.com')).some((n) => n.kind === 'review_live'));
+
+  // Push opt-in: key is served, only https push addresses are saved, visitors and admins get no bell.
+  const key = await call('/api/notifications/push/key', { cookie: client });
+  assert.match(key.body.publicKey, /^[A-Za-z0-9_-]{80,}$/);
+  assert.equal((await call('/api/notifications/push/subscribe', { cookie: client, method: 'POST', body: JSON.stringify({ endpoint: 'http://evil.example/x', keys: { p256dh: 'x'.repeat(20), auth: 'y'.repeat(8) } }) })).status, 400);
+  assert.equal((await call('/api/notifications/push/subscribe', { cookie: client, method: 'POST', body: JSON.stringify({ endpoint: 'https://push.example.com/abc', keys: { p256dh: 'x'.repeat(20), auth: 'y'.repeat(8) } }) })).status, 201);
+  assert.equal((await call('/api/notifications/push/unsubscribe', { cookie: client, method: 'POST', body: JSON.stringify({ endpoint: 'https://push.example.com/abc' }) })).status, 200);
+  assert.equal((await call('/api/notifications')).status, 401);
+  assert.notEqual((await call('/api/notifications', { cookie: admin })).status, 200);
+});
+
 /* ---------------- Post a requirement without an account, and alerts ---------------- */
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
