@@ -2,6 +2,7 @@ import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { sendLater } from '../lib/email';
 import { config } from '../config';
+import { notifyCompany, notifyUser } from './notifications';
 
 /** Developer ids whose company this client may see (the company approved the request). */
 export async function revealedDevelopers(clientUserId: string): Promise<Set<string>> {
@@ -25,6 +26,7 @@ export async function sendDetailRequest(clientUserId: string, developerId: strin
   if (r) {
     const owner = await one('SELECT u.name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [d.company_id]);
     if (owner) sendLater('details_requested', owner.email, { name: owner.name, developerName: d.name, requestsUrl: `${config.publicSiteUrl}/company/requests/${r.id}` });
+    notifyCompany(d.company_id, { kind: 'shortlist_new', title: `${d.name} was shortlisted`, body: 'A client wants to talk. Open the shortlist to reply.', url: `/company/requests/${r.id}` });
   }
 }
 
@@ -68,4 +70,5 @@ export async function decline(companyId: string, requestId: string) {
   await q(`UPDATE detail_requests SET status='declined', decided_at=now() WHERE id=$1`, [requestId]);
   const client = await one('SELECT name, email FROM users WHERE id=$1', [r.client_user_id]);
   if (client) sendLater('details_declined', client.email, { name: client.name, developerName: r.developer_name, shortlistUrl: `${config.publicSiteUrl}/client/shortlist` });
+  notifyUser(r.client_user_id, { kind: 'shortlist_declined', title: `${r.developer_name} is not available`, body: 'The company could not take this request. Other developers are waiting in search.', url: '/client/shortlist' });
 }

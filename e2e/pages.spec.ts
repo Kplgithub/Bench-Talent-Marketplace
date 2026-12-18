@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
 
-test('pricing is hidden and the footer lists the hiring pages', async ({ page }) => {
+test('pricing stays out of the header and homepage; the footer lists it and the hiring pages', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('header a[href="/pricing"]')).toHaveCount(0);
   await expect(page.locator('main a[href="/pricing"]')).toHaveCount(0);
   const footer = page.locator('footer.site-footer');
   await expect(footer).toContainText('IT staff augmentation');
   await expect(footer.locator('a[href="/hire/azure"]')).toHaveCount(1);
-  await expect(footer.locator('a[href="/pricing"]')).toHaveCount(0);
+  await expect(footer.locator('a[href="/pricing"]')).toHaveCount(1);
+  await expect(footer.locator('a[href="/reviews"]')).toHaveCount(1);
 });
 
 test('a hiring-model page and a technology page open from the footer', async ({ page }) => {

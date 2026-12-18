@@ -11,6 +11,18 @@ export function ToggleRequirement({ id, open }: { id: string; open: boolean }) {
   return <button className="btn btn-outline" disabled={busy} onClick={async () => { setBusy(true); try { await post(`/api/client/requirements/${id}/${open ? 'close' : 'reopen'}`); router.refresh(); } finally { setBusy(false); } }}>{open ? 'Close requirement' : 'Reopen'}</button>;
 }
 
+/** Email me when a new matching developer is listed. */
+export function RequirementAlerts({ id, on }: { id: string; on: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <label className="checkbox small" style={{ alignItems: 'center' }}>
+      <input type="checkbox" checked={on} disabled={busy} onChange={async (e) => { setBusy(true); try { await post(`/api/client/requirements/${id}/alerts`, { on: e.target.checked }); router.refresh(); } finally { setBusy(false); } }} />
+      Email me when a new matching developer is listed
+    </label>
+  );
+}
+
 export function ProposalActions({ id, status, threadId, developerId, listed }: { id: string; status: string; threadId: string | null; developerId: string; listed: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);

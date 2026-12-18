@@ -1,7 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import type { AdminPermission, Role } from '@benchhire/shared';
+import type { AdminPermission, CompanyRole, Role } from '@benchhire/shared';
+import { normalizeCompanyRole } from '@benchhire/shared';
 import { config } from '../config';
 import { one } from './db';
 import { forbidden, unauthorized } from './errors';
@@ -14,7 +15,7 @@ export interface SessionUser {
   permissions: string[];
   companyId?: string | null;
   companyStatus?: string | null;
-  companyRole?: 'owner' | 'member' | null;
+  companyRole?: CompanyRole | null;
 }
 
 declare global {
@@ -66,7 +67,7 @@ export async function loadUser(userId: string): Promise<SessionUser | null> {
   if (!u || u.status !== 'active') return null;
   return {
     id: u.id, role: u.role, name: u.name, email: u.email, permissions: u.permissions ?? [],
-    companyId: u.company_id, companyStatus: u.company_status, companyRole: u.member_role ?? null,
+    companyId: u.company_id, companyStatus: u.company_status, companyRole: u.member_role ? normalizeCompanyRole(u.member_role) : null,
   };
 }
 

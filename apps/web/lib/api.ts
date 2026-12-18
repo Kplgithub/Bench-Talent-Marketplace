@@ -74,7 +74,7 @@ export interface SiteInfo {
   footer: { description: string; columns: { title: string; links: { label: string; href: string }[] }[] };
   landingSkills: { name: string; slug: string }[];
   popularSkills: { name: string; slug: string }[];
-  pricing: { pricePerDeveloperPaise: number; refundPercent: number; listingDays: number; gstPercent: number; maxSlotsPerPurchase: number };
+  pricing: { pricePerDeveloperPaise: number; refundPercent: number; listingDays: number; gstPercent: number; maxSlotsPerPurchase: number; hireFeePaise: number; unlockPricePaise: number };
 }
 
 export async function getSiteInfo(): Promise<SiteInfo> {

@@ -12,6 +12,7 @@ import { publicRouter } from './routes/public';
 import { companyRouter } from './routes/company';
 import { clientRouter } from './routes/client';
 import { chatRouter } from './routes/chat';
+import { notificationsRouter } from './routes/notifications';
 import { paymentsRouter, webhookBodyParser, webhookHandler } from './routes/payments';
 import { adminRouter } from './routes/admin';
 import { blogPublicRouter } from './routes/blog-public';
@@ -40,11 +41,13 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/public/search', searchLimiter);
   app.use('/api/public/contact', authLimiter);
+  app.post(['/api/public/requirement-leads', '/api/public/alerts/set'], authLimiter);
   app.use('/api/public/blog', blogPublicRouter);
   app.use('/api/public', publicRouter);
   app.use('/api/company', companyRouter);
   app.use('/api/client', clientRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/notifications', notificationsRouter);
   app.use('/api/payments', paymentsRouter);
   app.use('/api/admin', adminRouter);
 
