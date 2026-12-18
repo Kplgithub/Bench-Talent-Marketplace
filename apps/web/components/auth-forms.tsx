@@ -8,6 +8,7 @@ import { errorMessage, post } from '@/lib/client';
 import { checkCompanyEmail, checkWorkEmail } from '@benchhire/shared';
 import { Icon } from '@/components/ui';
 import { BRAND } from '@/lib/brand';
+import { firstVisitId } from '@/lib/visit';
 
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_not_configured: 'Social login is not set up yet. Use your email and password.',
@@ -24,7 +25,9 @@ export function SocialLogin({ role, next, label = 'Or continue with' }: { role: 
   const [av, setAv] = useState<{ google: boolean; linkedin: boolean } | null>(null);
   useEffect(() => { req('/api/auth/providers').then(setAv).catch(() => setAv(null)); }, []);
   if (!av || (!av.google && !av.linkedin)) return null;
-  const href = (p: string) => `/api/auth/oauth/${p}/start?role=${role}${next ? `&next=${encodeURIComponent(next)}` : ''}`;
+  const [visit, setVisit] = useState<string | null>(null);
+  useEffect(() => { setVisit(firstVisitId()); }, []);
+  const href = (p: string) => `/api/auth/oauth/${p}/start?role=${role}${next ? `&next=${encodeURIComponent(next)}` : ''}${visit ? `&visit=${visit}` : ''}`;
   return (
     <div className="social-login">
       <div className="divider"><span>{label}</span></div>
@@ -163,7 +166,7 @@ export function ClientSignupForm() {
     const data = Object.fromEntries(new FormData(e.currentTarget).entries());
     setBusy(true); setError(null);
     try {
-      const r = await post('/api/auth/signup/client', data);
+      const r = await post('/api/auth/signup/client', { ...data, visitId: firstVisitId() });
       after(r.user);
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
@@ -199,7 +202,7 @@ export function CompanySignupForm() {
     const data = Object.fromEntries(new FormData(e.currentTarget).entries());
     setBusy(true); setError(null);
     try {
-      const r = await post('/api/auth/signup/company', data);
+      const r = await post('/api/auth/signup/company', { ...data, visitId: firstVisitId() });
       after(r.user);
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }

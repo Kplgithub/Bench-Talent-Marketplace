@@ -174,6 +174,7 @@ Har key ka matlab:
 | `PEID_API_BASE_URL`, `PEID_API_KEY` | Khali = PEID mock | Haan |
 | `PEID_COMPLETE_URL` | PEID complete karne ka link | Haan (default chalega) |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Pehla admin login. Sirf pehli baar banta hai | Nahi, apna strong password daaliye |
+| `GEOIP_DB_PATH` | Visitor ki city ke liye free city file ka path (neeche "Visitor cities" dekhiye) | Haan. Khali = Admin > Leads & demand me city "Unknown" |
 | `SEED_DEMO` | `false` = khali site (demo companies nahi). `true` = demo companies/developers bhi aayenge | Nahi |
 
 Baaki optional keys (Google/LinkedIn login, WhatsApp/SMS) `.env.example` me hain. Unke bina buttons aur messages safe "logged" mode me rehte hain.
@@ -257,6 +258,17 @@ Agar `.env` badla hai: `NEXT_PUBLIC_*` wali key badli ho to `bash deploy/deploy.
 ```bash
 pm2 reload deploy/ecosystem.config.cjs --update-env
 ```
+
+## Visitor cities (Admin > Leads & demand, optional)
+
+Admin ke "Leads & demand" page par city tabhi dikhti hai jab server par ek free city file ho (DB-IP "IP to City Lite", free, CC BY 4.0). Ek baar:
+
+```bash
+mkdir -p ~/bench-geo
+curl -fL "https://download.db-ip.com/free/dbip-city-lite-$(date +%Y-%m).mmdb.gz" | gunzip > ~/bench-geo/dbip-city-lite.mmdb
+```
+
+Phir `.env` me `GEOIP_DB_PATH=/home/<user>/bench-geo/dbip-city-lite.mmdb` (apna poora path) daaliye aur `pm2 reload deploy/ecosystem.config.cjs --update-env` chalaiye. Mahine me ek baar same curl dobara chala sakte hain (nayi file), zaroori nahi. Visitor ka IP address kabhi save nahi hota, sirf city.
 
 ## Logs dekhna
 

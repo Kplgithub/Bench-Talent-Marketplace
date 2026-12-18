@@ -12,6 +12,7 @@ import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
 import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
 import { publicLogoWall } from '../services/homepage-logos';
 import { monoLogo } from '../services/logo-mono';
+import { recordVisit, validVisitId } from '../services/site-analytics';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -169,7 +170,8 @@ publicRouter.get('/search', async (req, res) => {
   const p = searchQuery.parse(req.query);
   const parsed = await parseQuery(p.q ?? '');
   const { results, total } = await searchDevelopers(parsed, { limit: p.limit ?? 20, level: p.level, skillSlug: p.skill, maxMonthlyPaise: p.budget ? p.budget * 100 : undefined, availableWithinDays: p.available, engagement: p.engagement });
-  await logSearch('text', p.q ?? null, total);
+  const filterSkill = p.skill ? (await allSkills()).find((s) => s.slug === p.skill) : null;
+  await logSearch('text', p.q ?? (filterSkill?.name ?? null), total, { skillIds: [...parsed.skills.map((s) => s.id), ...(filterSkill ? [filterSkill.id] : [])], clientUserId: req.user?.role === 'client' ? req.user.id : null });
   res.json({ parsed, total, ...shapeResults(req.user?.role ?? 'visitor', results) });
 });
 
@@ -185,7 +187,7 @@ publicRouter.post('/search/jd', upload.single('file'), async (req, res) => {
   const limit = Math.min(Number(req.body?.limit ?? 20) || 20, 50);
   const parsed = await parseQuery(text);
   const { results, total } = await searchDevelopers(parsed, { limit });
-  await logSearch('jd', parsed.role ?? filename, total);
+  await logSearch('jd', parsed.role ?? filename, total, { skillIds: parsed.skills.map((s) => s.id), clientUserId: req.user?.role === 'client' ? req.user.id : null });
   if (req.user?.role === 'client') {
     await q(
       `INSERT INTO saved_searches(client_user_id, kind, jd_text, jd_filename, parsed) VALUES ($1,'jd',$2,$3,$4)`,
@@ -328,6 +330,7 @@ publicRouter.post('/contact', async (req, res) => {
       topic: z.enum(['hire', 'list', 'account', 'partnership', 'other']),
       message: z.string().trim().min(10).max(3000),
       website: z.string().optional(), // hidden field; people never fill it
+      visitId: z.string().max(40).optional().nullable(),
     })
     .parse(req.body);
   // Bots fill every field. Pretend it worked so they do not retry.
@@ -335,8 +338,22 @@ publicRouter.post('/contact', async (req, res) => {
   const check = checkWorkEmail(b.email);
   if (!check.ok) throw badRequest(check.message, 'email');
   const subject = CONTACT_TOPICS[b.topic];
-  await q('INSERT INTO contact_messages(name, email, company, role, topic, subject, message) VALUES ($1,$2,$3,$4,$5,$6,$7)', [b.name, b.email.toLowerCase(), b.company, b.role, b.topic, subject, b.message]);
+  await q('INSERT INTO contact_messages(name, email, company, role, topic, subject, message, visit_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [b.name, b.email.toLowerCase(), b.company, b.role, b.topic, subject, b.message, await validVisitId(b.visitId)]);
   res.status(201).json({ ok: true });
+});
+
+/** Called once per browser session by the website, on the first page opened. Returns the visit id. */
+publicRouter.post('/visit', async (req, res) => {
+  const b = z.object({
+    referrer: z.string().max(500).optional().nullable(),
+    path: z.string().max(500).optional().nullable(),
+    utmSource: z.string().max(80).optional().nullable(),
+    utmCampaign: z.string().max(120).optional().nullable(),
+    utmMedium: z.string().max(80).optional().nullable(),
+    returning: z.boolean().optional(),
+  }).parse(req.body ?? {});
+  const visitId = await recordVisit(req, b).catch(() => null);
+  res.status(201).json({ visitId });
 });
 
 const CONTACT_TOPICS = { hire: 'Hiring a developer', list: 'Listing our bench', account: 'Account or billing help', partnership: 'Partnership', other: 'Something else' } as const;

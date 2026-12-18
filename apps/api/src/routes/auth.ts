@@ -8,6 +8,7 @@ import { checkPassword, clearSessionCookie, hashPassword, setAdminCookie, setSes
 import { sendLater } from '../lib/email';
 import { config } from '../config';
 import { recomputeCompany } from '../services/company';
+import { validVisitId } from '../services/site-analytics';
 
 import { oauthAvailability } from './oauth';
 
@@ -23,6 +24,7 @@ const clientSignup = z.object({
   companyName: z.string().trim().min(2, 'Enter your company name').max(150),
   email: z.string().trim().max(200),
   password,
+  visitId: z.string().max(40).optional().nullable(),
 }).superRefine((b, ctx) => {
   const r = checkCompanyEmail(b.email, b.companyName);
   if (!r.ok) ctx.addIssue({ code: 'custom', path: ['email'], message: r.message });
@@ -33,6 +35,7 @@ const companySignup = z.object({
   contactPerson: z.string().trim().min(2).max(100),
   email: z.string().trim().max(200),
   password,
+  visitId: z.string().max(40).optional().nullable(),
 }).superRefine((b, ctx) => {
   const r = checkCompanyEmail(b.email, b.companyName);
   if (!r.ok) ctx.addIssue({ code: 'custom', path: ['email'], message: r.message });
@@ -46,10 +49,11 @@ authRouter.post('/signup/client', async (req, res) => {
   const b = clientSignup.parse(req.body);
   const exists = await one('SELECT id FROM users WHERE email=$1', [b.email.toLowerCase()]);
   if (exists) throw badRequest('An account with this email already exists. Try logging in.', 'email_taken');
+  const visitId = await validVisitId(b.visitId);
   const u = await tx(async (c) => {
     const r = await c.query(
-      `INSERT INTO users(email, password_hash, role, name) VALUES ($1,$2,'client',$3) RETURNING id, role, name, email`,
-      [b.email.toLowerCase(), await hashPassword(b.password), b.name],
+      `INSERT INTO users(email, password_hash, role, name, first_visit_id) VALUES ($1,$2,'client',$3,$4) RETURNING id, role, name, email`,
+      [b.email.toLowerCase(), await hashPassword(b.password), b.name, visitId],
     );
     await c.query('INSERT INTO clients(user_id, company_name) VALUES ($1,$2)', [r.rows[0].id, b.companyName]);
     return r.rows[0];
@@ -63,10 +67,11 @@ authRouter.post('/signup/company', async (req, res) => {
   const b = companySignup.parse(req.body);
   const exists = await one('SELECT id FROM users WHERE email=$1', [b.email.toLowerCase()]);
   if (exists) throw badRequest('An account with this email already exists. Try logging in.', 'email_taken');
+  const visitId = await validVisitId(b.visitId);
   const result = await tx(async (c) => {
     const r = await c.query(
-      `INSERT INTO users(email, password_hash, role, name) VALUES ($1,$2,'company',$3) RETURNING id, role, name, email`,
-      [b.email.toLowerCase(), await hashPassword(b.password), b.contactPerson],
+      `INSERT INTO users(email, password_hash, role, name, first_visit_id) VALUES ($1,$2,'company',$3,$4) RETURNING id, role, name, email`,
+      [b.email.toLowerCase(), await hashPassword(b.password), b.contactPerson, visitId],
     );
     const u = r.rows[0];
     let slug = slugify(b.companyName) || 'company';

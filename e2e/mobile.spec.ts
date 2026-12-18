@@ -76,3 +76,11 @@ test('mobile: for companies page fits the screen', async ({ page }) => {
   await page.locator('.fc-cta a', { hasText: 'Create company account' }).click();
   await page.waitForURL(/\/signup\/company/);
 });
+
+test('mobile: admin leads and demand fits the screen', async ({ page }) => {
+  await login(page, 'admin', '/admin/analytics');
+  await expect(page.getByRole('heading', { name: 'Leads & demand', level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '12-admin-leads-mobile');
+});

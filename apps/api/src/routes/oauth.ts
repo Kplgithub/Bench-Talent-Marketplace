@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { config } from '../config';
 import { one, q, tx } from '../lib/db';
 import { setSessionCookie, signSession } from '../lib/auth';
+import { validVisitId } from '../services/site-analytics';
 import { sendLater } from '../lib/email';
 
 /**
@@ -58,7 +59,8 @@ oauthRouter.get('/:provider/start', async (req, res) => {
   const role = req.query.role === 'company' ? 'company' : 'client';
   const next = typeof req.query.next === 'string' && req.query.next.startsWith('/') && !req.query.next.startsWith('//') ? req.query.next : null;
   const state = crypto.randomBytes(24).toString('hex');
-  await q('INSERT INTO oauth_states(state, provider, role, next_path) VALUES ($1,$2,$3,$4)', [state, provider, role, next]);
+  const visitId = await validVisitId(req.query.visit);
+  await q('INSERT INTO oauth_states(state, provider, role, next_path, visit_id) VALUES ($1,$2,$3,$4,$5)', [state, provider, role, next, visitId]);
   await q(`DELETE FROM oauth_states WHERE created_at < now() - interval '20 minutes'`);
   const u = new URL(p.authUrl);
   u.searchParams.set('client_id', p.id);
@@ -94,7 +96,7 @@ oauthRouter.get('/:provider/callback', async (req, res) => {
     if (!u) {
       if (st.role === 'company') return back(res, `/signup/company?email=${encodeURIComponent(prof.email)}&name=${encodeURIComponent(prof.name)}`, 'company_needs_details');
       u = await tx(async (c) => {
-        const r = await c.query(`INSERT INTO users(email, password_hash, role, name, auth_provider, provider_id) VALUES ($1,NULL,'client',$2,$3,$4) RETURNING *`, [prof.email, prof.name || prof.email.split('@')[0], provider, prof.id]);
+        const r = await c.query(`INSERT INTO users(email, password_hash, role, name, auth_provider, provider_id, first_visit_id) VALUES ($1,NULL,'client',$2,$3,$4,$5) RETURNING *`, [prof.email, prof.name || prof.email.split('@')[0], provider, prof.id, await validVisitId(st.visit_id)]);
         await c.query('INSERT INTO clients(user_id) VALUES ($1)', [r.rows[0].id]);
         return r.rows[0];
       });
