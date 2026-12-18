@@ -77,6 +77,23 @@ test('mobile: for companies page fits the screen', async ({ page }) => {
   await page.waitForURL(/\/signup\/company/);
 });
 
+test('mobile: support chat button and panel fit the phone', async ({ page }) => {
+  await page.goto('/');
+  const btn = page.getByRole('button', { name: /chat with support/i });
+  await expect(btn).toBeVisible();
+  await page.waitForTimeout(3000); // the widget checks for an earlier chat after the page settles
+  await page.screenshot({ path: `${DIR}/support-chat-button-mobile.png`, animations: 'disabled' });
+  await btn.click();
+  const panel = page.getByRole('dialog', { name: 'Support chat' });
+  await expect(panel.getByPlaceholder('Work email')).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vw);
+  await expectNoAiWord(page);
+  await page.screenshot({ path: `${DIR}/support-chat-panel-mobile.png`, animations: 'disabled' });
+});
+
 test('mobile: post a requirement without an account, then the matches and admin leads', async ({ page }) => {
   await page.goto('/post-requirement?skill=Node.js');
   await expect(page.locator('.prq-form')).toBeVisible();

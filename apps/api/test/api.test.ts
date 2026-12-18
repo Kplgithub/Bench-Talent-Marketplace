@@ -610,6 +610,56 @@ test('bell: shortlist, chat and review events notify the right side; blocked mes
   assert.notEqual((await call('/api/notifications', { cookie: admin })).status, 200);
 });
 
+test('support chat: a visitor and a client write to support, the admin replies, the user sees it; other people cannot read it', async () => {
+  // A visitor needs a name and a work email for the first message.
+  const free = await call('/api/support/messages', { method: 'POST', body: JSON.stringify({ body: 'Hello', name: 'Asha', email: 'asha@gmail.com' }) });
+  assert.equal(free.status, 400);
+  const v = await call('/api/support/messages', { method: 'POST', body: JSON.stringify({ body: 'How do I list my bench?', name: 'Asha Rao', email: 'asha@acme-soft.example.com', pageUrl: '/for-companies' }) });
+  assert.equal(v.status, 201);
+  assert.ok(v.cookie?.startsWith('bh_support='));
+  const vc = v.cookie!;
+  const mine = await call('/api/support', { cookie: vc });
+  assert.equal(mine.body.conversation.status, 'open');
+  assert.equal(mine.body.messages.length, 1);
+  // Someone without the cookie sees nothing.
+  assert.equal((await call('/api/support')).body.conversation, null);
+
+  // A signed-in client writes without giving details; the account's name and email are used.
+  const client = await login('rahul@client.example.com');
+  const c = await call('/api/support/messages', { cookie: client, method: 'POST', body: JSON.stringify({ body: 'Payment question' }) });
+  assert.equal(c.status, 201);
+  const cm = await call('/api/support', { cookie: client });
+  assert.equal(cm.body.messages.length, 1);
+  assert.notEqual(cm.body.conversation.id, mine.body.conversation.id);
+
+  // Only admins reach the inbox.
+  assert.equal((await call('/api/admin/support', { cookie: client })).status, 403);
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const dash = await call('/api/admin/dashboard', { cookie: admin });
+  assert.ok(dash.body.counts.support_unread >= 2);
+  const list = await call('/api/admin/support', { cookie: admin });
+  const row = list.body.conversations.find((x: any) => x.id === mine.body.conversation.id);
+  assert.equal(row.kind, 'visitor');
+  assert.equal(row.unread, 1);
+  const rep = await call(`/api/admin/support/${row.id}/messages`, { cookie: admin, method: 'POST', body: JSON.stringify({ body: 'Sign up as a company and add your developers.' }) });
+  assert.equal(rep.status, 201);
+  await new Promise((r) => setTimeout(r, 300)); // emails are sent in the background
+  const mail = await one(`SELECT to_email FROM email_log WHERE template_key='support_reply' ORDER BY created_at DESC LIMIT 1`);
+  assert.equal(mail?.to_email, 'asha@acme-soft.example.com');
+
+  // The visitor sees the reply as unread, then as read after opening.
+  const after1 = await call('/api/support', { cookie: vc });
+  assert.equal(after1.body.unread, 1);
+  assert.equal(after1.body.messages.at(-1).sender, 'admin');
+  assert.equal((await call('/api/support?seen=1', { cookie: vc })).body.unread, 0);
+
+  // Closing, then a new message from the user opens it again.
+  assert.equal((await call(`/api/admin/support/${row.id}/status`, { cookie: admin, method: 'POST', body: JSON.stringify({ status: 'closed' }) })).status, 200);
+  assert.equal((await call('/api/support', { cookie: vc })).body.conversation.status, 'closed');
+  await call('/api/support/messages', { cookie: vc, method: 'POST', body: JSON.stringify({ body: 'One more thing' }) });
+  assert.equal((await call('/api/support', { cookie: vc })).body.conversation.status, 'open');
+});
+
 /* ---------------- Post a requirement without an account, and alerts ---------------- */
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { api, currentUser, getSiteInfo } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { companyRoleCan, COMPANY_ROLE_LABELS, normalizeCompanyRole, type CompanyArea } from '@benchhire/shared';
+import { SupportChat } from '@/components/support-chat';
 
 export const metadata: Metadata = { title: 'Company area', robots: { index: false, follow: false } };
 
@@ -32,6 +33,7 @@ export default async function CompanyLayout({ children }: { children: React.Reac
       {me.company.status === 'rejected' && <div className="notice" style={{ background: 'var(--red-soft)', color: 'var(--red)' }}>Your company was not approved. Check your email for the reason, or contact support.</div>}
       {me.company.status === 'suspended' && <div className="notice" style={{ background: 'var(--red-soft)', color: 'var(--red)' }}>Your company is suspended. Your developers are not visible to clients. Contact support.</div>}
       {children}
+      <SupportChat />
     </AppShell>
   );
 }
