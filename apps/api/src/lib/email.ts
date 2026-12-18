@@ -2,6 +2,7 @@ import nodemailer, { Transporter } from 'nodemailer';
 import { config } from '../config';
 import { one, q } from './db';
 import { getSiteSettings } from '../services/content';
+import { DEFAULT_EMAIL_TEMPLATES } from '../services/content-defaults';
 
 let transporter: Transporter | null = null;
 /** SMTP_URL works for any SMTP server, including Amazon SES SMTP endpoints. */
@@ -40,7 +41,8 @@ function layout(siteName: string, bodyText: string): string {
  * configured (local development) the email is written to email_log with status "logged".
  */
 export async function sendTemplate(templateKey: string, to: string, vars: Record<string, string | number | undefined>) {
-  const tpl = await one<{ subject: string; body: string }>('SELECT subject, body FROM email_templates WHERE key = $1', [templateKey]);
+  // Falls back to the built-in text when the template is new and the seed has not run yet.
+  const tpl = (await one<{ subject: string; body: string }>('SELECT subject, body FROM email_templates WHERE key = $1', [templateKey])) ?? DEFAULT_EMAIL_TEMPLATES.find((t) => t.key === templateKey);
   if (!tpl) throw new Error(`Email template ${templateKey} missing`);
   const site = await getSiteSettings();
   const allVars = { siteName: site.siteName, siteUrl: config.publicSiteUrl, ...vars };
