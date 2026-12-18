@@ -177,7 +177,7 @@ Har key ka matlab:
 | `GEOIP_DB_PATH` | Visitor ki city ke liye free city file ka path (neeche "Visitor cities" dekhiye) | Haan. Khali = Admin > Leads & demand me city "Unknown" |
 | `SEED_DEMO` | `false` = khali site (demo companies nahi). `true` = demo companies/developers bhi aayenge | Nahi |
 
-Baaki optional keys (Google/LinkedIn login, WhatsApp/SMS) `.env.example` me hain. Unke bina buttons aur messages safe "logged" mode me rehte hain.
+Baaki optional keys (Google/LinkedIn login, WhatsApp/SMS) `.env.example` me hain. Unke bina buttons aur messages safe "logged" mode me rehte hain. Google/LinkedIn keys kaise banani hain, neeche "Google aur LinkedIn login" section me hai.
 
 ## 5. Install, build, database tables (sirf pehli baar)
 
@@ -292,6 +292,36 @@ Common problems:
 | nginx ka default page hi dikhe | `/etc/nginx/sites-enabled/default` hata diya? `sudo nginx -t && sudo systemctl reload nginx` |
 | Build ke time "Killed" ya memory error | Step 1 wala swap banaiye |
 | API log me "Missing env var JWT_SECRET" | `apps/api/.env` link bana hai? (step 4 ki `ln` lines) |
+
+## Google aur LinkedIn login (optional)
+
+Keys nahi daali to login/signup par Google aur LinkedIn buttons dikhte hi nahi. Email + password wala login hamesha chalta hai.
+Admin kabhi Google/LinkedIn se login nahi karta, admin sirf apne admin address par password se.
+
+Kaise chalta hai:
+- Jiska account pehle se hai (same email) wo seedha login ho jata hai.
+- Naya banda signup form par aata hai, email Google/LinkedIn se bhar jaata hai (badal nahi sakta), wo company name bharta hai, password nahi chahiye.
+- Gmail, Yahoo jaise personal email mana hain (normal signup jaisa hi rule).
+
+Neeche `<SITE>` matlab aapka `PUBLIC_SITE_URL`, jaise Mac par `http://localhost:3000`.
+
+**Google keys**
+1. https://console.cloud.google.com par jaiye, upar se naya project banaiye (naam: Unbench).
+2. "Google Auth Platform" (ya "APIs & Services > OAuth consent screen") kholiye. App name Unbench, support email aapka, User type "External". Save.
+3. "Clients" (ya "Credentials") > "Create client" > Application type "Web application".
+4. "Authorized redirect URIs" me daaliye: `<SITE>/api/auth/oauth/google/callback`
+5. Create dabaiye. Client ID aur Client secret `.env` me `GOOGLE_CLIENT_ID` aur `GOOGLE_CLIENT_SECRET` me daaliye.
+6. Consent screen ko "Publish app" (In production) kar dijiye, warna sirf test users login kar payenge.
+
+**LinkedIn keys**
+1. https://www.linkedin.com/developers/apps par "Create app". App name Unbench, LinkedIn Page aapki company page (zaroori hai), logo daaliye.
+2. "Products" tab me "Sign In with LinkedIn using OpenID Connect" add kijiye.
+3. "Auth" tab me "Authorized redirect URLs" me daaliye: `<SITE>/api/auth/oauth/linkedin/callback`
+4. Wahi "Auth" tab se Client ID aur Primary Client Secret `.env` me `LINKEDIN_CLIENT_ID` aur `LINKEDIN_CLIENT_SECRET` me daaliye.
+
+Keys daalne ke baad API restart kijiye (`pm2 restart all`, ya Mac par `npm run dev` dobara).
+
+Dhyan rakhiye: Google sirf `https://` wale address (ya Mac par `localhost`) accept karta hai, IP wala `http://` address nahi. Server par Google login domain aur SSL lagne ke baad hi chalega. Mac par `http://localhost:3000` se abhi test ho sakta hai.
 
 ## Baad me domain aur SSL lagana ho to
 

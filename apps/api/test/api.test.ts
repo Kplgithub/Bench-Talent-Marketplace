@@ -9,6 +9,7 @@ import { createApp } from '../src/app';
 import { pool, one, q } from '../src/lib/db';
 import { processDueSlots } from '../src/services/billing';
 import { resetAndSeed } from '../src/db/seed';
+import { sendSearchAlerts } from '../src/services/alerts';
 
 let server: http.Server;
 let base: string;
@@ -459,4 +460,159 @@ test('admins sign in only through the admin sign-in', async () => {
   assert.equal(admin.status, 200);
   assert.ok(admin.cookie?.startsWith('bh_admin='));
   assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
+});
+
+test('shortlist share link shows only visitor fields, and the client can replace or stop it', async () => {
+  const rahul = await login('rahul@client.example.com');
+  assert.equal((await call('/api/client/share-link', { cookie: rahul })).body.link, null);
+  const made = await call('/api/client/share-link', { cookie: rahul, method: 'POST' });
+  assert.equal(made.status, 201);
+  const token = made.body.link.url.split('/').pop();
+  assert.match(made.body.link.url, /\/shared\/shortlist\/[A-Za-z0-9_-]{20,}$/);
+  const pub = await call(`/api/public/shared-shortlist/${token}`);
+  assert.equal(pub.status, 200);
+  assert.ok(pub.body.developers.length >= 1);
+  for (const d of pub.body.developers) assert.deepEqual(Object.keys(d).sort(), ['availability', 'expMonths', 'featured', 'id', 'name', 'rates', 'skills', 'verified']);
+  const text = JSON.stringify(pub.body);
+  for (const secret of ['Rahul', 'Bansal', 'rahul@client', 'Nimbus', 'nimbus.example']) assert.ok(!text.includes(secret), `leaks ${secret}`);
+  // A new link turns the old one off; stopping turns every link off.
+  const again = await call('/api/client/share-link', { cookie: rahul, method: 'POST' });
+  const token2 = again.body.link.url.split('/').pop();
+  assert.notEqual(token2, token);
+  assert.equal((await call(`/api/public/shared-shortlist/${token}`)).status, 404);
+  assert.equal((await call(`/api/public/shared-shortlist/${token2}`)).status, 200);
+  assert.equal((await call('/api/client/share-link', { cookie: rahul, method: 'DELETE' })).status, 200);
+  assert.equal((await call(`/api/public/shared-shortlist/${token2}`)).status, 404);
+  assert.equal((await call('/api/public/shared-shortlist/not-a-real-token-at-all')).status, 404);
+  // Companies cannot make share links.
+  const priya = await login('priya@nimbus.example.com');
+  assert.equal((await call('/api/client/share-link', { cookie: priya, method: 'POST' })).status, 403);
+});
+
+test('company dashboard shows profile views, shortlists and search matches for the last 30 days', async () => {
+  const priya = await login('priya@nimbus.example.com');
+  const before = (await call('/api/company/me', { cookie: priya })).body.stats30;
+  assert.ok(before, 'stats30 is returned');
+  for (const k of ['profileViews', 'searchMatches', 'shortlisted', 'shortlistedTotal']) assert.equal(typeof before[k], 'number');
+  const fatima = await login('fatima@client.example.com');
+  const pooja = await one(`SELECT d.id, d.role_title FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='priya@nimbus.example.com' AND d.status='listed'
+                             AND NOT EXISTS (SELECT 1 FROM shortlists s JOIN users u ON u.id=s.client_user_id WHERE s.developer_id=d.id AND u.email='fatima@client.example.com') LIMIT 1`);
+  assert.ok(pooja, 'a listed Nimbus developer');
+  assert.equal((await call(`/api/client/shortlist/${pooja!.id}`, { cookie: fatima, method: 'POST' })).status, 201);
+  await call(`/api/client/developers/${pooja!.id}`, { cookie: fatima });
+  await call(`/api/public/search?q=${encodeURIComponent(pooja!.role_title)}`);
+  await new Promise((r) => setTimeout(r, 300)); // events are written in the background
+  const after = (await call('/api/company/me', { cookie: priya })).body.stats30;
+  assert.equal(after.shortlisted, before.shortlisted + 1);
+  assert.equal(after.shortlistedTotal, before.shortlistedTotal + 1);
+  assert.ok(after.profileViews > before.profileViews, 'profile view counted');
+  assert.ok(after.searchMatches > before.searchMatches, 'search appearance counted');
+});
+
+test('saved search alert emails a client when a newly listed developer matches', async () => {
+  const fatima = await login('fatima@client.example.com');
+  const s = await call('/api/client/searches', { cookie: fatima, method: 'POST', body: JSON.stringify({ query: 'Angular developer', alert: true }) });
+  assert.equal(s.status, 201);
+  await sendSearchAlerts(); // nothing new yet
+  const priya = await login('priya@nimbus.example.com');
+  const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='priya@nimbus.example.com' AND 'Angular' = ANY(SELECT name FROM skills WHERE id = ANY(d.skill_ids)) LIMIT 1`);
+  assert.ok(dev, 'an Angular developer at Nimbus');
+  await q(`UPDATE developers SET status='hidden' WHERE id=$1`, [dev!.id]);
+  const n0 = Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n);
+  assert.equal((await call(`/api/company/developers/${dev!.id}/list`, { cookie: priya, method: 'POST' })).status, 200);
+  const r = await sendSearchAlerts();
+  assert.ok(r.sent >= 1);
+  await new Promise((res) => setTimeout(res, 300));
+  const n1 = Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n);
+  assert.equal(n1, n0 + 1, 'one alert email sent');
+  // Running again sends nothing new for the same developer.
+  await sendSearchAlerts();
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n), n1);
+  await call(`/api/client/searches/${s.body.id}`, { cookie: fatima, method: 'DELETE' });
+});
+
+test('Google sign-in: existing accounts log in, new people finish the sign-up form without a password, admins and personal emails are refused', async () => {
+  process.env.GOOGLE_CLIENT_ID = 'test-id';
+  process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
+  const realFetch = globalThis.fetch;
+  let profile: Record<string, unknown> = {};
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'tok' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url.startsWith('https://openidconnect.googleapis.com/')) return new Response(JSON.stringify(profile), { status: 200, headers: { 'content-type': 'application/json' } });
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const raw = (path: string, init: RequestInit = {}) => realFetch(base + path, { redirect: 'manual', ...init });
+  async function signIn(role: string, p: Record<string, unknown>) {
+    profile = p;
+    const start = await raw(`/api/auth/oauth/google/start?role=${role}`);
+    assert.equal(start.status, 302);
+    const to = new URL(start.headers.get('location')!);
+    assert.equal(to.host, 'accounts.google.com');
+    assert.ok(to.searchParams.get('redirect_uri')!.endsWith('/api/auth/oauth/google/callback'));
+    const cb = await raw(`/api/auth/oauth/google/callback?code=abc&state=${to.searchParams.get('state')}`);
+    assert.equal(cb.status, 302);
+    const cookies = cb.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+    return { location: new URL(cb.headers.get('location')!), cookie: cookies.join('; ') };
+  }
+  try {
+    assert.deepEqual((await call('/api/auth/providers')).body, { google: true, linkedin: false });
+
+    // Existing company account with the same email: signed straight in.
+    const existing = await signIn('any', { sub: 'g-priya', email: 'priya@nimbus.example.com', email_verified: true, name: 'Priya' });
+    assert.equal(existing.location.pathname, '/company');
+    assert.ok(existing.cookie.includes('bh_session='));
+    assert.equal((await call('/api/auth/me', { cookie: existing.cookie })).body.user.email, 'priya@nimbus.example.com');
+
+    // Admins never sign in with Google.
+    const adm = await signIn('any', { sub: 'g-admin', email: 'admin@example.com', email_verified: true, name: 'Admin' });
+    assert.equal(adm.location.searchParams.get('error'), 'oauth_failed');
+    assert.ok(!adm.cookie.includes('bh_session='));
+
+    // Personal email: refused, nothing created.
+    const gmail = await signIn('client', { sub: 'g-gmail', email: 'someone@gmail.com', email_verified: true, name: 'Someone' });
+    assert.equal(gmail.location.pathname, '/signup/client');
+    assert.equal(gmail.location.searchParams.get('error'), 'oauth_personal_email');
+    assert.equal(gmail.cookie, '');
+    assert.equal(await one(`SELECT id FROM users WHERE email='someone@gmail.com'`), null);
+
+    // Unverified email: refused.
+    const unverified = await signIn('client', { sub: 'g-unv', email: 'x@lumenworks.com', email_verified: false, name: 'X' });
+    assert.equal(unverified.location.searchParams.get('error'), 'oauth_no_email');
+
+    // New person from the login page: sent to the account chooser, then finishes the company form.
+    const fresh = await signIn('any', { sub: 'g-neha', email: 'neha@lumenworks.com', email_verified: true, name: 'Neha Rao' });
+    assert.equal(fresh.location.pathname, '/signup');
+    assert.ok(fresh.cookie.includes('bh_social='));
+    assert.deepEqual((await call('/api/auth/social', { cookie: fresh.cookie })).body.pending, { provider: 'google', email: 'neha@lumenworks.com', name: 'Neha Rao' });
+    assert.equal((await call('/api/auth/social')).body.pending, null);
+    // The email always comes from Google, whatever the form sends; the company name must still match it.
+    const wrongName = await call('/api/auth/signup/company', { method: 'POST', cookie: fresh.cookie, body: JSON.stringify({ companyName: 'Other Corp', contactPerson: 'Neha Rao', email: 'boss@othercorp.com' }) });
+    assert.equal(wrongName.status, 400);
+    const made = await call('/api/auth/signup/company', { method: 'POST', cookie: fresh.cookie, body: JSON.stringify({ companyName: 'Lumenworks', contactPerson: 'Neha Rao', email: 'boss@othercorp.com' }) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.user.email, 'neha@lumenworks.com');
+    const row = await one(`SELECT role, password_hash, auth_provider, provider_id FROM users WHERE email='neha@lumenworks.com'`);
+    assert.deepEqual(row, { role: 'company', password_hash: null, auth_provider: 'google', provider_id: 'g-neha' });
+    // Password login tells them to use Google instead.
+    const pw = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'neha@lumenworks.com', password: 'whatever1' }) });
+    assert.equal(pw.status, 401);
+    assert.match(String(pw.body.error), /Google/);
+    // Next time Google signs them straight in.
+    const again = await signIn('client', { sub: 'g-neha', email: 'neha@lumenworks.com', email_verified: true, name: 'Neha Rao' });
+    assert.equal(again.location.pathname, '/company');
+
+    // Without a Google account waiting, sign-up still needs a password.
+    const noPw = await call('/api/auth/signup/client', { method: 'POST', body: JSON.stringify({ name: 'Ravi', companyName: 'Lumenworks', email: 'ravi@lumenworks.com' }) });
+    assert.equal(noPw.status, 400);
+
+    // A forged or reused state is refused.
+    const bad = await raw('/api/auth/oauth/google/callback?code=abc&state=nope');
+    assert.equal(new URL(bad.headers.get('location')!).searchParams.get('error'), 'oauth_state');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+  }
 });

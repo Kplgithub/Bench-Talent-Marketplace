@@ -19,7 +19,6 @@ CREATE INDEX site_visits_created_idx ON site_visits(created_at);
 -- The first visit of the browser that signed up / wrote in. This is how a lead is tied to its source.
 ALTER TABLE users ADD COLUMN first_visit_id uuid REFERENCES site_visits(id) ON DELETE SET NULL;
 ALTER TABLE contact_messages ADD COLUMN visit_id uuid REFERENCES site_visits(id) ON DELETE SET NULL;
-ALTER TABLE oauth_states ADD COLUMN visit_id uuid;
 
 -- Which skills a search asked for (read from the search words or the skill filter).
 ALTER TABLE search_log ADD COLUMN skill_ids int[] NOT NULL DEFAULT '{}';

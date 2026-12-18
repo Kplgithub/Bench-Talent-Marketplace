@@ -10,12 +10,32 @@ import { config } from '../config';
 import { recomputeCompany } from '../services/company';
 import { validVisitId } from '../services/site-analytics';
 
-import { oauthAvailability } from './oauth';
+import { clearSocialPending, oauthAvailability, readSocialPending } from './oauth';
 
 export const authRouter = Router();
 
 /** Which social sign-in buttons to show. */
 authRouter.get('/providers', (_req, res) => res.json(oauthAvailability()));
+
+/** A Google or LinkedIn account that came back verified but has no account here yet. */
+authRouter.get('/social', (req, res) => {
+  const p = readSocialPending(req);
+  res.json({ pending: p ? { provider: p.provider, email: p.email, name: p.name } : null });
+});
+authRouter.delete('/social', (_req, res) => {
+  clearSocialPending(res);
+  res.json({ ok: true });
+});
+
+/**
+ * Sign-up with a social account: the email comes from the verified Google/LinkedIn account
+ * (whatever the form sent), and no password is needed.
+ */
+function socialSignup(req: any, body: Record<string, unknown>) {
+  const p = readSocialPending(req);
+  if (!p) return null;
+  return { pending: p, body: { ...body, email: p.email, password: undefined } };
+}
 
 const password = z.string().min(8, 'Use at least 8 characters').max(128);
 
@@ -23,7 +43,7 @@ const clientSignup = z.object({
   name: z.string().trim().min(2).max(100),
   companyName: z.string().trim().min(2, 'Enter your company name').max(150),
   email: z.string().trim().max(200),
-  password,
+  password: password.optional(),
   visitId: z.string().max(40).optional().nullable(),
 }).superRefine((b, ctx) => {
   const r = checkCompanyEmail(b.email, b.companyName);
@@ -34,7 +54,7 @@ const companySignup = z.object({
   companyName: z.string().trim().min(2, 'Enter your company name').max(150),
   contactPerson: z.string().trim().min(2).max(100),
   email: z.string().trim().max(200),
-  password,
+  password: password.optional(),
   visitId: z.string().max(40).optional().nullable(),
 }).superRefine((b, ctx) => {
   const r = checkCompanyEmail(b.email, b.companyName);
@@ -46,32 +66,37 @@ function sessionPayload(u: { id: string; role: any; name: string; email: string;
 }
 
 authRouter.post('/signup/client', async (req, res) => {
-  const b = clientSignup.parse(req.body);
+  const social = socialSignup(req, req.body ?? {});
+  const b = clientSignup.parse(social ? social.body : req.body);
+  if (!social && !b.password) throw badRequest('Enter a password.');
   const exists = await one('SELECT id FROM users WHERE email=$1', [b.email.toLowerCase()]);
   if (exists) throw badRequest('An account with this email already exists. Try logging in.', 'email_taken');
   const visitId = await validVisitId(b.visitId);
   const u = await tx(async (c) => {
     const r = await c.query(
-      `INSERT INTO users(email, password_hash, role, name, first_visit_id) VALUES ($1,$2,'client',$3,$4) RETURNING id, role, name, email`,
-      [b.email.toLowerCase(), await hashPassword(b.password), b.name, visitId],
+      `INSERT INTO users(email, password_hash, role, name, auth_provider, provider_id, first_visit_id) VALUES ($1,$2,'client',$3,$4,$5,$6) RETURNING id, role, name, email`,
+      [b.email.toLowerCase(), b.password ? await hashPassword(b.password) : null, b.name, social?.pending.provider ?? null, social?.pending.providerId ?? null, visitId],
     );
     await c.query('INSERT INTO clients(user_id, company_name) VALUES ($1,$2)', [r.rows[0].id, b.companyName]);
     return r.rows[0];
   });
+  if (social) clearSocialPending(res);
   setSessionCookie(res, signSession(u.id, 'client'));
   sendLater('welcome_client', u.email, { name: u.name });
   res.status(201).json({ user: sessionPayload(u) });
 });
 
 authRouter.post('/signup/company', async (req, res) => {
-  const b = companySignup.parse(req.body);
+  const social = socialSignup(req, req.body ?? {});
+  const b = companySignup.parse(social ? social.body : req.body);
+  if (!social && !b.password) throw badRequest('Enter a password.');
   const exists = await one('SELECT id FROM users WHERE email=$1', [b.email.toLowerCase()]);
   if (exists) throw badRequest('An account with this email already exists. Try logging in.', 'email_taken');
   const visitId = await validVisitId(b.visitId);
   const result = await tx(async (c) => {
     const r = await c.query(
-      `INSERT INTO users(email, password_hash, role, name, first_visit_id) VALUES ($1,$2,'company',$3,$4) RETURNING id, role, name, email`,
-      [b.email.toLowerCase(), await hashPassword(b.password), b.contactPerson, visitId],
+      `INSERT INTO users(email, password_hash, role, name, auth_provider, provider_id, first_visit_id) VALUES ($1,$2,'company',$3,$4,$5,$6) RETURNING id, role, name, email`,
+      [b.email.toLowerCase(), b.password ? await hashPassword(b.password) : null, b.contactPerson, social?.pending.provider ?? null, social?.pending.providerId ?? null, visitId],
     );
     const u = r.rows[0];
     let slug = slugify(b.companyName) || 'company';
@@ -85,6 +110,7 @@ authRouter.post('/signup/company', async (req, res) => {
     return { u, co: co.rows[0] };
   });
   await recomputeCompany(result.co.id);
+  if (social) clearSocialPending(res);
   setSessionCookie(res, signSession(result.u.id, 'company'));
   sendLater('welcome_company', result.u.email, { name: result.u.name, companyName: b.companyName });
   res.status(201).json({ user: sessionPayload({ ...result.u, companyId: result.co.id, companyStatus: result.co.status }) });
