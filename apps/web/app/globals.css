@@ -990,26 +990,7 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .dev-timeline li { padding-left: 16px; border-left: 2px solid var(--line-2); }
 .dev-timeline .t { font-weight: 600; color: var(--ink); }
 .dev-timeline .s { color: var(--muted); font-size: 0.9rem; }
-.invoice-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.gst-form .gst-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-@media (max-width: 720px) { .gst-form .gst-grid { grid-template-columns: 1fr; } }
-.invoice-table .inv-no, .invoice-table .inv-date { white-space: nowrap; }
-@media (max-width: 600px) {
-  .invoice-table thead { display: none; }
-  .invoice-table tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .invoice-table tr:last-child { border-bottom: 0; }
-  .invoice-table td { padding: 0; border: 0; }
-  .invoice-table .inv-no { font-weight: 600; }
-  .invoice-table .inv-amt { text-align: right; font-weight: 600; grid-column: 2; grid-row: 1; }
-  .invoice-table .inv-date, .invoice-table .inv-item { color: var(--muted); font-size: 0.9rem; grid-column: 1 / -1; }
-  .invoice-table .inv-act { grid-column: 1 / -1; margin-top: 8px; }
-}
 
-
-/* Company verification: GST and CIN side by side on wide screens */
-.vf-ids { display: grid; gap: 0 16px; }
-@media (min-width: 640px) { .vf-ids { grid-template-columns: 1fr 1fr; } }
-.mono-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; }
 /* Company dashboard: last 30 days */
 .dash-30 { margin-bottom: 18px; }
 .dash-30-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
@@ -1034,3 +1015,29 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .shared-sl-cta { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .shared-sl-cta p { margin: 0; }
 .shared-sl-head .eyebrow { color: var(--copper); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; }
+/* Company verification: GST and CIN side by side on wide screens */
+.vf-ids { display: grid; gap: 0 16px; }
+@media (min-width: 640px) { .vf-ids { grid-template-columns: 1fr 1fr; } }
+.mono-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; }
+.invoice-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gst-form .gst-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+@media (max-width: 720px) { .gst-form .gst-grid { grid-template-columns: 1fr; } }
+.invoice-table .inv-no, .invoice-table .inv-date { white-space: nowrap; }
+@media (max-width: 600px) {
+  .invoice-table thead { display: none; }
+  .invoice-table tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .invoice-table tr:last-child { border-bottom: 0; }
+  .invoice-table td { padding: 0; border: 0; }
+  .invoice-table .inv-no { font-weight: 600; }
+  .invoice-table .inv-amt { text-align: right; font-weight: 600; grid-column: 2; grid-row: 1; }
+  .invoice-table .inv-date, .invoice-table .inv-item { color: var(--muted); font-size: 0.9rem; grid-column: 1 / -1; }
+  .invoice-table .inv-act { grid-column: 1 / -1; margin-top: 8px; }
+/* Company team page */
+.team-table .input-sm { padding: 6px 10px; min-height: 0; font-size: .9rem; width: auto; }
+@media (max-width: 640px) {
+  .team-table thead { display: none; }
+  .team-table, .team-table tbody, .team-table tr, .team-table td { display: block; width: 100%; }
+  .team-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .team-table td { border: 0; padding: 4px 0; }
+  .team-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
+}

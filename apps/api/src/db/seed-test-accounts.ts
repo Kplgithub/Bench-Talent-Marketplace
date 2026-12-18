@@ -177,7 +177,7 @@ export async function seedTestAccounts() {
   await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'owner') ON CONFLICT DO NOTHING`, [cid, ownerId]);
   // A second team member, so the Team page has someone in it.
   const recruiter = await one(`INSERT INTO users(email, password_hash, role, name) VALUES ('meenal@codevista.example.com',$1,'company','Meenal Soni') ON CONFLICT (email) DO NOTHING RETURNING id`, [await hashPassword(TEST_COMPANY.password)]);
-  if (recruiter) await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING`, [cid, recruiter.id]);
+  if (recruiter) await q(`INSERT INTO company_members(company_id, user_id, member_role) VALUES ($1,$2,'hr') ON CONFLICT DO NOTHING`, [cid, recruiter.id]);
 
   const dev: Record<string, string> = {};
   for (const d of DEVS) {

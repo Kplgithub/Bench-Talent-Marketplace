@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { Icon, StatusBadge } from '@/components/ui';
+import { companyRoleCan } from '@benchhire/shared';
 import { formatDate, formatINR, timeAgo } from '@/lib/format';
 
 export default async function CompanyHome() {
@@ -39,7 +40,7 @@ export default async function CompanyHome() {
           <section className="card" style={{ marginBottom: 18 }}>
             <h2 style={{ fontSize: '1.2rem' }}>Profile completeness</h2>
             <div className="meter" style={{ margin: '8px 0' }}><span style={{ width: `${c.completeness}%` }} /></div>
-            <p className="small muted" style={{ margin: 0 }}>{c.completeness}% complete. A fuller profile ranks your developers higher. <Link href="/company/profile">Edit profile</Link></p>
+            <p className="small muted" style={{ margin: 0 }}>{c.completeness}% complete. A fuller profile ranks your developers higher.{companyRoleCan(me.memberRole, 'profile') && <> <Link href="/company/profile">Edit profile</Link></>}</p>
           </section>
           <section className="card">
             <h2 style={{ fontSize: '1.2rem' }}>Listings ending soon</h2>
