@@ -460,3 +460,29 @@ test('admins sign in only through the admin sign-in', async () => {
   assert.ok(admin.cookie?.startsWith('bh_admin='));
   assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
 });
+
+test('public reviews list and the homepage show only approved reviews of approved companies, with a rating summary and filter', async () => {
+  const approved = await q(`SELECT r.id FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.status='approved' AND c.status='approved'`);
+  const someone = await one(`SELECT r.id, r.body FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.status='approved' AND c.status='approved' LIMIT 1`);
+  assert.ok(someone, 'seed has an approved review');
+  await q(`UPDATE reviews SET status='pending', body='PENDING REVIEW TEXT' WHERE id=$1`, [someone!.id]);
+  try {
+    const all = await call('/api/public/reviews');
+    assert.equal(all.status, 200);
+    assert.equal(all.body.total, approved.length - 1);
+    assert.equal(all.body.stats.count, approved.length - 1);
+    assert.ok(!JSON.stringify(all.body).includes('PENDING REVIEW TEXT'));
+    for (const r of all.body.reviews) {
+      assert.deepEqual(Object.keys(r).sort(), ['body', 'clientCompany', 'clientName', 'companyName', 'companySlug', 'createdAt', 'rating', 'title']);
+      assert.match(r.clientName, /^\S+( \S\.)?$/); // first name and initial only
+    }
+    const five = await call('/api/public/reviews?rating=5');
+    assert.ok(five.body.reviews.every((r: any) => r.rating === 5));
+    assert.equal(five.body.total, five.body.stats.byStar[5]);
+    const home = await call('/api/public/home');
+    assert.ok(!JSON.stringify(home.body.reviews).includes('PENDING REVIEW TEXT'));
+    assert.equal(home.body.reviewStats.count, approved.length - 1);
+  } finally {
+    await q(`UPDATE reviews SET status='approved', body=$2 WHERE id=$1`, [someone!.id, someone!.body]);
+  }
+});

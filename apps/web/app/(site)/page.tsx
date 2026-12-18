@@ -11,6 +11,7 @@ import { JdDemo } from '@/components/jd-demo';
 import { Cities, ComparisonTable, HeroPreview } from '@/components/home-extras';
 import { CompanyShowcase, CompanySlider, HireCard, Journey, RankedCompanies, RoleCards, SkillMeter, TechGrid } from '@/components/home-v3';
 import { CtaBar } from '@/components/cta-bar';
+import { ReviewCard, ReviewCardSkeleton, type PublicReview, type ReviewStats } from '@/components/review-card';
 import './home.css';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,8 @@ interface HomeData {
   stats: { developers: number; companies: number; skills: number };
   featured: any[];
   topCompanies: any[];
-  reviews: { rating: number; title: string | null; body: string; createdAt: string; companyName: string; clientName: string; clientCompany: string | null }[];
+  reviews: PublicReview[];
+  reviewStats: ReviewStats;
   popularSkills: { name: string; slug: string }[];
   landingSkills: { name: string; slug: string }[];
   levels: { slug: string; label: string }[];
@@ -364,7 +366,7 @@ export default async function HomePage() {
       <section className="section alt">
         <div className="container">
           <SectionHead title={c.reviews.title} text={c.reviews.subtitle} />
-          <Suspense fallback={<div className="grid grid-3"><SkeletonCards n={3} height={140} /></div>}>
+          <Suspense fallback={<div className="h-reviews"><span className="skeleton text h-reviews-skel" aria-hidden="true" /><div className="rv-grid"><ReviewCardSkeleton /><ReviewCardSkeleton /><ReviewCardSkeleton /></div></div>}>
             <Reviews empty={c.reviews.empty} />
           </Suspense>
         </div>
@@ -420,17 +422,15 @@ async function TopCompanies() {
 
 async function Reviews({ empty }: { empty: string }) {
   const home = await getHome();
+  const stats = home.reviewStats;
   if (home.reviews.length === 0) return <p className="muted" style={{ textAlign: 'center' }}>{empty}</p>;
   return (
-    <div className="grid grid-3">
-      {home.reviews.map((r, i) => (
-        <blockquote className="card" key={i} style={{ margin: 0 }}>
-          <Stars value={r.rating} />
-          {r.title && <p style={{ fontWeight: 700, color: 'var(--ink)', margin: '10px 0 4px' }}>{r.title}</p>}
-          <p className="muted" style={{ margin: '6px 0 12px' }}>{r.body}</p>
-          <footer className="small"><strong>{r.clientName}</strong>{r.clientCompany ? `, ${r.clientCompany}` : ''} <span className="muted">about {r.companyName}</span></footer>
-        </blockquote>
-      ))}
+    <div className="h-reviews">
+      {stats && stats.count > 0 && (
+        <p className="h-reviews-sum"><Stars value={stats.average} /> <strong>{stats.average.toFixed(1)} out of 5</strong> <span className="muted">from {stats.count} approved review{stats.count === 1 ? '' : 's'}</span></p>
+      )}
+      <div className="rv-grid">{home.reviews.slice(0, 6).map((r, i) => <ReviewCard key={i} r={r} />)}</div>
+      <p className="h-reviews-more"><Link href="/reviews" className="btn">Read all client reviews</Link></p>
     </div>
   );
 }
