@@ -156,6 +156,8 @@ export interface SearchOptions {
   engagement?: 'full-time' | 'part-time';
   /** Only developers listed after this time (used by saved-search alerts). */
   listedSince?: Date | string;
+  /** Only developers employed by these companies (city and state pages). */
+  companyIds?: string[];
   /** Record search appearances for company analytics. Default true. */
   track?: boolean;
 }
@@ -200,6 +202,10 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
   if (opts.engagement) {
     params.push(opts.engagement);
     where.push(`(d.engagement = 'both' OR d.engagement = $${params.length})`);
+  }
+  if (opts.companyIds) {
+    params.push(opts.companyIds);
+    where.push(`d.company_id = ANY($${params.length}::uuid[])`);
   }
   if (opts.listedSince) {
     params.push(opts.listedSince);

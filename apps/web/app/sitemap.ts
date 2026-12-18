@@ -7,7 +7,7 @@ import { SOLUTIONS } from '@/lib/solutions';
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const data = await api<{ skills: string[]; companies: string[]; excluded: string[] }>('/api/public/seo/sitemap', { revalidate: 3600 }).catch(() => ({ skills: [], companies: [], excluded: [] }));
+  const data = await api<{ skills: string[]; places?: string[]; skillCities?: string[]; companies: string[]; excluded: string[] }>('/api/public/seo/sitemap', { revalidate: 3600 }).catch(() => ({ skills: [] as string[], places: [] as string[], skillCities: [] as string[], companies: [] as string[], excluded: [] as string[] }));
   const blog = await api<{ posts: { slug: string; updatedAt: string }[] }>('/api/public/blog/sitemap', { revalidate: 600 }).catch(() => ({ posts: [] }));
   const excluded = new Set(data.excluded);
   const now = new Date();
@@ -29,6 +29,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/solutions/rate-calculator`, lastModified: now, changeFrequency: 'monthly', priority: 0.5 },
     ...['junior', 'mid-level', 'senior'].map((l) => ({ url: `${SITE_URL}/hire/level/${l}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.7 })),
     ...data.skills.map((s) => ({ url: `${SITE_URL}/hire/${s}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.8 })),
+    { url: `${SITE_URL}/locations`, lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
+    ...(data.places ?? []).map((p) => ({ url: `${SITE_URL}/hire-developers-in/${p}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.7 })),
+    ...(data.skillCities ?? []).map((p) => ({ url: `${SITE_URL}/hire/${p}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.6 })),
     ...data.companies.map((c) => ({ url: `${SITE_URL}/companies/${c}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.6 })),
   ];
   return entries.filter((e) => !excluded.has(e.url.replace(SITE_URL, '') || '/'));

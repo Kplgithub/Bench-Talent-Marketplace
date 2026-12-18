@@ -5,7 +5,7 @@ import { apiOrNull } from '@/lib/api';
 import { BRAND } from '@/lib/brand';
 import { pageMetadata } from '@/lib/seo';
 import { faqLd } from '@/lib/schema';
-import { formatINR } from '@/lib/format';
+import { rateBands } from '@/lib/rates';
 import { heroPhoto, hireContent, type HireItem } from '@/lib/hire-content';
 import { HireCard } from '@/components/home-v3';
 import { Breadcrumbs, Icon, JsonLd } from '@/components/ui';
@@ -17,8 +17,10 @@ interface Landing {
   skill: { name: string; slug: string };
   landing: { title: string; metaDescription: string; tagline: string; intro: string[]; sections: { heading: string; paragraphs: string[]; bullets?: string[] }[]; faq: { q: string; a: string }[]; related: string[] };
   total: number;
+  indexable?: boolean;
   developers: any[];
   related: { name: string; slug: string }[];
+  cities?: { slug: string; name: string; count: number }[];
 }
 
 const load = (slug: string) => apiOrNull<Landing>(`/api/public/landing/skill/${slug}`, { revalidate: 120 });
@@ -32,22 +34,7 @@ export async function generateMetadata({ params }: { params: Promise<{ skill: st
     path: `/hire/${data.skill.slug}`,
     title: long.length + BRAND.length + 3 <= 62 ? long : `${data.landing.title} on Contract`,
     description: data.landing.metaDescription,
-  });
-}
-
-const BANDS = [
-  { label: 'Up to 3 years', min: 0, max: 36 },
-  { label: '3 to 6 years', min: 36, max: 72 },
-  { label: '6 to 10 years', min: 72, max: 120 },
-  { label: '10+ years', min: 120, max: 1200 },
-];
-
-function rateBands(devs: any[]) {
-  return BANDS.map((b) => {
-    const rates = devs.filter((d) => d.expMonths >= b.min && d.expMonths < b.max && d.rates?.monthlyPaise).map((d) => d.rates.monthlyPaise as number).sort((a, z) => a - z);
-    if (rates.length === 0) return { ...b, range: null as string | null, median: null as string | null };
-    const mid = rates[Math.floor(rates.length / 2)];
-    return { ...b, range: rates.length > 1 ? `${formatINR(rates[0])} to ${formatINR(rates[rates.length - 1])}` : formatINR(rates[0]), median: formatINR(mid) };
+    noindex: data.indexable === false,
   });
 }
 
@@ -330,6 +317,15 @@ export default async function SkillLandingPage({ params }: { params: Promise<{ s
       {/* 13. More roles + CTA band */}
       <section className="hp-sec hp-end">
         <div className="container">
+          {(data.cities?.length ?? 0) > 0 && (
+            <>
+              <h2>Hire {s.name} developers by city</h2>
+              <div className="hp-more">
+                {data.cities!.map((c) => <Link key={c.slug} href={`/hire/${s.slug}/${c.slug}`} className="hp-more-chip">{s.name} developers in {c.name} ({c.count})</Link>)}
+                <Link href="/locations" className="hp-more-chip hp-more-all">All locations <Icon name="arrow" size={14} /></Link>
+              </div>
+            </>
+          )}
           <h2>More roles to hire</h2>
           <div className="hp-more">
             {data.related.map((r) => <Link key={r.slug} href={`/hire/${r.slug}`} className="hp-more-chip"><BrandIcon slug={r.slug} size={16} />Hire {r.name} developers</Link>)}

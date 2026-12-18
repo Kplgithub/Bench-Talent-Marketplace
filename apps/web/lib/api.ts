@@ -74,6 +74,7 @@ export interface SiteInfo {
   footer: { description: string; columns: { title: string; links: { label: string; href: string }[] }[] };
   landingSkills: { name: string; slug: string }[];
   popularSkills: { name: string; slug: string }[];
+  topCities?: { name: string; slug: string }[];
   pricing: { pricePerDeveloperPaise: number; refundPercent: number; listingDays: number; gstPercent: number; maxSlotsPerPurchase: number };
 }
 

@@ -76,3 +76,13 @@ test('mobile: for companies page fits the screen', async ({ page }) => {
   await page.locator('.fc-cta a', { hasText: 'Create company account' }).click();
   await page.waitForURL(/\/signup\/company/);
 });
+
+test('mobile: city and skill-in-city pages fit the screen', async ({ page }) => {
+  for (const [path, name] of [['/hire-developers-in/pune', '14-city-pune-mobile'], ['/hire/react/pune', '15-react-in-pune-mobile'], ['/locations', '16-locations-mobile']]) {
+    await page.goto(path);
+    await expect(page.locator('h1')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expectNoAiWord(page);
+    await shot(page, name);
+  }
+});

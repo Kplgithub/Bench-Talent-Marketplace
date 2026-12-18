@@ -26,7 +26,7 @@ const GROUPS: { title: string; names: string[] }[] = [
 ];
 
 export function Footer({ info }: { info: SiteInfo }) {
-  const { site, footer, landingSkills } = info;
+  const { site, footer, landingSkills, topCities = [] } = info;
   const social = Object.entries(site.social ?? {}).filter(([, v]) => v);
   const byName = new Map(landingSkills.map((s) => [s.name, s]));
   const used = new Set(GROUPS.flatMap((g) => g.names));
@@ -85,6 +85,11 @@ export function Footer({ info }: { info: SiteInfo }) {
           <div className="fc-chips">
             <h3>Hire by technology</h3>
             <ul>{landingSkills.map((s) => <li key={s.slug}><Link href={`/hire/${s.slug}`}>{skillLinkLabel(s.name)}</Link></li>)}</ul>
+            <h3>Hire by city</h3>
+            <ul>
+              {topCities.map((c) => <li key={c.slug}><Link href={`/hire-developers-in/${c.slug}`}>Developers in {c.name}</Link></li>)}
+              <li><Link href="/locations">All cities and states</Link></li>
+            </ul>
             <h3>Ways to hire</h3>
             <ul>
               {SOLUTIONS.map((x) => <li key={x.slug}><Link href={`/solutions/${x.slug}`}>{x.label}</Link></li>)}
