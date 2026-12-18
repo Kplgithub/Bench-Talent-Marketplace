@@ -48,6 +48,7 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
               <dl className="kv" style={{ marginTop: 16, marginBottom: 0 }}>
                 {d.availability && <><dt>Availability</dt><dd>{availabilityText(d.availability)}</dd></>}
                 {d.rates?.monthlyPaise ? <><dt>Rate</dt><dd><strong>{formatINR(d.rates.monthlyPaise)}</strong> per month{d.rates.hourlyPaise ? ` · ${formatINR(d.rates.hourlyPaise)} per hour` : ''}</dd></> : <><dt>Rate</dt><dd className="muted">Ask the company in chat</dd></>}
+                {d.interviewHours && <><dt>Interview times</dt><dd>{d.interviewHours.label} <span className="muted">({d.interviewHours.timeZone.replace(/_/g, ' ')}, {d.interviewHours.slotMinutes} min slots)</span></dd></>}
                 {d.skillTest && <><dt>Skill test</dt><dd><a href={d.skillTest.url} target="_blank" rel="noopener noreferrer">View result</a>{d.skillTest.note ? <span className="muted"> · {d.skillTest.note}</span> : null}</dd></>}
               </dl>
             )}

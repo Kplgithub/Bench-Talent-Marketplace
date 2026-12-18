@@ -1,6 +1,7 @@
 import { profileScore } from './company';
 import type { Viewer } from '@benchhire/shared';
 import { q } from '../lib/db';
+import { hoursOf, interviewHoursSummary } from './interviews';
 
 /** Fields a visitor may see. Everything else is removed in the API, not only hidden in the page. */
 export function availabilityOf(d: any) {
@@ -56,6 +57,7 @@ export function devForClient(d: any, company: any, matchPercent?: number, reveal
     projectsHidden: !revealed,
     status: d.status,
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
+    interviewHours: interviewHoursSummary(d),
     companyRevealed: revealed,
     company: !company
       ? null
@@ -99,6 +101,7 @@ export function devForOwner(d: any) {
     availability: availabilityOf(d),
     rates: ratesOf(d),
     skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
+    interviewHours: hoursOf(d),
     profileComplete: d.profile_complete,
     featuredUntil: d.featured_until && new Date(d.featured_until).getTime() > Date.now() ? d.featured_until : null,
     profileScore: d.company_completeness !== undefined ? profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }) : undefined,

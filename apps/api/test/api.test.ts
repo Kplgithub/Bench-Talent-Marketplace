@@ -231,6 +231,78 @@ test('30 days after a hire the client gets one check-in email with a review link
   assert.equal(await mails(), before + 1, 'no check-in after a review');
 });
 
+test('interview calendar: company sets hours, client books a free slot, the same slot cannot be booked twice, cancel frees it; only call links pass', async () => {
+  const a = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Anjali Reddy');
+  const t = await call('/api/chat/threads', { cookie: a.client, method: 'POST', body: JSON.stringify({ developerId: a.devId }) });
+  const threadId = t.body.threadId;
+  // The company sets interview times through the developer form.
+  const own = await call(`/api/company/developers/${a.devId}`, { cookie: a.company });
+  const d = own.body.developer;
+  const hours = { days: [0, 1, 2, 3, 4, 5, 6], from: '09:00', to: '21:00', slotMinutes: 60, timeZone: 'Asia/Kolkata' };
+  const put = await call(`/api/company/developers/${a.devId}`, { cookie: a.company, method: 'PUT', body: JSON.stringify({
+    name: d.name, email: d.email, peid: d.peid, roleTitle: d.roleTitle, expYears: Math.floor(d.expMonths / 12), expMonthsPart: d.expMonths % 12,
+    skills: d.skills.map((s: any) => ({ name: s.name, years: s.years })), education: d.education, workExperience: d.workExperience, projects: d.projects,
+    availableFrom: null, engagement: 'full-time', interviewHours: hours }) });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  assert.deepEqual((await call(`/api/company/developers/${a.devId}`, { cookie: a.company })).body.developer.interviewHours, hours);
+  // Bad hours are refused.
+  const bad = await call(`/api/company/developers/${a.devId}`, { cookie: a.company, method: 'PUT', body: JSON.stringify({ ...JSON.parse(JSON.stringify({ name: d.name, email: d.email, roleTitle: d.roleTitle, expYears: 1, skills: [{ name: 'React', years: 1 }] })), interviewHours: { ...hours, timeZone: 'Mars/Base' } }) });
+  assert.equal(bad.status, 400);
+
+  // Only a client in the chat sees the free slots.
+  const slots = await call(`/api/chat/threads/${threadId}/slots`, { cookie: a.client });
+  assert.equal(slots.status, 200);
+  assert.ok(slots.body.slots.length > 20, 'slots for the next days');
+  assert.match(slots.body.hours.label, /Every day, 09:00 to 21:00/);
+  assert.equal((await call(`/api/chat/threads/${threadId}/slots`, { cookie: await login('amit@kestrel.example.com') })).status, 403);
+  const pick = slots.body.slots[3];
+
+  // A link that is not a video call is refused (it could carry contact details).
+  const wa = await call(`/api/chat/threads/${threadId}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ interview: { scheduledAt: pick.start, meetingLink: 'https://wa.me/919876543210' } }) });
+  assert.equal(wa.status, 400);
+  assert.equal(wa.body.code, 'meeting_link');
+  // The company does not book; the client does.
+  const byCo = await call(`/api/chat/threads/${threadId}/messages`, { cookie: a.company, method: 'POST', body: JSON.stringify({ interview: { scheduledAt: pick.start, meetingLink: 'https://meet.google.com/abc-defg-hij' } }) });
+  assert.equal(byCo.status, 403);
+
+  const ok = await call(`/api/chat/threads/${threadId}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ interview: { scheduledAt: pick.start, meetingLink: 'https://meet.jit.si/Unbench-abcd-efgh-ijkm', note: 'Call me on 98765 43210' } }) });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const iv = ok.body.message.interview;
+  assert.equal(iv.status, 'booked');
+  assert.equal(iv.durationMinutes, 60);
+  assert.ok(iv.id);
+  assert.ok(!iv.note.includes('98765'), 'contact details in the note are masked');
+  const row = await one(`SELECT from_slot, status FROM interviews WHERE id=$1`, [iv.id]);
+  assert.deepEqual([row!.from_slot, row!.status], [true, 'booked']);
+
+  // The booked slot is gone from the calendar and cannot be booked again (by anyone, for this developer).
+  const after1 = await call(`/api/chat/threads/${threadId}/slots`, { cookie: a.client });
+  assert.ok(!after1.body.slots.some((s: any) => s.start === pick.start));
+  const twice = await call(`/api/chat/threads/${threadId}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ interview: { scheduledAt: pick.start, meetingLink: 'https://meet.google.com/abc-defg-hij' } }) });
+  assert.equal(twice.status, 400);
+  assert.equal(twice.body.code, 'slot_taken');
+  // An overlapping "other time" is refused too.
+  const overlap = await call(`/api/chat/threads/${threadId}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ interview: { scheduledAt: new Date(new Date(pick.start).getTime() + 15 * 60000).toISOString(), durationMinutes: 30, meetingLink: 'https://zoom.us/j/123' } }) });
+  assert.equal(overlap.body.code, 'slot_taken');
+
+  // The company cancels: the card shows cancelled, a note is posted and the slot is free again.
+  const cancel = await call(`/api/chat/interviews/${iv.id}/cancel`, { cookie: a.company, method: 'POST' });
+  assert.equal(cancel.status, 200);
+  assert.equal(cancel.body.interview.status, 'cancelled');
+  assert.equal(cancel.body.interview.cancelledBy, 'company');
+  assert.equal((await call(`/api/chat/interviews/${iv.id}/cancel`, { cookie: a.client, method: 'POST' })).status, 400);
+  const thread = await call(`/api/chat/threads/${threadId}`, { cookie: a.client });
+  assert.ok(thread.body.messages.some((m: any) => m.kind === 'system' && /cancelled by the company/.test(m.body)));
+  const after2 = await call(`/api/chat/threads/${threadId}/slots`, { cookie: a.client });
+  assert.ok(after2.body.slots.some((s: any) => s.start === pick.start));
+  // Someone outside the chat cannot cancel.
+  assert.equal((await call(`/api/chat/interviews/${iv.id}/cancel`, { cookie: await login('amit@kestrel.example.com'), method: 'POST' })).status, 403);
+
+  // Signed-in clients see the interview times on the profile.
+  const prof = await call(`/api/client/developers/${a.devId}`, { cookie: a.client });
+  assert.match(prof.body.developer.interviewHours.label, /Every day/);
+});
+
 test('company sees its own developers with private fields, and cannot see another company', async () => {
   const cookie = await login('priya@nimbus.example.com');
   const r = await call('/api/company/developers', { cookie });

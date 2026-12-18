@@ -137,3 +137,43 @@ test('mobile: city and skill-in-city pages fit the screen', async ({ page }) => 
     await shot(page, name);
   }
 });
+
+test('mobile: company sets interview times, client books a slot in the chat (test logins)', async ({ page, browser }) => {
+  const signIn = async (p: Page, email: string, password: string) => {
+    await p.goto('/login');
+    await p.fill('input[name=email]', email);
+    await p.fill('input[name=password]', password);
+    await p.press('input[name=password]', 'Enter');
+    await p.waitForURL((u) => !u.pathname.startsWith('/login'));
+  };
+  await signIn(page, 'sanjay@codevista.example.com', 'Codevista@2026');
+  await page.goto('/company/developers');
+  await page.getByText('Aman Tiwari').first().click();
+  const hours = page.locator('.iv-hours');
+  await expect(hours).toContainText('Interview times');
+  await expect(hours.locator('input[type=checkbox]').first()).toBeChecked();
+  await hours.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await hours.screenshot({ path: `${DIR}/30-company-interview-times-mobile.png` });
+
+  const ctx = await browser.newContext({ ...test.info().project.use, timezoneId: 'Asia/Kolkata' });
+  const client = await ctx.newPage();
+  await signIn(client, 'aditi@brightcart.example.com', 'Brightcart@2026');
+  await client.goto('/client/chats');
+  await client.getByText('Aman Tiwari').first().click();
+  await client.getByRole('button', { name: /schedule interview/i }).click();
+  const modal = client.locator('.iv-modal');
+  await expect(modal.locator('.iv-slots button').first()).toBeVisible();
+  await modal.locator('.iv-slots button').nth(2).click();
+  await modal.getByRole('button', { name: 'Create link' }).click();
+  expect(await client.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(client);
+  await modal.screenshot({ path: `${DIR}/31-client-book-interview-mobile.png` });
+  await modal.getByRole('button', { name: 'Book interview' }).click();
+  const card = client.locator('.interview-card').last();
+  await expect(card).toContainText('Interview scheduled');
+  await expect(card).toContainText('45 min');
+  await card.scrollIntoViewIfNeeded();
+  await client.screenshot({ path: `${DIR}/32-client-interview-card-mobile.png` });
+  await ctx.close();
+});

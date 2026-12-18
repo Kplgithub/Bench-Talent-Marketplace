@@ -8,11 +8,14 @@ import { Icon } from './ui';
 import { ApiError, errorMessage, post, req } from '@/lib/client';
 import { startCheckout } from './checkout';
 import './deal.css';
+import './interview.css';
+import { BRAND_NAME, isMeetingLink, newMeetingLink } from '@benchhire/shared';
 import { formatDate, formatINR, timeAgo } from '@/lib/format';
 
 export interface ThreadSummary { id: string; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; lastMessageAt: string | null; lastPreview: string | null; unread: number; reported: boolean; status: 'active' | 'closed' }
 export interface Offer { id: string; status: 'sent' | 'accepted' | 'rejected' | 'withdrawn'; startDate: string; durationMonths: number; engagement: 'full-time' | 'part-time'; ratePaise: number; rateUnit: 'month' | 'hour'; note: string | null; responseNote: string | null; createdAt: string; respondedAt: string | null }
-export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: { scheduledAt: string; meetingLink: string; note?: string } | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
+export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: Interview | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
+export interface Interview { id?: string; scheduledAt: string; durationMinutes?: number; meetingLink: string; note?: string; status?: 'booked' | 'cancelled'; cancelledBy?: 'client' | 'company' }
 export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number }
 export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; deal?: Deal; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
 
@@ -58,9 +61,10 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
     const onMessage = (m: Message) => { if (m.threadId === t.id) { setMessages((prev) => applyOffer(prev.some((x) => x.id === m.id) ? prev : [...prev, m], m)); s.emit('seen', t.id); } };
     const onTyping = (p: { threadId: string; side: string; typing: boolean }) => { if (p.threadId === t.id && p.side !== side) setTyping(p.typing); };
     const onSeen = (p: { threadId: string; side: string; at: string }) => { if (p.threadId === t.id && p.side !== side) setSeenAt(p.at); };
-    s.on('connect', onConnect); s.on('message', onMessage); s.on('typing', onTyping); s.on('seen', onSeen);
+    const onInterview = (p: { threadId: string; messageId: string; interview: Interview }) => { if (p.threadId === t.id) setMessages((prev) => prev.map((x) => (x.id === p.messageId ? { ...x, interview: p.interview } : x))); };
+    s.on('connect', onConnect); s.on('message', onMessage); s.on('typing', onTyping); s.on('seen', onSeen); s.on('interview-update', onInterview);
     if (s.connected) onConnect();
-    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); };
+    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); s.off('interview-update', onInterview); };
   }, [t.id, side]);
 
   useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [messages.length, typing]);
@@ -83,6 +87,15 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       if (e instanceof ApiError && e.code === 'contact_blocked') setBlocked(e.message); else setError(errorMessage(e));
       throw e;
     }
+  }
+
+  async function cancelInterview(m: Message) {
+    if (!m.interview?.id) return;
+    setError(null);
+    try {
+      const r = await post<{ messageId: string | null; interview: Interview | null }>(`/api/chat/interviews/${m.interview.id}/cancel`);
+      if (r.messageId && r.interview) setMessages((prev) => prev.map((x) => (x.id === r.messageId ? { ...x, interview: r.interview } : x)));
+    } catch (e) { setError(errorMessage(e)); }
   }
 
   async function sendOffer(input: unknown) {
@@ -140,13 +153,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
               ) : m.kind === 'system' ? (
                 <div className="day" style={{ fontStyle: 'italic' }}>{m.body}</div>
               ) : m.kind === 'interview' && m.interview ? (
-                <div className="interview-card">
-                  <div className="title"><Icon name="calendar" size={16} /> Interview scheduled</div>
-                  <div>{formatDate(m.interview.scheduledAt, true)}</div>
-                  <div><a href={m.interview.meetingLink} target="_blank" rel="noopener noreferrer">Open meeting link</a></div>
-                  {m.interview.note && <div className="small muted" style={{ marginTop: 4 }}>{m.interview.note}</div>}
-                  <span className="time tiny muted">{m.senderName}, {formatDate(m.createdAt, true)}</span>
-                </div>
+                <InterviewCard m={m} iv={m.interview} onCancel={() => cancelInterview(m)} />
               ) : (
                 <div className={`bubble ${mine ? side : side === 'client' ? 'company' : 'client'}`} style={mine ? { alignSelf: 'flex-end', background: 'var(--ink)', color: 'var(--ivory)', borderBottomRightRadius: 4, borderBottomLeftRadius: 14 } : { alignSelf: 'flex-start', background: 'var(--ivory)', color: 'var(--text)', borderBottomLeftRadius: 4, borderBottomRightRadius: 14 }}>
                   {m.body}
@@ -168,7 +175,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       <p className="chat-guard"><Icon name="shield" size={15} /><span>Do not share phone numbers, emails, links or social handles, in any form. Such messages are blocked, our team is alerted and the account can be suspended. This chat stays here for good.</span></p>
 
       {showOffer && <OfferModal developer={t.developer.name} onClose={() => setShowOffer(false)} onSend={async (o) => { await sendOffer(o); setShowOffer(false); }} />}
-      {showInterview && <InterviewModal onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
+      {showInterview && <InterviewModal threadId={t.id} developer={t.developer.name} onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
       {showHire && <HireModal developerId={t.developer.id} developer={t.developer.name} roleTitle={t.developer.roleTitle} companyName={t.company.name} onClose={() => setShowHire(false)} onDone={() => { setShowHire(false); router.refresh(); }} />}
       {showNotHiring && <NotHiringModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowNotHiring(false)} onDone={() => { setShowNotHiring(false); router.refresh(); }} />}
       {showReport && <ReportModal threadId={t.id} onClose={() => setShowReport(false)} onDone={() => { setReported(true); setShowReport(false); }} />}
@@ -378,36 +385,139 @@ function OfferModal({ developer, onClose, onSend }: { developer: string; onClose
   );
 }
 
-function InterviewModal({ onClose, onSend }: { onClose: () => void; onSend: (iv: { scheduledAt: string; meetingLink: string; note?: string }) => Promise<void> }) {
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const dayKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** The interview as a card in the chat: time in the reader's own time zone, join link, and cancel while it is upcoming. */
+function InterviewCard({ m, iv, onCancel }: { m: Message; iv: Interview; onCancel: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const cancelled = iv.status === 'cancelled';
+  const mins = iv.durationMinutes;
+  const end = mins ? new Date(new Date(iv.scheduledAt).getTime() + mins * 60000).toISOString() : null;
+  const upcoming = new Date(end ?? iv.scheduledAt).getTime() > Date.now();
+  return (
+    <div className={`interview-card${cancelled ? ' cancelled' : ''}`}>
+      <div className="title"><Icon name="calendar" size={16} /> {cancelled ? 'Interview cancelled' : 'Interview scheduled'}{cancelled && <span className="badge badge-grey">Cancelled</span>}</div>
+      <div className="iv-when">{formatDate(iv.scheduledAt)}, {timeOf(iv.scheduledAt)}{end ? ` to ${timeOf(end)}` : ''}{mins ? <span className="muted"> · {mins} min</span> : null}</div>
+      {!cancelled && (
+        <div className="iv-actions">
+          {upcoming || !iv.id ? <a className="btn btn-copper btn-sm" href={iv.meetingLink} target="_blank" rel="noopener noreferrer">Join call</a> : <span className="small muted">This interview has ended.</span>}
+          {iv.id && upcoming && (confirm
+            ? <><button className="btn btn-danger btn-sm" disabled={busy} onClick={async () => { setBusy(true); try { await onCancel(); } finally { setBusy(false); setConfirm(false); } }}>Yes, cancel</button><button className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>Keep it</button></>
+            : <button className="btn btn-ghost btn-sm" onClick={() => setConfirm(true)}>Cancel interview</button>)}
+        </div>
+      )}
+      {!cancelled && <div className="tiny muted iv-link">{iv.meetingLink}</div>}
+      {iv.note && <div className="small muted" style={{ marginTop: 4 }}>{iv.note}</div>}
+      <span className="time tiny muted">{m.senderName}, {formatDate(m.createdAt, true)}</span>
+    </div>
+  );
+}
+
+interface SlotInfo { hours: { label: string; timeZone: string; slotMinutes: number } | null; availableFrom: string | null; slots: { start: string; end: string }[] }
+
+function InterviewModal({ threadId, developer, onClose, onSend }: { threadId: string; developer: string; onClose: () => void; onSend: (iv: { scheduledAt: string; durationMinutes: number; meetingLink: string; note?: string }) => Promise<void> }) {
+  const [info, setInfo] = useState<SlotInfo | null>(null);
+  const [mode, setMode] = useState<'slot' | 'other'>('slot');
+  const [day, setDay] = useState<string | null>(null);
+  const [slot, setSlot] = useState<string | null>(null);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('10:00');
+  const [minutes, setMinutes] = useState(30);
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const load = () => req<SlotInfo>(`/api/chat/threads/${threadId}/slots`).then((r) => {
+    setInfo(r);
+    if (!r.slots.length) setMode('other');
+    setDay((d) => (d && r.slots.some((s) => dayKey(s.start) === d) ? d : r.slots[0] ? dayKey(r.slots[0].start) : null));
+  }).catch((e) => { setError(errorMessage(e)); setInfo({ hours: null, availableFrom: null, slots: [] }); setMode('other'); });
+  useEffect(() => { load(); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const days: string[] = [];
+  for (const s of info?.slots ?? []) { const k = dayKey(s.start); if (!days.includes(k)) days.push(k); }
+  const daySlots = (info?.slots ?? []).filter((s) => dayKey(s.start) === day);
+  const myZone = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+  const linkOk = !link.trim() || isMeetingLink(link);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(null);
-    try {
-      const scheduledAt = new Date(`${date}T${time}`).toISOString();
-      await onSend({ scheduledAt, meetingLink: link.trim(), note: note.trim() || undefined });
-    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    setError(null);
+    if (!isMeetingLink(link)) { setError('Add a Google Meet, Zoom, Teams, Jitsi, Webex or Whereby link, or press "Create link".'); return; }
+    let scheduledAt: string; let durationMinutes: number;
+    if (mode === 'slot') {
+      const s = info?.slots.find((x) => x.start === slot);
+      if (!s) { setError('Pick a time slot first.'); return; }
+      scheduledAt = s.start; durationMinutes = Math.round((new Date(s.end).getTime() - new Date(s.start).getTime()) / 60000);
+    } else {
+      scheduledAt = new Date(`${date}T${time}`).toISOString(); durationMinutes = minutes;
+    }
+    setBusy(true);
+    try { await onSend({ scheduledAt, durationMinutes, meetingLink: link.trim(), note: note.trim() || undefined }); }
+    catch (err) {
+      setError(errorMessage(err));
+      if (err instanceof ApiError && err.code === 'slot_taken') { setSlot(null); load(); }
+    } finally { setBusy(false); }
   }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h2 style={{ fontSize: '1.3rem' }}>Schedule an interview</h2>
-        <p className="muted small">The date, time and meeting link are posted into the chat as a card both sides can see.</p>
-        {error && <div className="form-error">{error}</div>}
-        <div className="form-row">
-          <div className="field"><label htmlFor="iv-date">Date</label><input id="iv-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required min={new Date().toISOString().slice(0, 10)} /></div>
-          <div className="field"><label htmlFor="iv-time">Time</label><input id="iv-time" type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} required /></div>
+      <form className="modal iv-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-labelledby="iv-title">
+        <h2 id="iv-title" style={{ fontSize: '1.3rem' }}>Schedule an interview with {developer}</h2>
+        <p className="muted small">Pick a time and add a call link. It is posted into the chat as a card both sides can see, and either side can cancel it.</p>
+        {info?.availableFrom && new Date(info.availableFrom).getTime() > Date.now() && <p className="small iv-start"><Icon name="clock" size={14} /> {developer} can start work from {formatDate(info.availableFrom)}.</p>}
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {!info ? <div className="skeleton" style={{ height: 120, borderRadius: 12 }} /> : (
+          <>
+            {info.slots.length > 0 && (
+              <div className="iv-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={mode === 'slot'} className={mode === 'slot' ? 'on' : ''} onClick={() => setMode('slot')}>Free slots</button>
+                <button type="button" role="tab" aria-selected={mode === 'other'} className={mode === 'other' ? 'on' : ''} onClick={() => setMode('other')}>Another time</button>
+              </div>
+            )}
+            {mode === 'slot' && info.slots.length > 0 ? (
+              <div className="iv-cal">
+                <p className="tiny muted" style={{ margin: 0 }}>Interview times: {info.hours?.label} ({info.hours?.timeZone.replace(/_/g, ' ')}). Shown below in your time{myZone ? ` (${myZone.replace(/_/g, ' ')})` : ''}.</p>
+                <div className="iv-days-strip" aria-label="Days">
+                  {days.map((k) => {
+                    const d = new Date(`${k}T12:00:00`);
+                    return (
+                      <button type="button" key={k} className={k === day ? 'on' : ''} aria-pressed={k === day} onClick={() => { setDay(k); setSlot(null); }}>
+                        <span>{d.toLocaleDateString('en-IN', { weekday: 'short' })}</span><strong>{d.getDate()}</strong><span>{d.toLocaleDateString('en-IN', { month: 'short' })}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="iv-slots" aria-label="Times">
+                  {daySlots.map((s) => <button type="button" key={s.start} className={s.start === slot ? 'on' : ''} aria-pressed={s.start === slot} onClick={() => setSlot(s.start)}>{timeOf(s.start)}</button>)}
+                </div>
+              </div>
+            ) : (
+              <>
+                {info.slots.length === 0 && <p className="small muted iv-none">{info.hours ? 'All interview slots for the next 14 days are booked.' : 'The company has not set interview times for this developer yet.'} Pick a time you agreed in the chat.</p>}
+                <div className="form-row">
+                  <div className="field"><label htmlFor="iv-date">Date</label><input id="iv-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required min={new Date().toISOString().slice(0, 10)} /></div>
+                  <div className="field"><label htmlFor="iv-time">Time</label><input id="iv-time" type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} required /></div>
+                  <div className="field"><label htmlFor="iv-len">Length</label><select id="iv-len" className="select" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}><option value={30}>30 min</option><option value={45}>45 min</option><option value={60}>1 hour</option></select></div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        <div className="field">
+          <label htmlFor="iv-link">Call link</label>
+          <div className="iv-link-row">
+            <input id="iv-link" type="url" className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." required aria-invalid={!linkOk} />
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setLink(newMeetingLink(BRAND_NAME)); setError(null); }}>Create link</button>
+          </div>
+          <span className="hint">{linkOk ? 'Paste a Google Meet, Zoom or Teams link, or press Create link for a free video call that opens in the browser.' : 'Only video call links are allowed here (Google Meet, Zoom, Teams, Jitsi, Webex, Whereby).'}</span>
         </div>
-        <div className="field"><label htmlFor="iv-link">Meeting link</label><input id="iv-link" type="url" className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." required pattern="https://.*" /></div>
         <div className="field"><label htmlFor="iv-note">Note (optional)</label><input id="iv-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="For example: technical round with our lead" /></div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" disabled={busy}>Send invite</button>
+          <button className="btn btn-primary" disabled={busy || !info || (mode === 'slot' && info.slots.length > 0 && !slot)}>{busy ? 'Booking...' : 'Book interview'}</button>
         </div>
       </form>
     </div>

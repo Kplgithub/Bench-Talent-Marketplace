@@ -10,6 +10,7 @@ import { sendLater } from '../lib/email';
 import { recordEvent } from './events';
 import { getNotificationSettings, notifyLater, phoneOfCompany, phoneOfUser } from './notify';
 import { markGroupRead, notifyCompany, notifyUser } from './notifications';
+import { checkBooking, freeSlots, interviewSchema } from './interviews';
 
 let io: Server | null = null;
 
@@ -135,8 +136,6 @@ export async function openThread(user: SessionUser, developerId: string) {
   return t;
 }
 
-const interviewSchema = z.object({ scheduledAt: z.string().datetime({ offset: true }), meetingLink: z.string().url().max(500), note: z.string().trim().max(500).optional() });
-
 export async function postMessage(user: SessionUser, threadId: string, input: { body?: string; interview?: unknown }) {
   const t = await threadFor(user, threadId);
   if (t.status === 'closed') throw badRequest('This chat is closed.');
@@ -144,12 +143,13 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
   let kind: 'text' | 'interview' = 'text';
   let body = (input.body ?? '').toString().trim();
   let interview: any = null;
+  let booking: Awaited<ReturnType<typeof checkBooking>> | null = null;
   if (input.interview) {
     if (user.role !== 'client') throw forbidden('Interviews are scheduled by the client.');
     const iv = interviewSchema.parse(input.interview);
-    if (!/^https:\/\//i.test(iv.meetingLink)) throw badRequest('The meeting link must start with https://');
+    booking = await checkBooking(t.developer_id, iv);
     kind = 'interview';
-    interview = { scheduledAt: iv.scheduledAt, meetingLink: iv.meetingLink, note: iv.note ? maskContactDetails(iv.note) : undefined };
+    interview = { scheduledAt: new Date(booking.start).toISOString(), durationMinutes: booking.minutes, meetingLink: iv.meetingLink.trim(), note: iv.note ? maskContactDetails(iv.note) : undefined, status: 'booked' };
     body = body || 'Interview scheduled';
   } else {
     if (!body) throw badRequest('Write a message first.');
@@ -167,6 +167,15 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
       `INSERT INTO messages(thread_id, sender_user_id, sender_side, kind, body, interview) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [threadId, user.id, side, kind, body, interview ? JSON.stringify(interview) : null],
     );
+    if (booking) {
+      const iv = await c.query(
+        `INSERT INTO interviews(thread_id, developer_id, message_id, booked_by, starts_at, ends_at, meeting_link, from_slot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [threadId, t.developer_id, r.rows[0].id, user.id, new Date(booking.start).toISOString(), new Date(booking.end).toISOString(), interview.meetingLink, booking.fromSlot],
+      ).catch((e: any) => { throw e?.code === '23505' ? badRequest('This time was just booked by someone else. Please pick another slot.', 'slot_taken') : e; });
+      interview.id = iv.rows[0].id;
+      await c.query('UPDATE messages SET interview=$2 WHERE id=$1', [r.rows[0].id, JSON.stringify(interview)]);
+      r.rows[0].interview = interview;
+    }
     await c.query(
       `UPDATE threads SET last_message_at=now(), ${side === 'client' ? 'client_messages=client_messages+1, client_last_read_at=now()' : 'company_messages=company_messages+1, company_last_read_at=now()'} WHERE id=$1`,
       [threadId],
@@ -344,6 +353,37 @@ async function notifyOtherSide(t: any, senderSide: 'client' | 'company', senderN
     const phone = senderSide === 'client' ? await phoneOfCompany(t.company_id) : await phoneOfUser(t.client_user_id);
     notifyLater('chat_new_message', phone, `New message from ${senderName} about ${dev?.name ?? 'a developer'}: "${preview.slice(0, 80)}" Reply: ${config.publicSiteUrl}${base}/${t.id}`);
   }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Interview calendar: free slots for the developer, and cancelling a booking */
+/* ------------------------------------------------------------------------ */
+
+export async function threadSlots(user: SessionUser, threadId: string) {
+  const t = await threadFor(user, threadId);
+  return freeSlots(t.developer_id);
+}
+
+/** Either side can cancel an upcoming interview. The slot is free again and both sides see the card change. */
+export async function cancelInterview(user: SessionUser, interviewId: string) {
+  const iv = await one('SELECT * FROM interviews WHERE id=$1', [interviewId]);
+  if (!iv) throw notFound('Interview not found.');
+  const t = await threadFor(user, iv.thread_id);
+  if (iv.status !== 'booked') throw badRequest('This interview is already cancelled.');
+  if (new Date(iv.ends_at).getTime() < Date.now()) throw badRequest('This interview has already happened.');
+  await q(`UPDATE interviews SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1`, [iv.id, user.id]);
+  const m = iv.message_id
+    ? await one(`UPDATE messages SET interview = interview || jsonb_build_object('status','cancelled','cancelledBy',$2::text) WHERE id=$1 RETURNING *, (SELECT name FROM users WHERE id=sender_user_id) AS sender_name`, [iv.message_id, sideOf(user)])
+    : null;
+  if (m) {
+    const shaped = shapeMessage(m);
+    io?.to(`user:${t.client_user_id}`).emit('interview-update', { threadId: t.id, messageId: m.id, interview: shaped.interview });
+    io?.to(`company:${t.company_id}`).emit('interview-update', { threadId: t.id, messageId: m.id, interview: shaped.interview });
+  }
+  const who = sideOf(user) === 'client' ? 'the client' : 'the company';
+  await postNotice(t, user.id, `The interview was cancelled by ${who}. The time slot is free again.`);
+  await notifyOtherSide(t, sideOf(user), user.name, 'Interview cancelled');
+  return { messageId: m?.id ?? null, interview: m?.interview ?? null };
 }
 
 /** Chats stay open for good once the company has paid, so they cannot be closed. */

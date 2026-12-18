@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { interviewHoursSchema } from '../services/interviews';
 import multer from 'multer';
 import path from 'node:path';
 import { z } from 'zod';
@@ -192,6 +193,7 @@ const developerSchema = z.object({
   rateHourlyPaise: z.number().int().min(0).max(100000000).optional().nullable(),
   skillTestUrl: z.string().trim().max(500).optional().nullable(),
   skillTestNote: z.string().trim().max(300).optional().nullable(),
+  interviewHours: interviewHoursSchema.optional().nullable(),
 });
 
 async function normalizeSkills(input: { name: string; years: number }[]) {
@@ -243,6 +245,7 @@ async function saveDeveloper(companyId: string, id: string | null, b: z.infer<ty
       params,
     );
   }
+  if (b.interviewHours !== undefined) await q('UPDATE developers SET interview_hours=$2 WHERE id=$1', [row.id, b.interviewHours ? JSON.stringify(b.interviewHours) : null]);
   await q('UPDATE developers SET profile_complete=$2 WHERE id=$1', [row.id, developerComplete(row)]);
   await refreshSearchVector(row.id);
   await recomputeCompany(companyId);

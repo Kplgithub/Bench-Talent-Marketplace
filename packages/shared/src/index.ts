@@ -8,3 +8,4 @@ export * from './trust-ids';
 export * from './gst';
 export * from './team';
 export * from './places';
+export * from './meeting';

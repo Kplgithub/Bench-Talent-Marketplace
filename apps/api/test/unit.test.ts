@@ -103,3 +103,33 @@ test('GST invoice maths and words', async () => {
   assert.equal(gstinStateCode('27ABCDE1234F1Z5'), '27');
   assert.equal(gstinStateCode('27ABCDE1234F1Z'), null);
 });
+
+test('interview slots follow the developer time zone, skip other days and need two hours notice', async () => {
+  const { zonedToUtc, slotStarts } = await import('../src/services/interviews');
+  // 11:00 in India is 05:30 UTC.
+  assert.equal(new Date(zonedToUtc(2026, 11, 21, 11 * 60, 'Asia/Kolkata')).toISOString(), '2026-12-21T05:30:00.000Z');
+  // New York in July is UTC-4, in December UTC-5.
+  assert.equal(new Date(zonedToUtc(2026, 6, 1, 9 * 60, 'America/New_York')).toISOString(), '2026-07-01T13:00:00.000Z');
+  assert.equal(new Date(zonedToUtc(2026, 11, 1, 9 * 60, 'America/New_York')).toISOString(), '2026-12-01T14:00:00.000Z');
+  // Friday 18 Dec 2026, 10:00 IST. Mondays only, 11:00 to 12:00, 30 min.
+  const now = Date.parse('2026-12-18T04:30:00Z');
+  const s = slotStarts({ days: [1], from: '11:00', to: '12:00', slotMinutes: 30, timeZone: 'Asia/Kolkata' }, now).map((x) => new Date(x).toISOString());
+  assert.deepEqual(s, ['2026-12-21T05:30:00.000Z', '2026-12-21T06:00:00.000Z', '2026-12-28T05:30:00.000Z', '2026-12-28T06:00:00.000Z']);
+  // Today, Friday: the 11:00 slot (1 hour away) is too soon, 12:00 (2 hours away) is the first.
+  const fri = slotStarts({ days: [5], from: '11:00', to: '14:00', slotMinutes: 60, timeZone: 'Asia/Kolkata' }, now).map((x) => new Date(x).toISOString());
+  assert.equal(fri[0], '2026-12-18T06:30:00.000Z');
+});
+
+test('only video-call links are accepted for interviews', async () => {
+  const { isMeetingLink, newMeetingLink } = await import('@benchhire/shared');
+  assert.ok(isMeetingLink('https://meet.google.com/abc-defg-hij'));
+  assert.ok(isMeetingLink('https://us02web.zoom.us/j/123456'));
+  assert.ok(isMeetingLink('https://teams.microsoft.com/l/meetup-join/x'));
+  assert.ok(!isMeetingLink('https://wa.me/919876543210'));
+  assert.ok(!isMeetingLink('https://meet.google.com.evil.example/x'));
+  assert.ok(!isMeetingLink('http://meet.google.com/abc'));
+  assert.ok(!isMeetingLink('https://calendly.com/rohit'));
+  const link = newMeetingLink('Unbench');
+  assert.match(link, /^https:\/\/meet\.jit\.si\/Unbench-[a-z]{4}-[a-z]{4}-[a-z]{4}$/);
+  assert.ok(isMeetingLink(link));
+});
