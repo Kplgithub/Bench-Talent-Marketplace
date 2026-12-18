@@ -15,7 +15,8 @@ import { allSkills, invalidateSkills, resolveSkill } from '../services/skills';
 import { devForOwner, refreshSearchVector } from '../services/developers';
 import { developerComplete, recomputeCompany } from '../services/company';
 import { createSlotOrder, listDeveloper, markHired, slotSummary } from '../services/billing';
-import { decide as decideRequest, listForCompany as listDetailRequests } from '../services/requests';
+import { decline as declineRequest, getForCompany as getDetailRequest, listForCompany as listDetailRequests } from '../services/requests';
+import { createUnlockOrder, unlockAmount } from '../services/unlock';
 import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
@@ -466,22 +467,27 @@ companyRouter.get('/skills', async (_req, res) => {
 
 companyRouter.get('/billing', async (req, res) => {
   const id = companyIdOf(req);
-  const [b, slots, c, active, orders, invoices, refunds, ledger] = await Promise.all([
+  const [b, slots, c, active, orders, invoices, refunds, ledger, holds] = await Promise.all([
     getBilling(),
     slotSummary(id),
     loadCompany(id),
     q(`SELECT s.id, s.starts_at, s.ends_at, s.price_paise, d.name AS developer_name, d.id AS developer_id FROM slots s LEFT JOIN developers d ON d.id=s.developer_id WHERE s.company_id=$1 AND s.status='active' ORDER BY s.ends_at`, [id]),
     q(`SELECT id, slots, purpose, featured_days, unit_price_paise, amount_paise, status, razorpay_order_id, razorpay_payment_id, created_at, paid_at FROM orders WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100`, [id]),
     q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, o.slots FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.company_id=$1 ORDER BY i.issued_at DESC LIMIT 100`, [id]),
-    q(`SELECT r.id, r.amount_paise, r.percent, r.status, r.created_at, r.processed_at, d.name AS developer_name, s.starts_at, s.ends_at FROM refunds r JOIN slots s ON s.id=r.slot_id LEFT JOIN developers d ON d.id=s.developer_id WHERE r.company_id=$1 ORDER BY r.created_at DESC LIMIT 100`, [id]),
+    q(`SELECT r.id, r.amount_paise, r.percent, r.status, r.reason, r.created_at, r.processed_at, d.name AS developer_name, s.starts_at, s.ends_at
+         FROM refunds r LEFT JOIN slots s ON s.id=r.slot_id LEFT JOIN detail_requests dr ON dr.id=r.detail_request_id LEFT JOIN developers d ON d.id=COALESCE(s.developer_id, dr.developer_id)
+        WHERE r.company_id=$1 ORDER BY r.created_at DESC LIMIT 100`, [id]),
     q(`SELECT kind, amount_paise, note, created_at FROM ledger_entries WHERE company_id=$1 ORDER BY created_at DESC LIMIT 200`, [id]),
+    q(`SELECT r.id, r.amount_paise, r.hold_status, r.outcome, r.unlocked_at, r.outcome_at, d.name AS developer_name FROM detail_requests r JOIN developers d ON d.id=r.developer_id
+        WHERE r.company_id=$1 AND r.hold_status<>'none' ORDER BY r.unlocked_at DESC LIMIT 200`, [id]),
   ]);
   res.json({
     pricePerDeveloperPaise: b.pricePerDeveloperPaise, refundPercent: b.refundPercent, listingDays: b.listingDays, gstPercent: b.gstPercent, maxSlotsPerPurchase: b.maxSlotsPerPurchase,
     slots, activeListings: active.map((s) => ({ id: s.id, developerId: s.developer_id, developerName: s.developer_name, startsAt: s.starts_at, endsAt: s.ends_at, pricePaise: s.price_paise })),
     orders: orders.map((o) => ({ id: o.id, slots: o.slots, purpose: o.purpose, featuredDays: o.featured_days, unitPricePaise: o.unit_price_paise, amountPaise: o.amount_paise, status: o.status, razorpayOrderId: o.razorpay_order_id, paymentId: o.razorpay_payment_id, createdAt: o.created_at, paidAt: o.paid_at })),
     invoices: invoices.map((i) => ({ id: i.id, number: i.number, amountPaise: i.amount_paise, issuedAt: i.issued_at, slots: i.slots })),
-    refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
+    refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, reason: r.reason, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
+    holds: holds.map((h) => ({ id: h.id, amountPaise: h.amount_paise, holdStatus: h.hold_status, outcome: h.outcome, unlockedAt: h.unlocked_at, outcomeAt: h.outcome_at, developerName: h.developer_name })),
     ledger: ledger.map((l) => ({ kind: l.kind, amountPaise: l.amount_paise, note: l.note, createdAt: l.created_at })),
     paymentsMock: razorpay.mock,
     verificationPricePaise: b.verificationPricePaise ?? 0,
@@ -516,51 +522,67 @@ companyRouter.get('/reviews', async (req, res) => {
   res.json({ ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, clientName: r.client_name, canRequestRemoval: r.status === 'approved' && r.rating <= 3 && !r.removal_requested_at, removalRequested: !!r.removal_requested_at })) });
 });
 
-/* ---------------- Client requests for details: approve (and pay for the developer) or decline ---------------- */
+/* ---------------- Shortlists: pay to open the chat (amount held), or decline ---------------- */
+
+async function unlockInfo() {
+  const b = await getBilling();
+  const { base, total } = unlockAmount(b);
+  return { unlockPricePaise: base, unlockTotalPaise: total, gstPercent: b.gstPercent };
+}
 
 companyRouter.get('/requests', async (req, res) => {
   const id = companyIdOf(req);
-  const b = await getBilling();
-  res.json({ requests: await listDetailRequests(id), pricePerDeveloperPaise: b.pricePerDeveloperPaise, gstPercent: b.gstPercent, refundPercent: b.refundPercent, listingDays: b.listingDays, slots: await slotSummary(id) });
+  res.json({ requests: await listDetailRequests(id), ...(await unlockInfo()) });
 });
 
-companyRouter.post('/requests/:id/approve', async (req, res) => {
-  await decideRequest(companyIdOf(req), String(req.params.id), 'approve');
-  res.json({ ok: true });
+companyRouter.get('/requests/:id', async (req, res) => {
+  const id = companyIdOf(req);
+  res.json({ request: await getDetailRequest(id, String(req.params.id)), ...(await unlockInfo()), paymentsMock: razorpay.mock });
+});
+
+companyRouter.post('/requests/:id/unlock', async (req, res) => {
+  const id = companyIdOf(req);
+  const c = await loadCompany(id);
+  const o = await createUnlockOrder(id, String(req.params.id));
+  if (!o) return res.json({ ok: true, unlocked: true });
+  res.status(201).json({
+    order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
+    checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: c.name, email: c.work_email },
+  });
 });
 
 companyRouter.post('/requests/:id/decline', async (req, res) => {
-  await decideRequest(companyIdOf(req), String(req.params.id), 'decline');
+  await declineRequest(companyIdOf(req), String(req.params.id));
   res.json({ ok: true });
 });
 
-/* ---------------- Review requests (after a hire) and removal of low reviews ---------------- */
+/* ---------------- Review requests and removal of low reviews ---------------- */
 
-/** Hired developers and the clients who talked to the company about them, with the state of each review request. */
+/** Every client the company has an open chat with, with the state of each review request. */
 companyRouter.get('/review-requests', async (req, res) => {
   const id = companyIdOf(req);
   const rows = await q(
-    `SELECT d.id AS developer_id, d.name AS developer_name, d.hired_at, t.client_user_id, u.name AS client_name, u.email AS client_email,
+    `SELECT d.id AS developer_id, d.name AS developer_name, d.hired_at, t.client_user_id, u.name AS client_name,
             rr.status AS request_status, rr.created_at AS requested_at,
-            EXISTS (SELECT 1 FROM reviews r WHERE r.company_id=$1 AND r.client_user_id=t.client_user_id AND r.status<>'removed') AS reviewed
-       FROM developers d
-       JOIN threads t ON t.company_id=d.company_id AND t.developer_id=d.id
+            (SELECT r.status FROM reviews r WHERE r.company_id=$1 AND r.client_user_id=t.client_user_id AND r.status<>'removed' LIMIT 1) AS review_status
+       FROM threads t
+       JOIN developers d ON d.id=t.developer_id
        JOIN users u ON u.id=t.client_user_id
-       LEFT JOIN review_requests rr ON rr.company_id=d.company_id AND rr.client_user_id=t.client_user_id AND rr.developer_id=d.id
-      WHERE d.company_id=$1 AND d.status='hired'
-      ORDER BY d.hired_at DESC NULLS LAST, u.name`,
+       LEFT JOIN review_requests rr ON rr.company_id=t.company_id AND rr.client_user_id=t.client_user_id AND rr.developer_id=d.id
+      WHERE t.company_id=$1
+      ORDER BY t.last_message_at DESC NULLS LAST, u.name`,
     [id],
   );
-  res.json({ items: rows.map((r) => ({ developerId: r.developer_id, developerName: r.developer_name, hiredAt: r.hired_at, clientUserId: r.client_user_id, clientName: r.client_name, requestStatus: r.request_status, requestedAt: r.requested_at, reviewed: r.reviewed })) });
+  res.json({ items: rows.map((r) => ({ developerId: r.developer_id, developerName: r.developer_name, hiredAt: r.hired_at, clientUserId: r.client_user_id, clientName: r.client_name, requestStatus: r.request_status, requestedAt: r.requested_at, reviewed: !!r.review_status, reviewStatus: r.review_status ?? null })) });
 });
 
 companyRouter.post('/review-requests', async (req, res) => {
   const id = companyIdOf(req);
   const b = z.object({ developerId: z.uuid(), clientUserId: z.uuid() }).parse(req.body);
-  const dev = await one(`SELECT id, name FROM developers WHERE id=$1 AND company_id=$2 AND status='hired'`, [b.developerId, id]);
-  if (!dev) throw badRequest('You can ask for a review only after the developer is marked hired.');
+  const dev = await one(`SELECT id, name FROM developers WHERE id=$1 AND company_id=$2`, [b.developerId, id]);
+  if (!dev) throw notFound('Developer not found.');
   const thread = await one('SELECT id FROM threads WHERE company_id=$1 AND client_user_id=$2 AND developer_id=$3 ORDER BY last_message_at DESC LIMIT 1', [id, b.clientUserId, b.developerId]);
-  if (!thread) throw badRequest('This client has not chatted with you about this developer.');
+  if (!thread) throw badRequest('You can ask for a review once you have a chat with this client.');
   if (await one(`SELECT 1 FROM reviews WHERE company_id=$1 AND client_user_id=$2 AND status<>'removed'`, [id, b.clientUserId])) throw badRequest('This client has already reviewed your company.');
   const r = await one(
     `INSERT INTO review_requests(company_id, client_user_id, developer_id, thread_id) VALUES ($1,$2,$3,$4)

@@ -6,52 +6,62 @@ const MSG = `Hello, can we talk tomorrow? My number is 98765 43210 and email me 
 test.describe.serial('client, company and admin flows', () => {
   let developerUrl = '';
 
-  test('client logs in, sees full profile, shortlists and starts a chat with masked contact details', async ({ page }) => {
-    await login(page, 'client', '/search?q=Angular');
-    await page.waitForURL(/\/search/);
-    const link = page.locator('a.dev-card').first();
-    developerUrl = (await link.getAttribute('href'))!;
+  let poojaId = '';
+
+  test('client shortlists a developer; the chat stays locked until the company opens it', async ({ page }) => {
+    await login(page, 'client', '/client');
+    const search = await (await page.request.get('/api/public/search?q=Angular')).json();
+    const pooja = [...search.bestFit, ...(search.next ?? []), ...(search.rest ?? [])].find((d: any) => d.name === 'Pooja Iyer');
+    expect(pooja).toBeTruthy();
+    poojaId = pooja.id;
+    developerUrl = `/developers/${poojaId}`;
     await page.goto(developerUrl);
-    // Seeded data: Rahul is already approved for some developers, so the company is either hidden or shown.
-    await expect(page.locator('main')).toContainText(/after the company approves|company approved your request/i);
-    const shortlist = page.getByRole('button', { name: /^shortlist/i });
-    const wasShortlisted = /shortlisted/i.test(await shortlist.innerText());
-    await shortlist.click();
-    await expect(page.getByRole('button', { name: wasShortlisted ? /^shortlist and request/i : /^shortlisted/i })).toBeVisible();
-    await page.getByRole('button', { name: /chat with the company|open chat/i }).click();
-    await page.waitForURL(/\/client\/chats\//);
-    await page.fill('.chat-foot textarea', MSG);
-    await page.click('.chat-foot button[type=submit]');
-    const last = page.locator('.bubble').last();
-    await expect(last).toContainText('Hello, can we talk tomorrow');
-    await expect(last).not.toContainText('98765 43210');
-    await expect(last).not.toContainText('rahul@client.example.com');
+    // Seeded: Rahul has shortlisted Pooja and Orbit has not opened the chat yet.
+    await expect(page.getByRole('button', { name: /shortlisted · waiting for the company/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /open chat/i })).toHaveCount(0);
+    await expect(page.locator('main')).toContainText(/as soon as it opens the chat/i);
+    const locked = await page.request.post('/api/chat/threads', { data: { developerId: poojaId } });
+    expect(locked.status()).toBe(403);
+    await page.goto('/client/shortlist');
+    await expect(page.locator('.sl-state', { hasText: /waiting for the company/i }).first()).toBeVisible();
   });
 
-  test('company approves the shortlist request and the client then sees the company', async ({ page, browser }) => {
+  test('company sees the shortlist without client details, pays on the hold page and the chat opens; contact details are blocked', async ({ page }) => {
     await page.goto('/login');
     await page.fill('input[name=email]', 'ravi@orbit.example.com');
     await page.fill('input[name=password]', 'Demo@12345');
     await page.press('input[name=password]', 'Enter');
     await page.waitForURL((u) => !u.pathname.startsWith('/login'));
     await page.goto('/company/requests');
-    const list = await (await page.request.get('/api/company/requests')).json();
-    const pending = list.requests.find((r: any) => r.status === 'pending' && r.clientName.startsWith('Rahul'));
-    expect(pending).toBeTruthy();
-    await page.locator('tr', { hasText: pending.developerName }).getByRole('button', { name: /approve/i }).click();
-    await expect(page.locator('tr', { hasText: pending.developerName }).locator('.badge')).toContainText(/approved/i);
-    const ctx = await browser.newContext({ baseURL: process.env.PW_BASE_URL || 'http://localhost:3000' });
-    const cp = await ctx.newPage();
-    await login(cp, 'client', '/client');
-    const d = await (await cp.request.get(`/api/client/developers/${pending.developerId}`)).json();
-    expect(d.detailStatus).toBe('approved');
-    expect(d.developer.company.name).toBe('Orbit Tech Labs');
-    await ctx.close();
+    const row = page.locator('.sl-row', { hasText: 'Pooja Iyer' }).filter({ hasText: /pay to open/i }).first();
+    await expect(row).toContainText(/hidden until you open the chat/i);
+    await expect(row).not.toContainText('Rahul');
+    await row.click();
+    await page.waitForURL(/\/company\/requests\/[0-9a-f-]+$/);
+    await expect(page.locator('.sl-chat-locked')).toContainText(/locked/i);
+    await page.getByRole('link', { name: /unlock chat/i }).click();
+    await page.waitForURL(/\/pay$/);
+    await expect(page.locator('.pay-hold')).toContainText(/held, not spent/i);
+    await expect(page.locator('.pay-hold')).toContainText(/only shortlisted/i);
+    await expect(page.locator('.pay-hold')).toContainText(/same account or card you paid from/i);
+    await page.getByRole('button', { name: /^pay .* and open chat/i }).click();
+    await page.waitForURL(/\/company\/inbox\//);
+    await expect(page.locator('.chat-head')).toContainText('Rahul');
+    await expect(page.locator('.deal-bar')).toContainText(/on hold/i);
+    await page.fill('.chat-foot textarea', MSG);
+    await page.click('.chat-foot button[type=submit]');
+    await expect(page.locator('.chat-blocked')).toContainText(/not sent/i);
+    await expect(page.locator('.bubble', { hasText: '98765' })).toHaveCount(0);
+    await page.fill('.chat-foot textarea', 'Hello Rahul, Pooja can start next Monday. Shall we set up an interview?');
+    await page.click('.chat-foot button[type=submit]');
+    await expect(page.locator('.bubble').last()).toContainText('Pooja can start next Monday');
+    await page.goto('/company/billing');
+    await expect(page.locator('.app-main')).toContainText(/on hold · client deciding/i);
   });
 
   test('client schedules an interview from the chat', async ({ page }) => {
     await login(page, 'client', '/client/chats');
-    await page.locator('.thread-list a').first().click();
+    await page.locator('.thread-list a', { hasText: 'Pooja Iyer' }).first().click();
     await page.getByRole('button', { name: /schedule interview/i }).click();
     const when = new Date(Date.now() + 2 * 86400_000);
     await page.fill('#iv-date', `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, '0')}-${String(when.getDate()).padStart(2, '0')}`);
@@ -70,12 +80,54 @@ test.describe.serial('client, company and admin flows', () => {
     await expect(page.locator('.bubble').last()).toContainText('tomorrow 11 works');
   });
 
-  test('company buys a slot in test mode, adds a developer, lists and marks hired', async ({ page }) => {
+  test('client sees the company, replies, hires after the payment popup, and the company keeps the held amount', async ({ page, browser }) => {
+    await login(page, 'client', '/client/chats');
+    await page.locator('.thread-list a', { hasText: 'Pooja Iyer' }).first().click();
+    await expect(page.locator('.chat-head')).toContainText('Orbit Tech Labs');
+    await page.fill('.chat-foot textarea', 'Yes, Monday works. Thank you.');
+    await page.click('.chat-foot button[type=submit]');
+    await expect(page.locator('.bubble').last()).toContainText('Monday works');
+    await page.locator('.deal-bar').getByRole('button', { name: /^hire$/i }).click();
+    await expect(page.locator('.modal')).toContainText(/hiring fee/i);
+    await page.locator('.modal').getByRole('button', { name: /^pay .* and hire/i }).click();
+    await expect(page.locator('.deal-bar')).toContainText(/you hired pooja iyer/i);
+    await expect(page.locator('.chat-body')).toContainText(/hired this developer/i);
+    const ctx = await browser.newContext({ baseURL: process.env.BASE_URL || 'http://localhost:3000' });
+    const cp = await ctx.newPage();
+    await cp.goto('/login');
+    await cp.fill('input[name=email]', 'ravi@orbit.example.com');
+    await cp.fill('input[name=password]', 'Demo@12345');
+    await cp.press('input[name=password]', 'Enter');
+    await cp.waitForURL((u) => !u.pathname.startsWith('/login'));
+    await cp.goto('/company/billing');
+    await expect(cp.locator('.app-main')).toContainText(/client hired · kept as fee/i);
+    await ctx.close();
+  });
+
+  test('client writes a review; it waits for the admin and then goes live', async ({ page, browser }) => {
+    await login(page, 'client', '/client/reviews');
+    const form = page.locator('form.review-request', { hasText: 'Review Orbit Tech Labs' });
+    await form.getByRole('radio', { name: '4 stars' }).click();
+    await form.locator('textarea').fill('Orbit replied quickly and Pooja was a strong Angular developer for our project.');
+    await form.getByRole('button', { name: /post review/i }).click();
+    await expect(page.locator('.card', { hasText: 'Orbit Tech Labs' }).locator('.review-wait')).toContainText(/goes live shortly/i);
+    const ctx = await browser.newContext({ baseURL: process.env.BASE_URL || 'http://localhost:3000' });
+    const ap = await ctx.newPage();
+    await login(ap, 'admin', '/admin/reviews?status=pending');
+    const card = ap.locator('.app-main').locator('div, tr').filter({ hasText: 'Pooja was a strong Angular developer' }).last();
+    await card.getByRole('button', { name: 'Approve' }).click();
+    await expect(ap.locator('.app-main')).not.toContainText('Pooja was a strong Angular developer');
+    await ap.goto('/admin/chat-alerts');
+    await expect(ap.locator('tr', { hasText: '98765 43210' }).first()).toContainText(/phone number/i);
+    await expect(ap.locator('tr', { hasText: '98765 43210' }).first().getByRole('button', { name: /suspend account/i })).toBeVisible();
+    await ctx.close();
+    await page.reload();
+    await expect(page.locator('.card', { hasText: 'Orbit Tech Labs' }).locator('.badge')).toContainText(/approved/i);
+  });
+
+  test('company adds a developer, lists and marks hired', async ({ page }) => {
     await login(page, 'company', '/company/billing');
-    const before = Number((await page.locator('.stat-row .stat').nth(1).locator('.value').innerText()).trim());
-    await page.getByRole('button', { name: /^Pay/ }).click();
-    await expect(page.locator('.form-success')).toContainText('Payment received');
-    await expect.poll(async () => Number((await page.locator('.stat-row .stat').nth(1).locator('.value').innerText()).trim())).toBe(before + 1);
+    await expect(page.locator('.app-main')).toContainText(/amounts held for shortlists/i);
     await expect(page.locator('.app-main')).toContainText('INV-');
 
     await page.goto('/company/developers/new');

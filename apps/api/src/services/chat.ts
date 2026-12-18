@@ -1,15 +1,14 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, Socket } from 'socket.io';
 import { z } from 'zod';
-import { maskContactDetails } from '@benchhire/shared';
+import { CONTACT_PATTERN_LABEL, detectContactPatterns, maskContactDetails, type ContactPattern } from '@benchhire/shared';
 import { config } from '../config';
 import { one, q, tx } from '../lib/db';
 import { loadUser, readToken, SessionUser } from '../lib/auth';
-import { badRequest, forbidden, notFound } from '../lib/errors';
+import { badRequest, forbidden, HttpError, notFound } from '../lib/errors';
 import { sendLater } from '../lib/email';
 import { recordEvent } from './events';
 import { getNotificationSettings, notifyLater, phoneOfCompany, phoneOfUser } from './notify';
-import { markHired } from './billing';
 
 let io: Server | null = null;
 
@@ -98,16 +97,25 @@ export async function getMessages(user: SessionUser, threadId: string) {
       company: hidden ? HIDDEN_COMPANY : { id: info?.company_id, name: info?.company_name, slug: info?.company_slug },
       client: { name: info?.client_name, companyName: info?.client_company },
       otherSideSeenAt: user.role === 'client' ? t.company_last_read_at : t.client_last_read_at,
+      deal: await dealOf(t),
     },
     messages: messages.map((m) => shapeMessage(hidden && m.sender_side === 'company' ? { ...m, sender_name: 'Company' } : m)),
   };
 }
 
+/** Where the shortlist stands: is the developer hired, did the client say no, and what happened to the held amount. */
+async function dealOf(t: any) {
+  const r = await one(`SELECT status, outcome, outcome_at, hold_status, amount_paise FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2`, [t.client_user_id, t.developer_id]);
+  return { unlocked: r?.status === 'approved', outcome: (r?.outcome ?? null) as null | 'hired' | 'not_hired' | 'hired_elsewhere', outcomeAt: r?.outcome_at ?? null, holdStatus: r?.hold_status ?? 'none', heldPaise: r?.amount_paise ?? 0 };
+}
+
 export const OFFER_JSON = `json_build_object('id', o.id, 'status', o.status, 'startDate', o.start_date, 'durationMonths', o.duration_months, 'engagement', o.engagement, 'ratePaise', o.rate_paise, 'rateUnit', o.rate_unit, 'note', o.note, 'responseNote', o.response_note, 'createdAt', o.created_at, 'respondedAt', o.responded_at)`;
 
-/** One thread per client and developer. Created the first time a client messages from a profile. */
+/** One thread per client and developer. It exists only after the company has paid to open the chat. */
 export async function openThread(user: SessionUser, developerId: string) {
   if (user.role !== 'client') throw forbidden('Only clients can start a conversation.');
+  const unlocked = await one(`SELECT 1 FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 AND status='approved'`, [user.id, developerId]);
+  if (!unlocked) throw new HttpError(403, 'Shortlist this developer first. The chat opens as soon as the company accepts your shortlist.', 'chat_locked');
   const d = await one(`SELECT d.id, d.company_id FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id=$1 AND d.status='listed' AND c.status='approved'`, [developerId]);
   if (!d) throw notFound('This developer is not available.');
   const existing = await one('SELECT id FROM threads WHERE client_user_id=$1 AND developer_id=$2', [user.id, developerId]);
@@ -139,6 +147,12 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
   } else {
     if (!body) throw badRequest('Write a message first.');
     if (body.length > 4000) throw badRequest('Keep messages under 4000 characters.');
+    const recent = await q(`SELECT body FROM messages WHERE thread_id=$1 AND sender_user_id=$2 AND kind='text' ORDER BY created_at DESC LIMIT 6`, [threadId, user.id]);
+    const patterns = detectContactPatterns(body, recent.map((m) => m.body as string).reverse());
+    if (patterns.length) {
+      await flagContactAttempt(user, t, body, patterns);
+      throw new HttpError(422, 'This message was not sent. Sharing phone numbers, emails, links or other contact details is not allowed and can get your account suspended. Please keep the conversation here.', 'contact_blocked');
+    }
     body = maskContactDetails(body);
   }
   const m = await tx(async (c) => {
@@ -159,6 +173,36 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
   if (kind === 'interview') recordEvent(t.company_id, 'interview', t.developer_id, user.id);
   await notifyOtherSide(t, side, user.name, kind === 'interview' ? 'Interview scheduled' : body);
   return shaped;
+}
+
+/**
+ * Saves a blocked message for the admin and emails every active admin straight away, with the message, the pattern
+ * found and how many times this account has tried. Suspending is the admin's call (Admin > Chat alerts).
+ */
+async function flagContactAttempt(user: SessionUser, t: any, body: string, patterns: ContactPattern[]) {
+  await q(`INSERT INTO chat_flags(thread_id, user_id, sender_side, body, patterns) VALUES ($1,$2,$3,$4,$5)`, [t.id, user.id, sideOf(user), body.slice(0, 2000), patterns]);
+  const [count, dev, admins] = await Promise.all([
+    one(`SELECT COUNT(*) AS n FROM chat_flags WHERE user_id=$1`, [user.id]),
+    one('SELECT name FROM developers WHERE id=$1', [t.developer_id]),
+    q(`SELECT email FROM users WHERE role='admin' AND status='active' AND ('*' = ANY(permissions) OR 'chats' = ANY(permissions))`),
+  ]);
+  const vars = {
+    userName: user.name, userEmail: user.email, side: sideOf(user) === 'client' ? 'client' : 'company',
+    patterns: patterns.map((p) => CONTACT_PATTERN_LABEL[p].toLowerCase()).join(', '),
+    developerName: dev?.name ?? 'a developer', body: body.slice(0, 500), attempts: Number(count?.n ?? 1),
+    alertsUrl: `${config.adminSiteUrl}/admin/chat-alerts`,
+  };
+  for (const a of admins) sendLater('chat_contact_alert', a.email, vars);
+}
+
+/** A centred note in the chat (hire, not hiring). Not counted as a message from either side. */
+export async function postNotice(t: any, senderUserId: string, body: string) {
+  const m = await one(`INSERT INTO messages(thread_id, sender_user_id, sender_side, kind, body) VALUES ($1,$2,'client','system',$3) RETURNING *`, [t.id, senderUserId, body]);
+  await q(`UPDATE threads SET last_message_at=now() WHERE id=$1`, [t.id]);
+  const shaped = shapeMessage({ ...m, sender_name: 'System' });
+  await emitMessage(t, shaped);
+  io?.to(`user:${t.client_user_id}`).emit('thread-activity', { threadId: t.id });
+  io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId: t.id });
 }
 
 /* ------------------------------------------------------------------------ */
@@ -221,11 +265,7 @@ export async function respondOffer(user: SessionUser, offerId: string, decision:
   if (decision === 'withdrawn' && user.role !== 'client') throw forbidden('Only the client can withdraw an offer.');
   if (decision !== 'withdrawn' && user.role !== 'company') throw forbidden('Only the company can accept or reject an offer.');
   await q(`UPDATE offers SET status=$2, response_note=$3, responded_at=now() WHERE id=$1`, [o.id, decision, note ? maskContactDetails(note) : null]);
-  if (decision === 'accepted') {
-    // Accepting an offer is the hire: the developer is marked hired and the slot closes with no refund.
-    await markHired(o.company_id, o.developer_id);
-    recordEvent(o.company_id, 'hired', o.developer_id, user.id);
-  }
+  // Accepting an offer does not hire by itself: the client completes the hire (and pays the hire charge) from the chat.
   const label = decision === 'accepted' ? 'Offer accepted' : decision === 'rejected' ? 'Offer declined' : 'Offer withdrawn';
   const shaped = await postSystemMessage(t, user, 'offer', label, o.id);
   const dev = await one('SELECT name FROM developers WHERE id=$1', [o.developer_id]);
@@ -278,12 +318,10 @@ async function notifyOtherSide(t: any, senderSide: 'client' | 'company', senderN
   }
 }
 
-/** Either side can close a chat. It stays visible but no one can write in it until the client opens it again. */
+/** Chats stay open for good once the company has paid, so they cannot be closed. */
 export async function closeThread(user: SessionUser, threadId: string) {
-  const t = await threadFor(user, threadId);
-  if (t.status === 'closed') return;
-  await q(`UPDATE threads SET status='closed', closed_at=now(), closed_by=$2 WHERE id=$1`, [threadId, user.id]);
-  io?.to(`thread:${threadId}`).emit('closed', { threadId });
+  await threadFor(user, threadId);
+  throw badRequest('Chats stay open for good, so you can always come back to this conversation.');
 }
 
 export async function reportThread(user: SessionUser, threadId: string, reason: string) {

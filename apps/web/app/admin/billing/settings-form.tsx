@@ -9,7 +9,7 @@ export function BillingSettingsForm({ settings }: { settings: any }) {
   const [s, setS] = useState({ ...settings });
   const num = (k: string, scale = 1) => ({ value: s[k] / scale, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: Math.round(Number(e.target.value) * scale) }) });
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); save(() => put('/api/admin/billing/settings', { pricePerDeveloperPaise: s.pricePerDeveloperPaise, refundPercent: s.refundPercent, listingDays: s.listingDays, maxSlotsPerPurchase: s.maxSlotsPerPurchase, clientHireChargeEnabled: s.clientHireChargeEnabled, clientHireChargePaise: s.clientHireChargePaise, gstPercent: s.gstPercent, featuredPricePaise: s.featuredPricePaise, featuredDays: s.featuredDays, verificationPricePaise: s.verificationPricePaise ?? 0, screeningEnabled: !!s.screeningEnabled, screeningPricePaise: s.screeningPricePaise ?? 0 })); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); save(() => put('/api/admin/billing/settings', { pricePerDeveloperPaise: s.pricePerDeveloperPaise, refundPercent: s.refundPercent, listingDays: s.listingDays, maxSlotsPerPurchase: s.maxSlotsPerPurchase, clientHireChargeEnabled: s.clientHireChargeEnabled, clientHireChargePaise: s.clientHireChargePaise, unlockPricePaise: s.unlockPricePaise ?? 0, gstPercent: s.gstPercent, featuredPricePaise: s.featuredPricePaise, featuredDays: s.featuredDays, verificationPricePaise: s.verificationPricePaise ?? 0, screeningEnabled: !!s.screeningEnabled, screeningPricePaise: s.screeningPricePaise ?? 0 })); }}>
       <h2 style={{ fontSize: '1.2rem' }}>Pricing rules</h2>
       {Msg}
       <div className="grid-3">
@@ -23,9 +23,14 @@ export function BillingSettingsForm({ settings }: { settings: any }) {
         <div className="field"><label htmlFor="b-fdays">Featured listing length (days)</label><input id="b-fdays" type="number" min={1} max={365} className="input" {...num('featuredDays')} /></div>
       </div>
       <fieldset className="fieldset">
-        <legend>Client-side hire charge (feature flag)</legend>
-        <label className="check"><input type="checkbox" checked={!!s.clientHireChargeEnabled} onChange={(e) => setS({ ...s, clientHireChargeEnabled: e.target.checked })} /> Charge clients when they hire a developer</label>
-        <div className="field" style={{ maxWidth: 240, marginTop: 10 }}><label htmlFor="b-hire">Hire charge (₹)</label><input id="b-hire" type="number" min={0} className="input" {...num('clientHireChargePaise', 100)} disabled={!s.clientHireChargeEnabled} /></div>
+        <legend>Shortlist chat (company pays, amount held)</legend>
+        <p className="small muted" style={{ marginTop: 0 }}>When a client shortlists a developer, the company pays this to open the chat. It is held: kept if the client hires, refunded in full if not. 0 = the chat opens free.</p>
+        <div className="field" style={{ maxWidth: 240 }}><label htmlFor="b-unlock">Amount per shortlist (₹, plus GST)</label><input id="b-unlock" type="number" min={0} className="input" {...num('unlockPricePaise', 100)} /></div>
+      </fieldset>
+      <fieldset className="fieldset">
+        <legend>Client hiring fee</legend>
+        <label className="check"><input type="checkbox" checked={!!s.clientHireChargeEnabled} onChange={(e) => setS({ ...s, clientHireChargeEnabled: e.target.checked })} /> Charge clients when they press Hire (shown as a payment popup)</label>
+        <div className="field" style={{ maxWidth: 240, marginTop: 10 }}><label htmlFor="b-hire">Hiring fee (₹, plus GST)</label><input id="b-hire" type="number" min={0} className="input" {...num('clientHireChargePaise', 100)} disabled={!s.clientHireChargeEnabled} /></div>
       </fieldset>
       <fieldset className="fieldset">
         <legend>Screening (switch)</legend>

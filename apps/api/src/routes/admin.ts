@@ -43,6 +43,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM reviews WHERE status='pending' OR (removal_requested_at IS NOT NULL AND status='approved')) AS pending_reviews,
             (SELECT COUNT(*) FROM company_review_sources WHERE status='pending') AS pending_review_sources,
             (SELECT COUNT(*) FROM threads WHERE reported) AS reported_chats,
+            (SELECT COUNT(*) FROM chat_flags WHERE status='open') AS open_chat_alerts,
             (SELECT COALESCE(SUM(amount_paise),0) FROM ledger_entries WHERE kind='payment') AS revenue_paise,
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
             (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds,
@@ -334,6 +335,49 @@ adminRouter.post('/chats/reported/:id/resolve', requireAdmin('chats'), async (re
   res.json({ ok: true });
 });
 
+/* ---------------- Chat alerts: blocked attempts to share contact details ---------------- */
+
+adminRouter.get('/chat-alerts', requireAdmin('chats'), async (req, res) => {
+  const status = req.query.status === 'all' ? null : 'open';
+  const rows = await q(
+    `SELECT f.*, u.name AS user_name, u.email AS user_email, u.role AS user_role, u.status AS user_status, d.name AS developer_name, c.name AS company_name,
+            (SELECT COUNT(*) FROM chat_flags f2 WHERE f2.user_id=f.user_id) AS attempts,
+            (SELECT array_agg(DISTINCT p) FROM chat_flags f3, unnest(f3.patterns) p WHERE f3.user_id=f.user_id) AS all_patterns
+       FROM chat_flags f JOIN users u ON u.id=f.user_id JOIN threads t ON t.id=f.thread_id JOIN developers d ON d.id=t.developer_id JOIN companies c ON c.id=t.company_id
+      ${status ? `WHERE f.status='open'` : ''} ORDER BY f.created_at DESC LIMIT 300`,
+  );
+  res.json({
+    alerts: rows.map((f) => ({
+      id: f.id, threadId: f.thread_id, side: f.sender_side, body: f.body, patterns: f.patterns, status: f.status, createdAt: f.created_at,
+      user: { id: f.user_id, name: f.user_name, email: f.user_email, role: f.user_role, status: f.user_status },
+      developerName: f.developer_name, companyName: f.company_name, attempts: Number(f.attempts), allPatterns: f.all_patterns ?? [],
+    })),
+  });
+});
+
+adminRouter.post('/chat-alerts/:id/dismiss', requireAdmin('chats'), async (req, res) => {
+  const r = await one(`UPDATE chat_flags SET status='dismissed', reviewed_by=$2, reviewed_at=now() WHERE id=$1 RETURNING id`, [req.params.id, req.user!.id]);
+  if (!r) throw notFound();
+  res.json({ ok: true });
+});
+
+/** Suspends the account that sent the message. A suspended account cannot sign in. */
+adminRouter.post('/chat-alerts/:id/suspend', requireAdmin('chats'), async (req, res) => {
+  const f = await one(`SELECT user_id FROM chat_flags WHERE id=$1`, [req.params.id]);
+  if (!f) throw notFound();
+  const u = await one(`UPDATE users SET status='suspended' WHERE id=$1 AND role<>'admin' RETURNING id`, [f.user_id]);
+  if (!u) throw badRequest('This account cannot be suspended here.');
+  await q(`UPDATE chat_flags SET status='suspended', reviewed_by=$2, reviewed_at=now() WHERE user_id=$1 AND status='open'`, [f.user_id, req.user!.id]);
+  res.json({ ok: true });
+});
+
+adminRouter.post('/chat-alerts/:id/reactivate', requireAdmin('chats'), async (req, res) => {
+  const f = await one(`SELECT user_id FROM chat_flags WHERE id=$1`, [req.params.id]);
+  if (!f) throw notFound();
+  await q(`UPDATE users SET status='active' WHERE id=$1 AND role<>'admin'`, [f.user_id]);
+  res.json({ ok: true });
+});
+
 /* ---------------- Skills and synonyms ---------------- */
 
 adminRouter.get('/skills', requireAdmin('skills'), async (_req, res) => {
@@ -566,7 +610,8 @@ adminRouter.get('/billing', requireAdmin('billing'), async (_req, res) => {
          FROM companies c LEFT JOIN slots s ON s.company_id=c.id GROUP BY c.id HAVING COUNT(s.id) > 0 ORDER BY c.name`),
     q(`SELECT o.id, o.purpose, o.slots, o.amount_paise, o.status, o.razorpay_order_id, o.razorpay_payment_id, o.created_at, o.paid_at, c.name AS company_name, u.name AS client_name, i.number AS invoice_number, i.id AS invoice_id
          FROM orders o LEFT JOIN companies c ON c.id=o.company_id LEFT JOIN users u ON u.id=o.client_user_id LEFT JOIN invoices i ON i.order_id=o.id ORDER BY o.created_at DESC LIMIT 200`),
-    q(`SELECT r.*, c.name AS company_name, d.name AS developer_name FROM refunds r JOIN companies c ON c.id=r.company_id JOIN slots s ON s.id=r.slot_id LEFT JOIN developers d ON d.id=s.developer_id ORDER BY r.created_at DESC LIMIT 200`),
+    q(`SELECT r.*, c.name AS company_name, d.name AS developer_name FROM refunds r JOIN companies c ON c.id=r.company_id LEFT JOIN slots s ON s.id=r.slot_id
+         LEFT JOIN detail_requests dr ON dr.id=r.detail_request_id LEFT JOIN developers d ON d.id=COALESCE(s.developer_id, dr.developer_id) ORDER BY r.created_at DESC LIMIT 200`),
     q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, c.name AS company_name FROM invoices i LEFT JOIN companies c ON c.id=i.company_id ORDER BY i.issued_at DESC LIMIT 200`),
   ]);
   res.json({
@@ -586,6 +631,7 @@ adminRouter.put('/billing/settings', requireAdmin('billing'), async (req, res) =
     maxSlotsPerPurchase: z.number().int().min(1).max(10000),
     clientHireChargeEnabled: z.boolean(),
     clientHireChargePaise: z.number().int().min(0).max(100000000),
+    unlockPricePaise: z.number().int().min(0).max(100000000).default(DEFAULT_BILLING.unlockPricePaise ?? 99900),
     gstPercent: z.number().min(0).max(50),
     featuredPricePaise: z.number().int().min(0).max(100000000).default(499900),
     featuredDays: z.number().int().min(1).max(365).default(30),

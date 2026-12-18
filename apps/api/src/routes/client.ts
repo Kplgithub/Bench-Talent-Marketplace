@@ -16,6 +16,7 @@ import { recordEvent } from '../services/events';
 import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
 import { openThread } from '../services/chat';
+import { clientNotHiring, completeHire, hireQuote } from '../services/unlock';
 
 export const clientRouter = Router();
 
@@ -88,11 +89,14 @@ clientRouter.get('/shortlist', async (req, res) => {
     [req.user!.id],
   );
   const revealed = await revealedDevelopers(req.user!.id);
-  const statuses = new Map((await q('SELECT developer_id, status FROM detail_requests WHERE client_user_id=$1', [req.user!.id])).map((x) => [x.developer_id as string, x.status as string]));
+  const reqs = await q(`SELECT r.developer_id, r.status, r.outcome, t.id AS thread_id FROM detail_requests r LEFT JOIN threads t ON t.client_user_id=r.client_user_id AND t.developer_id=r.developer_id WHERE r.client_user_id=$1`, [req.user!.id]);
+  const statuses = new Map(reqs.map((x) => [x.developer_id as string, x]));
   res.json({
     developers: rows.map((r) => ({
       ...serializeDeveloper('client', r, { id: r.c_id, name: r.c_name, slug: r.c_slug, contact_person: r.c_contact, rating_avg: r.c_rating, review_count: r.c_reviews, verified: r.c_verified }, { isOwner: false, revealed: revealed.has(r.id) }),
-      detailStatus: statuses.get(r.id) ?? 'none',
+      detailStatus: statuses.get(r.id)?.status ?? 'none',
+      outcome: statuses.get(r.id)?.outcome ?? null,
+      threadId: statuses.get(r.id)?.status === 'approved' ? statuses.get(r.id)?.thread_id ?? null : null,
       available: r.status === 'listed',
       shortlistedAt: r.shortlisted_at,
     })),
@@ -222,7 +226,10 @@ clientRouter.post('/proposals/:id/status', async (req, res) => {
   const { status } = z.object({ status: z.enum(['shortlisted', 'declined', 'sent']) }).parse(req.body);
   const p = await one(`UPDATE proposals p SET status=$3 FROM requirements r WHERE p.id=$1 AND r.id=p.requirement_id AND r.client_user_id=$2 RETURNING p.developer_id`, [req.params.id, req.user!.id, status]);
   if (!p) throw notFound();
-  if (status === 'shortlisted') await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
+  if (status === 'shortlisted') {
+    await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
+    await sendDetailRequest(req.user!.id, p.developer_id).catch(() => undefined);
+  }
   res.json({ ok: true });
 });
 
@@ -230,6 +237,12 @@ clientRouter.post('/proposals/:id/status', async (req, res) => {
 clientRouter.post('/proposals/:id/chat', async (req, res) => {
   const p = await one(`SELECT p.developer_id FROM proposals p JOIN requirements r ON r.id=p.requirement_id WHERE p.id=$1 AND r.client_user_id=$2`, [req.params.id, req.user!.id]);
   if (!p) throw notFound();
+  if ((await requestStatus(req.user!.id, p.developer_id)) !== 'approved') {
+    // The chat opens once the company accepts the shortlist, so shortlist the developer for the client.
+    await q('INSERT INTO shortlists(client_user_id, developer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user!.id, p.developer_id]);
+    await sendDetailRequest(req.user!.id, p.developer_id);
+    return res.json({ threadId: null, shortlisted: true });
+  }
   const t = await openThread(req.user!, p.developer_id);
   res.json({ threadId: t.id });
 });
@@ -239,6 +252,19 @@ clientRouter.post('/proposals/:id/chat', async (req, res) => {
 clientRouter.get('/reviews', async (req, res) => {
   const rows = await q(`SELECT r.id, r.rating, r.title, r.body, r.status, r.created_at, c.name AS company_name, c.slug FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.client_user_id=$1 AND r.status<>'removed' ORDER BY r.created_at DESC`, [req.user!.id]);
   res.json({ reviews: rows.map((r) => ({ id: r.id, rating: r.rating, title: r.title, body: r.body, status: r.status, createdAt: r.created_at, companyName: r.company_name, companySlug: r.slug })) });
+});
+
+/** Companies the client has really talked to and not reviewed yet: they can write a review straight away. */
+clientRouter.get('/reviewable', async (req, res) => {
+  const rows = await q(
+    `SELECT DISTINCT ON (c.id) c.id, c.name, c.slug, d.name AS developer_name
+       FROM threads t JOIN companies c ON c.id=t.company_id JOIN developers d ON d.id=t.developer_id
+      WHERE t.client_user_id=$1 AND t.client_messages > 0 AND t.company_messages > 0
+        AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.company_id=c.id AND r.client_user_id=$1)
+      ORDER BY c.id, t.last_message_at DESC`,
+    [req.user!.id],
+  );
+  res.json({ companies: rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, developerName: r.developer_name })) });
 });
 
 clientRouter.get('/reviews/can-review/:companyId', async (req, res) => {
@@ -265,7 +291,7 @@ clientRouter.post('/reviews', async (req, res) => {
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [b.companyId]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
   await recomputeCompany(b.companyId);
-  res.status(201).json({ ok: true, status: 'pending' });
+  res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
 
 /* ---------------- Review requests from companies ---------------- */
@@ -280,7 +306,7 @@ clientRouter.get('/review-requests', async (req, res) => {
   res.json({ requests: rows.map((r) => ({ id: r.id, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, createdAt: r.created_at })) });
 });
 
-/** Answering a request publishes the review straight away: the company asked for it and the client was hired through them. */
+/** Answering a request saves the review as pending: like every review, it goes live after the admin approves it. */
 clientRouter.post('/review-requests/:id/review', async (req, res) => {
   const b = z.object({ rating: z.number().int().min(1).max(5), title: z.string().trim().max(120).optional(), body: z.string().trim().min(10, 'Write at least a few words').max(2000) }).parse(req.body);
   const rr = await one(`SELECT * FROM review_requests WHERE id=$1 AND client_user_id=$2 AND status='open'`, [req.params.id, req.user!.id]);
@@ -288,15 +314,14 @@ clientRouter.post('/review-requests/:id/review', async (req, res) => {
   if (await one(`SELECT 1 FROM reviews WHERE company_id=$1 AND client_user_id=$2`, [rr.company_id, req.user!.id])) throw badRequest('You have already reviewed this company.');
   await tx(async (c) => {
     await c.query(
-      `INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body, status, request_id) VALUES ($1,$2,$3,$4,$5,$6,'approved',$7)`,
+      `INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body, status, request_id) VALUES ($1,$2,$3,$4,$5,$6,'pending',$7)`,
       [rr.company_id, req.user!.id, rr.thread_id, b.rating, b.title ? maskContactDetails(b.title) : null, maskContactDetails(b.body), rr.id],
     );
     await c.query(`UPDATE review_requests SET status='done', completed_at=now() WHERE id=$1`, [rr.id]);
   });
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [rr.company_id]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
-  await recomputeCompany(rr.company_id);
-  res.status(201).json({ ok: true });
+  res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
 
 clientRouter.post('/reviews/:id/report', async (req, res) => {
@@ -307,19 +332,35 @@ clientRouter.post('/reviews/:id/report', async (req, res) => {
   res.status(201).json({ ok: true });
 });
 
-/* ---------------- Hire charge (behind admin feature flag, OFF by default) ---------------- */
+/* ---------------- Hire or not hire (after the company has opened the chat) ---------------- */
+
+/** What the client pays to hire (set by the admin; 0 = no charge). */
+clientRouter.get('/hire/:developerId', async (req, res) => {
+  const qte = await hireQuote(req.user!.id, String(req.params.developerId));
+  res.json({ amountPaise: qte.amountPaise, totalPaise: qte.totalPaise, gstPercent: qte.gstPercent });
+});
 
 clientRouter.post('/hire/:developerId/order', async (req, res) => {
-  const b = await getBilling();
-  if (!b.clientHireChargeEnabled) throw forbidden('Hiring is arranged directly with the company. There is no charge for clients.');
-  const d = await one(`SELECT id FROM developers WHERE id=$1 AND status='listed'`, [req.params.developerId]);
+  const developerId = String(req.params.developerId);
+  const d = await one(`SELECT id FROM developers WHERE id=$1 AND status='listed'`, [developerId]);
   if (!d) throw notFound('This developer is not available.');
+  const qte = await hireQuote(req.user!.id, developerId);
+  if (qte.totalPaise <= 0) {
+    await completeHire(req.user!.id, developerId);
+    return res.json({ ok: true, hired: true });
+  }
   const u = await one('SELECT name, email FROM users WHERE id=$1', [req.user!.id]);
-  const o = await createClientHireOrder(req.user!.id, d.id);
+  const o = await createClientHireOrder(req.user!.id, developerId, qte.request.id);
   res.status(201).json({
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
     checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email },
   });
+});
+
+clientRouter.post('/hire/:developerId/not-hiring', async (req, res) => {
+  const b = z.object({ note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
+  await clientNotHiring(req.user!.id, String(req.params.developerId), b.note ? maskContactDetails(b.note) : undefined);
+  res.json({ ok: true });
 });
 
 /* ---------------- Screening (behind an admin switch; the button is hidden while it is OFF) ---------------- */

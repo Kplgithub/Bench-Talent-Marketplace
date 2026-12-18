@@ -13,7 +13,7 @@ export default async function CompanyLayout({ children }: { children: React.Reac
   const nav = [
     { href: '/company', label: 'Overview', exact: true },
     { href: '/company/developers', label: 'Developers', count: me.developers.listed },
-    { href: '/company/requests', label: 'Requests', count: me.pendingRequests },
+    { href: '/company/requests', label: 'Shortlisted', count: me.pendingRequests },
     { href: '/company/inbox', label: 'Inbox', count: me.unreadThreads + me.openOffers },
     { href: '/company/requirements', label: 'Requirements', count: me.matchingRequirements },
     { href: '/company/analytics', label: 'Analytics' },

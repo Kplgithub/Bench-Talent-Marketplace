@@ -24,7 +24,7 @@ export function ReviewForm({ companyId, companyName }: { companyId: string; comp
     setBusy(true); setMsg(null);
     try {
       await post('/api/client/reviews', { companyId, rating, title: title || undefined, body });
-      setMsg({ ok: true, text: 'Thanks. Your review will appear once our team has checked it.' });
+      setMsg({ ok: true, text: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
       setState({ canReview: false, alreadyReviewed: true });
     } catch (err) { setMsg({ ok: false, text: errorMessage(err) }); } finally { setBusy(false); }
   }

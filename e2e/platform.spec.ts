@@ -84,9 +84,9 @@ test.describe.serial('blog, hiring and platform features', () => {
     for (const d of all) if (d.rates?.monthlyPaise) expect(d.rates.monthlyPaise).toBeLessThanOrEqual(10000000);
   });
 
-  test('client sends an offer, company accepts, developer becomes hired', async ({ page, browser }) => {
+  test('client sends an offer, company accepts, client then completes the hire from the chat', async ({ page, browser }) => {
     await login(page, 'client', '/client/chats');
-    await page.locator('.thread-list a').first().click();
+    await page.locator('.thread-list a', { hasText: 'Rohit Verma' }).first().click();
     await page.getByRole('button', { name: 'Send offer' }).click();
     const start = new Date(Date.now() + 7 * 86400_000);
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -100,13 +100,14 @@ test.describe.serial('blog, hiring and platform features', () => {
     const ctx = await browser.newContext();
     const cp = await ctx.newPage();
     await login(cp, 'company', '/company/inbox');
-    await cp.locator('.thread-list a').first().click();
+    await cp.locator('.thread-list a', { hasText: 'Rohit Verma' }).first().click();
     await expect(cp.locator('.offer-card').last()).toContainText('Waiting for reply');
     await cp.getByRole('button', { name: 'Accept offer' }).click();
     await expect(cp.locator('.offer-card').last()).toContainText('Accepted');
     await ctx.close();
     await page.reload();
     await expect(page.locator('.offer-card').last()).toContainText('Accepted');
+    await expect(page.locator('.offer-card').last()).toContainText(/press hire/i);
   });
 
   test('client posts a requirement and company sends a proposal', async ({ page, browser }) => {

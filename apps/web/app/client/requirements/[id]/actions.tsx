@@ -21,7 +21,11 @@ export function ProposalActions({ id, status, threadId, developerId, listed }: {
   }
   async function chat() {
     setBusy('chat'); setErr(null);
-    try { const r = await post<{ threadId: string }>(`/api/client/proposals/${id}/chat`); router.push(`/client/chats/${r.threadId}`); } catch (e) { setErr(errorMessage(e)); setBusy(null); }
+    try {
+      const r = await post<{ threadId: string | null; shortlisted?: boolean }>(`/api/client/proposals/${id}/chat`);
+      if (r.threadId) router.push(`/client/chats/${r.threadId}`);
+      else { setErr('Shortlisted. The chat opens as soon as the company accepts.'); setBusy(null); router.refresh(); }
+    } catch (e) { setErr(errorMessage(e)); setBusy(null); }
   }
   return (
     <div className="actions" style={{ marginTop: 12 }}>

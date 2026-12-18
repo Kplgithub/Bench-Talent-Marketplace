@@ -5,8 +5,9 @@ export interface BillingSettings {
   refundPercent: number;          // refunded when a developer is not hired within the month
   listingDays: number;            // length of one slot
   maxSlotsPerPurchase: number;
-  clientHireChargeEnabled: boolean; // feature flag, OFF by default
+  clientHireChargeEnabled: boolean; // client pays at hire time; amount 0 = hire without a charge
   clientHireChargePaise: number;
+  unlockPricePaise?: number;        // company pays this to open the chat with a client who shortlisted its developer (held)
   currency: 'INR';
   gstPercent: number;
   featuredPricePaise: number;      // price of a featured listing (whole company moves up in search)
@@ -31,8 +32,9 @@ export const DEFAULT_BILLING: BillingSettings = {
   refundPercent: 50,
   listingDays: 30,
   maxSlotsPerPurchase: 100,
-  clientHireChargeEnabled: false,
-  clientHireChargePaise: 0,
+  clientHireChargeEnabled: true,
+  clientHireChargePaise: 499900,
+  unlockPricePaise: 99900,
   currency: 'INR',
   gstPercent: 0,
   featuredPricePaise: 499900,
