@@ -20,7 +20,8 @@ import { refreshSearchVector, devForOwner } from '../services/developers';
 import { executeRefund, processDueSlots } from '../services/billing';
 import { shapeMessage } from '../services/chat';
 import { blogAdminRouter } from './blog-admin';
-import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
+import { deleteFile, getFile, MIME, newKey, putFile, sendVideo, sniff } from '../lib/storage';
+import { adminReplacements } from '../services/guarantee';
 import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
 import { rangeFromQuery, toCsv } from '../services/blog';
 import { notifyCompany } from '../services/notifications';
@@ -54,6 +55,8 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COALESCE(SUM(-amount_paise),0) FROM ledger_entries WHERE kind='refund') AS refunded_paise,
             (SELECT COUNT(*) FROM refunds WHERE status='failed') AS failed_refunds,
             (SELECT COUNT(*) FROM companies WHERE verification_status='submitted') AS pending_verifications,
+            (SELECT COUNT(*) FROM developers WHERE verify_status='submitted' AND status<>'removed') AS pending_dev_verifications,
+            (SELECT COUNT(*) FROM replacement_requests WHERE status='open') AS open_replacements,
             (SELECT COUNT(*) FROM screenings WHERE status='paid') AS pending_screenings,
             (SELECT COUNT(*) FROM blog_posts WHERE status='published') AS blog_posts,
             (SELECT COUNT(*) FROM blog_views WHERE created_at > now() - interval '7 days') AS blog_views_7d,
@@ -234,10 +237,63 @@ adminRouter.post('/companies/:id/featured', requireAdmin('companies'), async (re
 });
 
 adminRouter.post('/developers/:id/verified', requireAdmin('developers'), async (req, res) => {
-  const { verified } = z.object({ verified: z.boolean() }).parse(req.body);
-  const d = await one('UPDATE developers SET verified=$2, updated_at=now() WHERE id=$1 RETURNING id', [req.params.id, verified]);
+  const { verified, note } = z.object({ verified: z.boolean(), note: z.string().trim().max(500).optional() }).parse(req.body);
+  if (!verified && note !== undefined && note.length < 3) throw badRequest('Tell the company briefly why it was not accepted.');
+  const d = await one(
+    `UPDATE developers SET verified=$2,
+            verify_status = CASE WHEN $2 THEN 'verified' WHEN verify_status='submitted' THEN 'rejected' ELSE 'none' END,
+            verified_at = CASE WHEN $2 THEN now() ELSE NULL END,
+            verify_admin_note = CASE WHEN $2 THEN NULL ELSE $3 END, updated_at=now()
+      WHERE id=$1 RETURNING id, name, company_id, verify_status`,
+    [req.params.id, verified, note ?? null],
+  );
   if (!d) throw notFound();
+  const owner = await one('SELECT u.name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [d.company_id]);
+  if (owner && verified) sendLater('developer_verified', owner.email, { name: owner.name, developerName: d.name });
+  if (owner && d.verify_status === 'rejected') sendLater('developer_verification_rejected', owner.email, { name: owner.name, developerName: d.name, reason: note || 'The ID or skill test could not be checked.', developerUrl: `${config.publicSiteUrl}/company/developers/${d.id}` });
   res.json({ ok: true });
+});
+
+/** Developers sent for the Verified badge (ID + skill test), waiting first. */
+adminRouter.get('/developer-verifications', requireAdmin('developers'), async (_req, res) => {
+  const rows = await q(
+    `SELECT d.*, c.name AS company_name FROM developers d JOIN companies c ON c.id=d.company_id
+      WHERE (d.verify_status IN ('submitted','rejected','verified') OR d.verified) AND d.status<>'removed'
+      ORDER BY (d.verify_status='submitted') DESC, d.verify_submitted_at DESC NULLS LAST LIMIT 300`,
+  );
+  res.json({
+    developers: rows.map((d) => ({
+      id: d.id, name: d.name, roleTitle: d.role_title, companyId: d.company_id, companyName: d.company_name,
+      status: d.verified ? 'verified' : d.verify_status === 'verified' ? 'none' : d.verify_status, idName: d.verify_id_name, hasId: !!d.verify_id_key, note: d.verify_note, adminNote: d.verify_admin_note,
+      submittedAt: d.verify_submitted_at, verifiedAt: d.verified_at,
+      skillTest: d.skill_test_url ? { url: d.skill_test_url, note: d.skill_test_note } : null,
+      introVideo: d.intro_video_url ? { kind: 'link', url: d.intro_video_url } : d.intro_video_key ? { kind: 'file', url: `/api/admin/developers/${d.id}/intro-video` } : null,
+    })),
+  });
+});
+
+/** The developer's ID document. Admins only; never shown to clients. */
+adminRouter.get('/developers/:id/verification-id', requireAdmin('developers'), async (req, res) => {
+  const d = await one('SELECT verify_id_key, name FROM developers WHERE id=$1', [req.params.id]);
+  if (!d?.verify_id_key) throw notFound('No ID uploaded.');
+  const f = await getFile(d.verify_id_key);
+  const ext = d.verify_id_key.slice(d.verify_id_key.lastIndexOf('.'));
+  res.setHeader('content-type', MIME[ext] ?? 'application/octet-stream');
+  res.setHeader('content-disposition', `inline; filename="${String(d.name).replace(/[^\w .-]/g, '_')}-id${ext}"`);
+  res.setHeader('cache-control', 'private, no-store');
+  res.send(f.body);
+});
+
+adminRouter.get('/developers/:id/intro-video', requireAdmin('developers'), async (req, res) => {
+  const d = await one('SELECT intro_video_key FROM developers WHERE id=$1', [req.params.id]);
+  if (!d?.intro_video_key) throw notFound('No video uploaded.');
+  const f = await getFile(d.intro_video_key);
+  sendVideo(req, res, f.body, d.intro_video_key.slice(d.intro_video_key.lastIndexOf('.')));
+});
+
+/** 48-hour replacement guarantee claims. */
+adminRouter.get('/replacements', requireAdmin('clients'), async (_req, res) => {
+  res.json({ claims: await adminReplacements() });
 });
 
 /* ---------------- Outside review sites ---------------- */
@@ -297,7 +353,7 @@ adminRouter.get('/developers/:id', requireAdmin('developers'), async (req, res) 
     q(`SELECT r.id, r.status, r.created_at, r.decided_at, u.name AS client_name FROM detail_requests r JOIN users u ON u.id=r.client_user_id WHERE r.developer_id=$1 ORDER BY r.created_at DESC LIMIT 20`, [id]),
   ]);
   res.json({
-    developer: { ...devForOwner(d), companyId: d.company_id, companyName: d.company_name, companySlug: d.company_slug, companyStatus: d.company_status, engagement: d.engagement },
+    developer: { ...devForOwner(d), introVideo: d.intro_video_url ? { kind: 'link', url: d.intro_video_url } : d.intro_video_key ? { kind: 'file', url: `/api/admin/developers/${d.id}/intro-video` } : null, companyId: d.company_id, companyName: d.company_name, companySlug: d.company_slug, companyStatus: d.company_status, engagement: d.engagement },
     stats: { chats: Number(stats?.chats ?? 0), shortlisted: Number(stats?.shortlisted ?? 0), detailRequests: Number(stats?.detail_requests ?? 0), offers: Number(stats?.offers ?? 0) },
     chats: chats.map((t) => ({ id: t.id, status: t.status, reported: t.reported, createdAt: t.created_at, lastMessageAt: t.last_message_at, messages: Number(t.client_messages ?? 0) + Number(t.company_messages ?? 0), clientName: t.client_name })),
     detailRequests: requests.map((r) => ({ id: r.id, status: r.status, createdAt: r.created_at, decidedAt: r.decided_at, clientName: r.client_name })),

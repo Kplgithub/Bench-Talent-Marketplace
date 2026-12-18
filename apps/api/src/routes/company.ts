@@ -9,7 +9,8 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
 import { one, q, tx } from '../lib/db';
 import { badRequest, forbidden, notFound } from '../lib/errors';
-import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
+import { deleteFile, getFile, MIME, newKey, putFile, sendVideo, sniff, sniffVideo } from '../lib/storage';
+import { companyReplacements, offerReplacement } from '../services/guarantee';
 import { sendLater } from '../lib/email';
 import { peid } from '../services/peid';
 import { allSkills, invalidateSkills, resolveSkill } from '../services/skills';
@@ -52,6 +53,9 @@ companyRouter.use((req, _res, next) => {
 });
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+/** Intro videos are bigger than documents: up to 50 MB. */
+export const VIDEO_MAX_MB = 50;
+const videoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: VIDEO_MAX_MB * 1024 * 1024 } });
 
 /* ---------------- Profile ---------------- */
 
@@ -652,6 +656,93 @@ companyRouter.post('/reviews/:id/request-removal', async (req, res) => {
   if (r.removal_requested_at) throw badRequest('You have already asked our team to check this review.');
   await q('UPDATE reviews SET removal_requested_at=now(), removal_reason=$2 WHERE id=$1', [r.id, b.reason]);
   res.json({ ok: true });
+});
+
+/* ---------------- Developer Verified badge: ID + skill test, checked by the admin ---------------- */
+
+companyRouter.post('/developers/:id/verification', upload.single('file'), async (req, res) => {
+  const id = companyIdOf(req);
+  const d = await one('SELECT * FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d || d.status === 'removed') throw notFound('Developer not found.');
+  if (d.verify_status === 'verified') throw badRequest('This developer is already verified.');
+  if (!d.skill_test_url) throw badRequest('Add a skill test link to the profile first (HackerRank, Codility or similar), then send for verification.');
+  if (!req.file && !d.verify_id_key) throw badRequest('Attach a government photo ID of the developer (PDF or image).');
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  let key = d.verify_id_key as string | null;
+  let name = d.verify_id_name as string | null;
+  if (req.file) {
+    const ext = sniff(req.file.buffer);
+    if (!ext || !['.pdf', '.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload the ID as a PDF, PNG, JPG or WebP file.');
+    key = newKey(`dev-id/${id}/${d.id}`, ext);
+    await putFile(key, req.file.buffer, MIME[ext]);
+    if (d.verify_id_key) await deleteFile(d.verify_id_key);
+    name = req.file.originalname.slice(0, 120);
+  }
+  await q(
+    `UPDATE developers SET verify_id_key=$2, verify_id_name=$3, verify_note=$4, verify_status='submitted', verify_submitted_at=now(), verify_admin_note=NULL, updated_at=now() WHERE id=$1`,
+    [d.id, key, name, note || null],
+  );
+  const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
+  res.json({ developer: devForOwner(row) });
+});
+
+/* ---------------- Developer intro video: a link, or an uploaded MP4/WebM ---------------- */
+
+const VIDEO_LINK = /^https:\/\/[^\s]+$/i;
+
+companyRouter.put('/developers/:id/intro-video', async (req, res) => {
+  const id = companyIdOf(req);
+  const { url } = z.object({ url: z.string().trim().max(500) }).parse(req.body);
+  if (!VIDEO_LINK.test(url)) throw badRequest('The video link must start with https://');
+  const d = await one('SELECT id, intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d) throw notFound('Developer not found.');
+  if (d.intro_video_key) await deleteFile(d.intro_video_key);
+  await q('UPDATE developers SET intro_video_url=$2, intro_video_key=NULL, updated_at=now() WHERE id=$1', [d.id, url]);
+  const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
+  res.json({ developer: devForOwner(row) });
+});
+
+companyRouter.post('/developers/:id/intro-video', videoUpload.single('file'), async (req, res) => {
+  const id = companyIdOf(req);
+  if (!req.file) throw badRequest(`Choose an MP4 or WebM video of up to ${VIDEO_MAX_MB} MB.`);
+  const ext = sniffVideo(req.file.buffer);
+  if (!ext) throw badRequest('Upload the video as an MP4 or WebM file.');
+  const d = await one('SELECT id, intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d) throw notFound('Developer not found.');
+  const key = newKey(`intro-video/${id}/${d.id}`, ext);
+  await putFile(key, req.file.buffer, MIME[ext]);
+  if (d.intro_video_key) await deleteFile(d.intro_video_key);
+  await q('UPDATE developers SET intro_video_key=$2, intro_video_url=NULL, updated_at=now() WHERE id=$1', [d.id, key]);
+  const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
+  res.json({ developer: devForOwner(row) });
+});
+
+companyRouter.delete('/developers/:id/intro-video', async (req, res) => {
+  const id = companyIdOf(req);
+  const d = await one('SELECT id, intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d) throw notFound('Developer not found.');
+  if (d.intro_video_key) await deleteFile(d.intro_video_key);
+  await q('UPDATE developers SET intro_video_key=NULL, intro_video_url=NULL, updated_at=now() WHERE id=$1', [d.id]);
+  res.json({ ok: true });
+});
+
+companyRouter.get('/developers/:id/intro-video', async (req, res) => {
+  const id = companyIdOf(req);
+  const d = await one('SELECT intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d?.intro_video_key) throw notFound('No video uploaded.');
+  const f = await getFile(d.intro_video_key);
+  sendVideo(req, res, f.body, path.extname(d.intro_video_key));
+});
+
+/* ---------------- 48-hour replacement guarantee ---------------- */
+
+companyRouter.get('/replacements', async (req, res) => {
+  res.json(await companyReplacements(companyIdOf(req)));
+});
+
+companyRouter.post('/replacements/:id/offer', async (req, res) => {
+  const { developerId } = z.object({ developerId: z.string().uuid('Pick a developer') }).parse(req.body);
+  res.json(await offerReplacement(companyIdOf(req), String(req.params.id), developerId));
 });
 
 /* ---------------- Verification documents ---------------- */

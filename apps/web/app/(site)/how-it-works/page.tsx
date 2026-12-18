@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { breadcrumbLd } from '@/lib/schema';
 import Link from 'next/link';
+import { GuaranteeSection } from '@/components/guarantee';
 import { pageMetadata } from '@/lib/seo';
 import { Icon, JsonLd } from '@/components/ui';
 import { Photo } from './photo';
@@ -228,6 +229,17 @@ export default function HowItWorksPage() {
             <div className="hiw-pay-card"><span className="hiw-pay-icon"><Icon name="card" size={22} /></span><h3>Pay when you approve</h3><p>Approving a client request uses one slot: one developer for one month.</p></div>
             <div className="hiw-pay-card highlight"><span className="hiw-pay-icon"><Icon name="shield" size={22} /></span><h3>50% back if not hired</h3><p>If the developer is not hired by the end of that month, half the slot amount comes back automatically.</p></div>
           </div>
+        </div>
+      </section>
+
+      {/* 8b. 48-hour replacement guarantee */}
+      <section className="section alt">
+        <div className="container">
+          <div className="hiw-head">
+            <span className="hiw-eyebrow">Guarantee</span>
+            <h2>A replacement within 48 hours if a hire does not work out</h2>
+          </div>
+          <GuaranteeSection />
         </div>
       </section>
 

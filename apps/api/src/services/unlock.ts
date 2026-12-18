@@ -8,6 +8,7 @@ import { sendLater, type Attachment } from '../lib/email';
 import { razorpay } from './razorpay';
 import { recordEvent } from './events';
 import { notifyCompany, notifyUser } from './notifications';
+import { hireWaiver, useWaiver } from './guarantee';
 
 /**
  * Shortlist payment ("unlock").
@@ -115,15 +116,17 @@ export async function clientNotHiring(clientUserId: string, developerId: string,
 export async function hireQuote(clientUserId: string, developerId: string) {
   const r = await unlockedRequest(clientUserId, developerId);
   const b = await getBilling();
-  const amount = b.clientHireChargeEnabled ? Math.max(0, b.clientHireChargePaise) : 0;
-  return { request: r, amountPaise: amount, totalPaise: amount + Math.round((amount * b.gstPercent) / 100), gstPercent: b.gstPercent };
+  // Replacement guarantee: hiring a replacement (or hiring after an unanswered claim) has no hiring fee.
+  const waiver = await hireWaiver(clientUserId, r);
+  const amount = waiver ? 0 : b.clientHireChargeEnabled ? Math.max(0, b.clientHireChargePaise) : 0;
+  return { request: r, amountPaise: amount, totalPaise: amount + Math.round((amount * b.gstPercent) / 100), gstPercent: b.gstPercent, waiver };
 }
 
 /**
  * The hire. Called after the client's hire payment (or straight away when the admin set no charge).
  * Marks the developer hired, keeps this company's held amount, and refunds every other held amount for the developer.
  */
-export async function completeHire(clientUserId: string, developerId: string) {
+export async function completeHire(clientUserId: string, developerId: string, waiver?: { kind: 'replacement' | 'credit'; claimId: string } | null) {
   const done = await tx(async (c) => {
     const r = (await c.query(`SELECT * FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 FOR UPDATE`, [clientUserId, developerId])).rows[0];
     if (!r || r.status !== 'approved' || r.outcome) return null;
@@ -132,6 +135,7 @@ export async function completeHire(clientUserId: string, developerId: string) {
       [r.id],
     );
     await c.query(`UPDATE developers SET status='hired', hired_at=now(), updated_at=now() WHERE id=$1`, [developerId]);
+    if (waiver) await useWaiver(c, waiver);
     await c.query(`UPDATE slots SET status='closed', outcome='hired', closed_at=now() WHERE developer_id=$1 AND status='active'`, [developerId]);
     await c.query(`UPDATE client_hires SET status='paid' WHERE client_user_id=$1 AND developer_id=$2 AND order_id IS NULL`, [clientUserId, developerId]);
     const others = (await c.query(`SELECT id FROM detail_requests WHERE developer_id=$1 AND id<>$2 AND outcome IS NULL AND status='approved'`, [developerId, r.id])).rows;

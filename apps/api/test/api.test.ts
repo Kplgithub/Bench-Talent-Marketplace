@@ -1057,3 +1057,148 @@ test('Google sign-in: existing accounts log in, new people finish the sign-up fo
     delete process.env.GOOGLE_CLIENT_SECRET;
   }
 });
+
+test('48-hour replacement guarantee: client asks after a hire, company offers a replacement, the replacement hire has no fee', async () => {
+  // Any listed Orbit developer this client has not shortlisted yet (earlier tests hire some of them).
+  const pick = await one(`SELECT d.name FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='ravi@orbit.example.com' AND d.status='listed'
+                            AND NOT EXISTS (SELECT 1 FROM shortlists s JOIN users u ON u.id=s.client_user_id WHERE s.developer_id=d.id AND u.email='fatima@client.example.com') ORDER BY d.name LIMIT 1`);
+  assert.ok(pick, 'a free Orbit developer');
+  const a = await shortlistAndUnlock('fatima@client.example.com', 'ravi@orbit.example.com', pick!.name);
+  // Not hired yet: no claim possible.
+  assert.equal((await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) })).status, 403);
+  const o = await call(`/api/client/hire/${a.devId}/order`, { cookie: a.client, method: 'POST' });
+  await pay(a.client, o.body.order);
+  const claim = await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'not_a_fit', note: 'Need stronger React' }) });
+  assert.equal(claim.status, 201);
+  assert.equal(claim.body.claim.status, 'open');
+  const hours = (new Date(claim.body.claim.deadline).getTime() - Date.now()) / 3600000;
+  assert.ok(hours > 47.9 && hours <= 48, 'company gets 48 hours');
+  assert.equal((await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) })).status, 400, 'one claim per hire');
+  for (let i = 0; i < 20 && !(await one(`SELECT 1 FROM email_log WHERE template_key='replacement_requested'`)); i++) await new Promise((r) => setTimeout(r, 100));
+  const mail = await one(`SELECT subject FROM email_log WHERE template_key='replacement_requested' ORDER BY created_at DESC LIMIT 1`);
+  assert.ok(mail!.subject.includes(pick!.name));
+
+  const list = await call('/api/company/replacements', { cookie: a.company });
+  assert.equal(list.status, 200);
+  const c = list.body.claims.find((x: any) => x.developerId === a.devId);
+  assert.ok(c);
+  // A developer this client has not shortlisted yet, so the chat must open without any payment.
+  const sneha = await one(
+    `SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='ravi@orbit.example.com' AND d.status='listed' AND d.id<>$1
+       AND NOT EXISTS (SELECT 1 FROM detail_requests r JOIN users u ON u.id=r.client_user_id WHERE r.developer_id=d.id AND u.email='fatima@client.example.com') LIMIT 1`,
+    [a.devId],
+  );
+  assert.ok(sneha, 'a free Orbit developer for the replacement');
+  assert.equal((await call(`/api/company/replacements/${c.id}/offer`, { cookie: a.company, method: 'POST', body: JSON.stringify({ developerId: a.devId }) })).status, 400, 'not the same developer');
+  const off = await call(`/api/company/replacements/${c.id}/offer`, { cookie: a.company, method: 'POST', body: JSON.stringify({ developerId: sneha!.id }) });
+  assert.equal(off.status, 200);
+  assert.ok(off.body.threadId);
+  const dr = await one(`SELECT r.status, r.hold_status, r.replacement_id FROM detail_requests r JOIN users u ON u.id=r.client_user_id WHERE u.email='fatima@client.example.com' AND r.developer_id=$1`, [sneha!.id]);
+  assert.deepEqual([dr!.status, dr!.hold_status, dr!.replacement_id], ['approved', 'none', c.id], 'chat opens with no payment for the company');
+  const quote = await call(`/api/client/hire/${sneha!.id}`, { cookie: a.client });
+  assert.deepEqual([quote.body.totalPaise, quote.body.waived], [0, 'replacement']);
+  const hire = await call(`/api/client/hire/${sneha!.id}/order`, { cookie: a.client, method: 'POST' });
+  assert.equal(hire.body.hired, true);
+  assert.equal((await one(`SELECT status FROM replacement_requests WHERE id=$1`, [c.id]))!.status, 'hired');
+  // The next hire is charged again.
+  const thread = await call(`/api/chat/threads/${off.body.threadId}`, { cookie: a.client });
+  assert.equal(thread.body.thread.deal.outcome, 'hired');
+});
+
+test('replacement guarantee: no offer within 48 hours means the next hire anywhere has no hiring fee', async () => {
+  const a = await shortlistAndUnlock('rahul@client.example.com', 'amit@kestrel.example.com', 'Vikram Singh');
+  const o = await call(`/api/client/hire/${a.devId}/order`, { cookie: a.client, method: 'POST' });
+  await pay(a.client, o.body.order);
+  const claim = await call(`/api/client/replacement/${a.devId}`, { cookie: a.client, method: 'POST', body: JSON.stringify({ reason: 'left' }) });
+  assert.equal(claim.status, 201);
+  // Any listed developer at another company that this client has not shortlisted yet.
+  const other = await one(`SELECT d.name, c.work_email FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email IN ('ravi@orbit.example.com','priya@nimbus.example.com') AND d.status='listed'
+                             AND NOT EXISTS (SELECT 1 FROM shortlists s JOIN users u ON u.id=s.client_user_id WHERE s.developer_id=d.id AND u.email='rahul@client.example.com') ORDER BY d.name LIMIT 1`);
+  assert.ok(other, 'a free developer at another company');
+  const b = await shortlistAndUnlock('rahul@client.example.com', other!.work_email, other!.name);
+  assert.ok((await call(`/api/client/hire/${b.devId}`, { cookie: b.client })).body.totalPaise > 0, 'still charged while the company has time');
+  await q(`UPDATE replacement_requests SET created_at = now() - interval '49 hours' WHERE id=$1`, [claim.body.claim.id]);
+  const list = await call('/api/company/replacements', { cookie: a.company });
+  const c = list.body.claims.find((x: any) => x.id === claim.body.claim.id);
+  assert.equal(c.status, 'expired');
+  const meera = await one(`SELECT id FROM developers WHERE name='Meera Joshi'`);
+  assert.equal((await call(`/api/company/replacements/${c.id}/offer`, { cookie: a.company, method: 'POST', body: JSON.stringify({ developerId: meera!.id }) })).status, 400, 'too late to offer');
+  const quote = await call(`/api/client/hire/${b.devId}`, { cookie: b.client });
+  assert.deepEqual([quote.body.totalPaise, quote.body.waived], [0, 'credit']);
+  assert.equal((await call(`/api/client/hire/${b.devId}/order`, { cookie: b.client, method: 'POST' })).body.hired, true);
+  assert.equal((await one(`SELECT status FROM replacement_requests WHERE id=$1`, [c.id]))!.status, 'credit_used');
+  // The held amount for the hire is kept as usual: refund rules do not change.
+  assert.equal((await one(`SELECT hold_status FROM detail_requests WHERE id=$1`, [b.requestId]))!.hold_status, 'captured');
+});
+
+test('developer Verified badge: company sends ID + skill test, admin approves or rejects, search can filter verified', async () => {
+  const company = await login('ravi@orbit.example.com');
+  const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.name='Orbit Tech Labs' AND d.status='listed' ORDER BY d.name LIMIT 1`);
+  await q(`UPDATE developers SET verified=false, verify_status='none', skill_test_url=NULL WHERE id=$1`, [dev!.id]);
+  const pdf = new Blob([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF')], { type: 'application/pdf' });
+  const send = async () => {
+    const form = new FormData(); form.append('file', pdf, 'aadhaar.pdf'); form.append('note', 'Masked number');
+    const res = await fetch(`${base}/api/company/developers/${dev!.id}/verification`, { method: 'POST', body: form, headers: { cookie: company } });
+    return { status: res.status, body: await res.json() };
+  };
+  assert.equal((await send()).status, 400, 'skill test needed first');
+  await q(`UPDATE developers SET skill_test_url='https://www.hackerrank.com/certificates/abc' WHERE id=$1`, [dev!.id]);
+  const s = await send();
+  assert.equal(s.status, 200);
+  assert.equal(s.body.developer.verification.status, 'submitted');
+  assert.equal(s.body.developer.verified, false);
+
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const list = await call('/api/admin/developer-verifications', { cookie: admin });
+  assert.ok(list.body.developers.some((x: any) => x.id === dev!.id && x.status === 'submitted' && x.hasId));
+  const idRes = await fetch(`${base}/api/admin/developers/${dev!.id}/verification-id`, { headers: { cookie: admin } });
+  assert.equal(idRes.status, 200);
+  // Clients never get the ID.
+  const client = await login('rahul@client.example.com');
+  assert.ok([401, 403].includes((await call(`/api/admin/developers/${dev!.id}/verification-id`, { cookie: client })).status));
+  const prof = await call(`/api/client/developers/${dev!.id}`, { cookie: client });
+  assert.equal(JSON.stringify(prof.body).includes('aadhaar'), false);
+
+  assert.equal((await call(`/api/admin/developers/${dev!.id}/verified`, { cookie: admin, method: 'POST', body: JSON.stringify({ verified: false, note: 'Name on ID does not match' }) })).status, 200);
+  assert.equal((await one(`SELECT verify_status FROM developers WHERE id=$1`, [dev!.id]))!.verify_status, 'rejected');
+  for (let i = 0; i < 20 && !(await one(`SELECT 1 FROM email_log WHERE template_key='developer_verification_rejected'`)); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE template_key='developer_verification_rejected'`));
+  assert.equal((await send()).status, 200);
+  assert.equal((await call(`/api/admin/developers/${dev!.id}/verified`, { cookie: admin, method: 'POST', body: JSON.stringify({ verified: true }) })).status, 200);
+  assert.ok(await one(`SELECT 1 FROM developers WHERE id=$1 AND verified AND verify_status='verified'`, [dev!.id]));
+
+  const all = await call('/api/public/search?q=developer&limit=50');
+  const only = await call('/api/public/search?q=developer&limit=50&verified=1');
+  assert.ok(only.body.all.length > 0 && only.body.all.length <= all.body.all.length);
+  assert.ok(only.body.all.every((d: any) => d.verified));
+  assert.ok(only.body.all.some((d: any) => d.id === dev!.id));
+});
+
+test('intro video: link or MP4 upload; signed-in clients can watch it, visitors only see that one exists', async () => {
+  const company = await login('ravi@orbit.example.com');
+  const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.name='Orbit Tech Labs' AND d.status='listed' ORDER BY d.name LIMIT 1`);
+  assert.equal((await call(`/api/company/developers/${dev!.id}/intro-video`, { cookie: company, method: 'PUT', body: JSON.stringify({ url: 'http://youtu.be/x' }) })).status, 400);
+  const link = await call(`/api/company/developers/${dev!.id}/intro-video`, { cookie: company, method: 'PUT', body: JSON.stringify({ url: 'https://youtu.be/abc123' }) });
+  assert.equal(link.body.developer.introVideo.kind, 'link');
+  // A tiny MP4 header is enough for the type check.
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(200, 1)]);
+  const form = new FormData(); form.append('file', new Blob([mp4], { type: 'video/mp4' }), 'intro.mp4');
+  const up = await fetch(`${base}/api/company/developers/${dev!.id}/intro-video`, { method: 'POST', body: form, headers: { cookie: company } });
+  assert.equal(up.status, 200);
+  const bad = new FormData(); bad.append('file', new Blob([Buffer.from('not a video at all')]), 'x.mp4');
+  assert.equal((await fetch(`${base}/api/company/developers/${dev!.id}/intro-video`, { method: 'POST', body: bad, headers: { cookie: company } })).status, 400);
+
+  const anon = await call(`/api/client/developers/${dev!.id}`);
+  assert.equal(anon.body.developer.hasIntroVideo, true);
+  assert.equal(anon.body.developer.introVideo, undefined);
+  assert.equal((await fetch(`${base}/api/client/developers/${dev!.id}/intro-video`)).status, 403);
+  const client = await login('rahul@client.example.com');
+  const prof = await call(`/api/client/developers/${dev!.id}`, { cookie: client });
+  assert.equal(prof.body.developer.introVideo.kind, 'file');
+  const v = await fetch(`${base}${prof.body.developer.introVideo.url}`, { headers: { cookie: client, range: 'bytes=0-9' } });
+  assert.equal(v.status, 206);
+  assert.equal(v.headers.get('content-type'), 'video/mp4');
+  assert.equal((await v.arrayBuffer()).byteLength, 10);
+  assert.equal((await call(`/api/company/developers/${dev!.id}/intro-video`, { cookie: company, method: 'DELETE' })).status, 200);
+  assert.equal((await call(`/api/client/developers/${dev!.id}`, { cookie: client })).body.developer.introVideo, null);
+});

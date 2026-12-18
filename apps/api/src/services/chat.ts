@@ -113,8 +113,13 @@ export async function getMessages(user: SessionUser, threadId: string) {
 
 /** Where the shortlist stands: is the developer hired, did the client say no, and what happened to the held amount. */
 async function dealOf(t: any) {
-  const r = await one(`SELECT status, outcome, outcome_at, hold_status, amount_paise FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2`, [t.client_user_id, t.developer_id]);
-  return { unlocked: r?.status === 'approved', outcome: (r?.outcome ?? null) as null | 'hired' | 'not_hired' | 'hired_elsewhere', outcomeAt: r?.outcome_at ?? null, holdStatus: r?.hold_status ?? 'none', heldPaise: r?.amount_paise ?? 0 };
+  const r = await one(`SELECT status, outcome, outcome_at, hold_status, amount_paise, replacement_id FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2`, [t.client_user_id, t.developer_id]);
+  const { guaranteeForDeal } = await import('./guarantee');
+  return {
+    unlocked: r?.status === 'approved', outcome: (r?.outcome ?? null) as null | 'hired' | 'not_hired' | 'hired_elsewhere', outcomeAt: r?.outcome_at ?? null, holdStatus: r?.hold_status ?? 'none', heldPaise: r?.amount_paise ?? 0,
+    replacementOffer: !!r?.replacement_id,
+    guarantee: await guaranteeForDeal(t.client_user_id, t.developer_id),
+  };
 }
 
 export const OFFER_JSON = `json_build_object('id', o.id, 'status', o.status, 'startDate', o.start_date, 'durationMonths', o.duration_months, 'engagement', o.engagement, 'ratePaise', o.rate_paise, 'rateUnit', o.rate_unit, 'note', o.note, 'responseNote', o.response_note, 'createdAt', o.created_at, 'respondedAt', o.responded_at)`;
