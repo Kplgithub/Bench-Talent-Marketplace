@@ -169,7 +169,7 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
           )}
         </div>
 
-        <div className="card">
+        <div className="card" id="fix-skills">
           <h2 style={{ fontSize: '1.2rem' }}>Skills</h2>
           <p className="small muted">Pick from the skill list where possible, with years per skill. Skills in the list are what clients search by.</p>
           {f.skills.map((s, i) => (
@@ -186,7 +186,7 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
 
       <div style={{ display: 'grid', gap: 18 }}>
         {initial && (
-          <div className="card">
+          <div className="card" id="fix-resume">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div><strong>{initial.platformId}</strong> <StatusBadge status={initial.status} />{initial.listing && <div className="tiny muted">Listed until {formatDate(initial.listing.endsAt)}</div>}</div>
               <div className="actions">
@@ -207,7 +207,7 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
           </div>
         )}
 
-        <div className="card">
+        <div className="card" id="fix-education">
           <h2 style={{ fontSize: '1.2rem' }}>Education</h2>
           {f.education.map((e, i) => (
             <div key={i} className="form-row three" style={{ alignItems: 'end', marginBottom: 4 }}>
@@ -219,7 +219,7 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
           <button type="button" className="btn btn-outline btn-sm" onClick={() => list('education', { degree: '', institute: '', year: '' })}>Add education</button>
         </div>
 
-        <div className="card">
+        <div className="card" id="fix-work">
           <h2 style={{ fontSize: '1.2rem' }}>Work experience</h2>
           {f.workExperience.map((w, i) => (
             <div key={i} style={{ borderBottom: '1px solid var(--line)', marginBottom: 10, paddingBottom: 6 }}>
@@ -234,7 +234,7 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
           <button type="button" className="btn btn-outline btn-sm" onClick={() => list('workExperience', { employer: '', role: '', from: '', to: '' })}>Add work experience</button>
         </div>
 
-        <div className="card">
+        <div className="card" id="fix-projects">
           <h2 style={{ fontSize: '1.2rem' }}>Projects</h2>
           {f.projects.map((p, i) => (
             <div key={i} style={{ borderBottom: '1px solid var(--line)', marginBottom: 10, paddingBottom: 6 }}>

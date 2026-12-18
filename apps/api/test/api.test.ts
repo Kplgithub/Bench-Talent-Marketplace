@@ -732,6 +732,16 @@ test('support chat: a visitor and a client write to support, the admin replies, 
   assert.equal((await call('/api/support', { cookie: vc })).body.conversation.status, 'open');
 });
 
+test('a complete profile lifts a developer at most one 5-point band in search order', async () => {
+  const { rankPoints } = await import('../src/services/search');
+  assert.equal(rankPoints(80, 0), 80);
+  assert.equal(rankPoints(80, 100), 83);
+  // 78% match with a full profile ranks with the 80% band; 74% match never passes an 80% match.
+  assert.equal(Math.floor(rankPoints(78, 100) / 5), Math.floor(rankPoints(80, 40) / 5));
+  assert.ok(Math.floor(rankPoints(74, 100) / 5) < Math.floor(rankPoints(80, 0) / 5));
+  assert.equal(rankPoints(80, 150), 83);
+});
+
 /* ---------------- Post a requirement without an account, and alerts ---------------- */
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
