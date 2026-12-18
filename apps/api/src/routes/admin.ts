@@ -22,8 +22,9 @@ import { shapeMessage } from '../services/chat';
 import { blogAdminRouter } from './blog-admin';
 import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
 import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
-import { toCsv } from '../services/blog';
+import { rangeFromQuery, toCsv } from '../services/blog';
 import { notifyCompany } from '../services/notifications';
+import { siteAnalytics } from '../services/site-analytics';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin());
@@ -686,6 +687,27 @@ adminRouter.get('/reports/export.csv', requireAdmin('reports'), async (req, res)
   else csv = toCsv(rupees(r.monthly, ['paidPaise', 'refundedPaise', 'netPaise', 'slotsPaise', 'featuredPaise', 'hirePaise']), ['month', 'paidInr', 'refundedInr', 'netInr', 'slotsInr', 'featuredInr', 'hireInr']);
   res.setHeader('content-type', 'text/csv; charset=utf-8');
   res.setHeader('content-disposition', `attachment; filename="report-${type}-${from.toISOString().slice(0, 10)}-to-${to.toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
+/* ---------------- Leads & demand analytics ---------------- */
+
+adminRouter.get('/analytics', requireAdmin('reports'), async (req, res) => {
+  res.json(await siteAnalytics(rangeFromQuery(req.query)));
+});
+
+adminRouter.get('/analytics/export.csv', requireAdmin('reports'), async (req, res) => {
+  const range = rangeFromQuery(req.query);
+  const a = await siteAnalytics(range);
+  const type = String(req.query.type ?? 'sources');
+  let csv: string;
+  if (type === 'skills') csv = toCsv(a.skills, ['name', 'searches', 'requirements', 'shortlists', 'hires', 'hireRate', 'listed', 'lowSupply']);
+  else if (type === 'cities') csv = toCsv(a.cities, ['city', 'visits', 'clients', 'companies', 'requirements', 'shortlists']);
+  else if (type === 'daily') csv = toCsv(a.daily, ['day', 'visits', 'signups', 'requirements', 'shortlists']);
+  else if (type === 'pages') csv = toCsv(a.landingPages, ['path', 'visits', 'signups']);
+  else csv = toCsv(a.sources, ['source', 'visits', 'clients', 'companies', 'contacts', 'leads', 'signupRate', 'requirements', 'shortlists', 'hires', 'hireRate']);
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="leads-${type}-${range.from.toISOString().slice(0, 10)}-to-${range.to.toISOString().slice(0, 10)}.csv"`);
   res.send(csv);
 });
 
