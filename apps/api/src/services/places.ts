@@ -17,7 +17,7 @@ interface Dev { id: string; company_id: string; skill_ids: number[]; exp_months:
 interface Index { companies: Co[]; devs: Dev[]; byCompany: Map<string, Co> }
 
 let cache: { at: number; data: Index } | null = null;
-const TTL_MS = 60_000;
+const TTL_MS = 10_000;
 
 async function index(): Promise<Index> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
@@ -98,31 +98,87 @@ export async function placeSummary(p: Place) {
   };
 }
 
-/** Counts for one skill in one city. */
-export async function skillCitySummary(skillId: number, city: City) {
+const placeKey = (c: Co) => c.city?.slug ?? (c.state ? `state:${c.state.slug}` : null);
+
+/** Counts for one skill in one city or state. */
+export async function skillPlaceSummary(skillId: number, p: Place) {
   const ix = await index();
-  const cos = ix.companies.filter((c) => c.city?.slug === city.slug);
+  const cos = ix.companies.filter(inPlace(p));
   const ids = new Set(cos.map((c) => c.id));
-  const cityDevs = ix.devs.filter((d) => ids.has(d.company_id));
-  const devs = cityDevs.filter((d) => d.skill_ids?.includes(skillId));
+  const placeDevs = ix.devs.filter((d) => ids.has(d.company_id));
+  const devs = placeDevs.filter((d) => d.skill_ids?.includes(skillId));
   const withSkill = new Set(devs.map((d) => d.company_id));
-  // Same skill in other cities, for links.
+  // Same skill in other cities (city page) or other states (state page), for links.
   const elsewhere = new Map<string, number>();
   for (const d of ix.devs) {
-    const c = ix.byCompany.get(d.company_id)?.city;
-    if (c && c.slug !== city.slug && d.skill_ids?.includes(skillId)) elsewhere.set(c.slug, (elsewhere.get(c.slug) ?? 0) + 1);
+    const co = ix.byCompany.get(d.company_id);
+    const key = p.kind === 'city' ? co?.city?.slug : co?.state?.slug;
+    const own = p.kind === 'city' ? p.city.slug : p.state.slug;
+    if (key && key !== own && d.skill_ids?.includes(skillId)) elsewhere.set(key, (elsewhere.get(key) ?? 0) + 1);
   }
+  const nameOf = (slug: string) => (p.kind === 'city' ? cityBySlug(slug)!.name : stateBySlug(slug)!.name);
+  // On a state page: how the skill's developers spread over the state's cities.
+  const byCity = new Map<string, number>();
+  for (const d of devs) { const c = ix.byCompany.get(d.company_id)?.city; if (c) byCity.set(c.slug, (byCity.get(c.slug) ?? 0) + 1); }
+  const spread = new Set(devs.map((d) => placeKey(ix.byCompany.get(d.company_id)!))).size;
   return {
     companyIds: [...withSkill],
     companies: cos.filter((c) => withSkill.has(c.id)).slice(0, 8).map(publicPlaceCompany),
     companyCount: withSkill.size,
-    cityCompanyCount: cos.length,
+    placeCompanyCount: cos.length,
     developerCount: devs.length,
     medianYears: medianYears(devs),
     levels: levelMix(devs),
-    otherSkills: (await skillCounts(cityDevs)).filter((s) => s.count > 0),
+    spread,
+    cities: [...byCity.entries()].map(([slug, count]) => ({ slug, name: cityBySlug(slug)!.name, count })).sort((a, b) => b.count - a.count),
+    otherSkills: (await skillCounts(placeDevs)).filter((s) => s.count > 0),
+    otherPlaces: [...elsewhere.entries()].map(([slug, count]) => ({ slug, name: nameOf(slug), count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+  };
+}
+
+export const LEVELS = {
+  junior: { label: 'Junior', min: 0, max: 24, years: '0 to 2 years' },
+  'mid-level': { label: 'Mid-level', min: 24, max: 60, years: '2 to 5 years' },
+  senior: { label: 'Senior', min: 60, max: 1200, years: '5+ years' },
+} as const;
+export type LevelSlug = keyof typeof LEVELS;
+const atLevel = (l: LevelSlug) => (d: Dev) => d.exp_months >= LEVELS[l].min && d.exp_months < LEVELS[l].max;
+
+/** Counts for one experience level in one city. */
+export async function levelCitySummary(level: LevelSlug, city: City) {
+  const ix = await index();
+  const cos = ix.companies.filter((c) => c.city?.slug === city.slug);
+  const ids = new Set(cos.map((c) => c.id));
+  const cityDevs = ix.devs.filter((d) => ids.has(d.company_id));
+  const devs = cityDevs.filter(atLevel(level));
+  const withLevel = new Set(devs.map((d) => d.company_id));
+  const elsewhere = new Map<string, number>();
+  for (const d of ix.devs.filter(atLevel(level))) {
+    const c = ix.byCompany.get(d.company_id)?.city;
+    if (c && c.slug !== city.slug) elsewhere.set(c.slug, (elsewhere.get(c.slug) ?? 0) + 1);
+  }
+  return {
+    companyIds: [...withLevel],
+    companies: cos.filter((c) => withLevel.has(c.id)).slice(0, 8).map(publicPlaceCompany),
+    companyCount: withLevel.size,
+    developerCount: devs.length,
+    cityDeveloperCount: cityDevs.length,
+    medianYears: medianYears(devs),
+    levels: levelMix(cityDevs),
+    skills: await skillCounts(devs),
     otherCities: [...elsewhere.entries()].map(([slug, count]) => ({ slug, name: cityBySlug(slug)!.name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
   };
+}
+
+/** Cities with listed developers at a level, for the level page. */
+export async function citiesForLevel(level: LevelSlug) {
+  const ix = await index();
+  const counts = new Map<string, number>();
+  for (const d of ix.devs.filter(atLevel(level))) {
+    const c = ix.byCompany.get(d.company_id)?.city;
+    if (c) counts.set(c.slug, (counts.get(c.slug) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([slug, count]) => ({ slug, name: cityBySlug(slug)!.name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 /** Cities where a skill has listed developers, for the skill page. */
@@ -150,6 +206,8 @@ export async function placeDirectory() {
 
 /** A skill-in-city page is indexed with one developer for skills with full copy, three for the rest. */
 export const skillCityIndexable = (hasLanding: boolean, developers: number) => developers >= (hasLanding ? 1 : 3);
+/** A skill-in-state page must add something over the city page: developers from at least two places in the state. */
+export const skillStateIndexable = (hasLanding: boolean, developers: number, spread: number) => spread >= 2 && skillCityIndexable(hasLanding, developers);
 
 /**
  * Pages worth indexing: a city or state needs at least one approved company, a skill-in-city
@@ -161,12 +219,22 @@ export async function indexablePlaces() {
   const dir = await placeDirectory();
   const skills = await allSkills();
   const pairs = new Map<string, number>();
+  const statePairs = new Map<string, { n: number; spots: Set<string> }>();
+  const levelPairs = new Set<string>();
   const skillHasDevs = new Set<number>();
   for (const d of ix.devs) {
-    const c = ix.byCompany.get(d.company_id)?.city;
+    const co = ix.byCompany.get(d.company_id)!;
+    const c = co.city;
+    if (c) for (const l of Object.keys(LEVELS) as LevelSlug[]) if (atLevel(l)(d)) levelPairs.add(`${l}/${c.slug}`);
     for (const id of d.skill_ids ?? []) {
       skillHasDevs.add(id);
       if (c) pairs.set(`${id}|${c.slug}`, (pairs.get(`${id}|${c.slug}`) ?? 0) + 1);
+      if (co.state) {
+        const k = `${id}|${co.state.slug}`;
+        const e = statePairs.get(k) ?? { n: 0, spots: new Set<string>() };
+        e.n++; e.spots.add(placeKey(co)!);
+        statePairs.set(k, e);
+      }
     }
   }
   const byId = new Map(skills.map((s) => [s.id, s]));
@@ -177,6 +245,12 @@ export async function indexablePlaces() {
       const s = byId.get(Number(id));
       return s && skillCityIndexable(s.has_landing, n) ? [`${s.slug}/${city}`] : [];
     }),
+    skillStates: [...statePairs.entries()].flatMap(([k, e]) => {
+      const [id, state] = k.split('|');
+      const s = byId.get(Number(id));
+      return s && skillStateIndexable(s.has_landing, e.n, e.spots.size) ? [`${s.slug}/${state}`] : [];
+    }),
+    levelCities: [...levelPairs],
     skills: skills.filter((s) => s.has_landing || skillHasDevs.has(s.id)).map((s) => s.slug),
   };
 }

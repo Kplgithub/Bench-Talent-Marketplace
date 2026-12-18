@@ -84,3 +84,36 @@ test('locations page and footer link to city pages', async ({ page }) => {
   await expect(page.locator('footer a[href^="/hire-developers-in/"]').first()).toBeAttached();
   await expectNoAiWord(page);
 });
+
+test('skill in state page: opens, links its cities, noindex while the state has one city with the skill', async ({ page }) => {
+  await page.goto('/hire/react/maharashtra');
+  await expect(page.locator('h1')).toHaveText('Hire React developers in Maharashtra');
+  await expect(page.locator('a[href="/hire/react/pune"]').first()).toBeVisible();
+  // Seed data has React only in Pune within Maharashtra, so this page would repeat the Pune page.
+  expect(await robots(page)).toContain('noindex');
+  const types = await ldTypes(page);
+  for (const t of ['BreadcrumbList', 'FAQPage', 'Service']) expect(types).toContain(t);
+  await expectNoAiWord(page);
+  // The Pune page links up to the state page.
+  await page.goto('/hire/react/pune');
+  await expect(page.locator('a[href="/hire/react/maharashtra"]').first()).toBeAttached();
+});
+
+test('level in city page shows only that level and is linked from the city and level pages', async ({ page, request }) => {
+  await page.goto('/hire/level/senior/pune');
+  await expect(page.locator('h1')).toHaveText('Hire senior developers in Pune');
+  expect(await robots(page)).not.toContain('noindex');
+  const cards = page.locator('#profiles .h-dev');
+  expect(await cards.count()).toBeGreaterThan(0);
+  for (const c of await cards.all()) await expect(c.locator('.h-dev-role')).toContainText('Senior');
+  await expectNoAiWord(page);
+  await page.goto('/hire/level/junior/bengaluru');
+  expect(await robots(page)).toContain('noindex');
+  await page.goto('/hire-developers-in/pune');
+  await expect(page.locator('a[href="/hire/level/senior/pune"]')).toBeVisible();
+  await page.goto('/hire/level/senior');
+  await expect(page.locator('a[href="/hire/level/senior/pune"]')).toBeVisible();
+  const xml = await (await request.get('/sitemap.xml')).text();
+  expect(xml).toContain('/hire/level/senior/pune');
+  expect(xml).not.toContain('/hire/react/maharashtra');
+});

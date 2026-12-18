@@ -25,7 +25,7 @@ interface PlaceData {
   developers: any[];
 }
 
-const load = (slug: string) => apiOrNull<PlaceData>(`/api/public/landing/place/${encodeURIComponent(slug)}`, { revalidate: 300 });
+const load = (slug: string) => apiOrNull<PlaceData>(`/api/public/landing/place/${encodeURIComponent(slug)}`, { revalidate: 10 });
 
 function description(d: PlaceData) {
   const n = d.place.name;
@@ -100,7 +100,7 @@ export default async function PlacePage({ params }: { params: Promise<{ place: s
     { label: P.name },
   ];
   const faq = faqFor(d);
-  const skillHref = isCity ? (s: string) => `/hire/${s}/${P.slug}` : (s: string) => `/hire/${s}`;
+  const skillHref = (s: string) => `/hire/${s}/${P.slug}`;
   const postHref = '/post-requirement';
   const searchHref = '/search';
   const withCompanies = d.cities.filter((c) => c.companies > 0);
@@ -177,7 +177,7 @@ export default async function PlacePage({ params }: { params: Promise<{ place: s
           <div className="container">
             <p className="hp-kicker">By technology</p>
             <h2>Skills you can hire in {P.name}</h2>
-            <p className="hp-sub">Every skill with at least one developer free right now, with how many are listed. {isCity ? `Open a skill to see only ${P.name} developers with it.` : 'Open a skill to see developers with it.'}</p>
+            <p className="hp-sub">Every skill with at least one developer free right now, with how many are listed. Open a skill to see only {P.name} developers with it.</p>
             <SkillChips skills={d.skills} href={skillHref} />
           </div>
         </section>
@@ -200,7 +200,11 @@ export default async function PlacePage({ params }: { params: Promise<{ place: s
               <>
                 <p>How the {plural(d.developerCount, 'developer')} listed in {P.name} split by years of experience{d.medianYears ? `; the median is ${d.medianYears} years` : ''}.</p>
                 <LevelMix levels={d.levels} />
-                <p className="pl-note">Looking for a level? See <Link href="/hire/level/junior">junior</Link>, <Link href="/hire/level/mid-level">mid-level</Link> or <Link href="/hire/level/senior">senior</Link> developers in every city.</p>
+                {isCity ? (
+                  <p className="pl-note">See <Link href={`/hire/level/junior/${P.slug}`}>junior</Link>, <Link href={`/hire/level/mid-level/${P.slug}`}>mid-level</Link> or <Link href={`/hire/level/senior/${P.slug}`}>senior</Link> developers in {P.name}.</p>
+                ) : (
+                  <p className="pl-note">Looking for a level? See <Link href="/hire/level/junior">junior</Link>, <Link href="/hire/level/mid-level">mid-level</Link> or <Link href="/hire/level/senior">senior</Link> developers in every city.</p>
+                )}
               </>
             ) : <p>The experience mix appears once companies in {P.name} list developers.</p>}
           </div>

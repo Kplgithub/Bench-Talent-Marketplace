@@ -78,7 +78,7 @@ test('mobile: for companies page fits the screen', async ({ page }) => {
 });
 
 test('mobile: city and skill-in-city pages fit the screen', async ({ page }) => {
-  for (const [path, name] of [['/hire-developers-in/pune', '14-city-pune-mobile'], ['/hire/react/pune', '15-react-in-pune-mobile'], ['/locations', '16-locations-mobile']]) {
+  for (const [path, name] of [['/hire-developers-in/pune', '14-city-pune-mobile'], ['/hire/react/pune', '15-react-in-pune-mobile'], ['/locations', '16-locations-mobile'], ['/hire/react/maharashtra', '17-react-in-maharashtra-mobile'], ['/hire/level/senior/pune', '18-senior-in-pune-mobile']]) {
     await page.goto(path);
     await expect(page.locator('h1')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);

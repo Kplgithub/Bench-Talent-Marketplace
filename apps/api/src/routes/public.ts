@@ -12,7 +12,7 @@ import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
 import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
 import { publicLogoWall } from '../services/homepage-logos';
 import { monoLogo } from '../services/logo-mono';
-import { citiesForSkill, findPlace, skillCityIndexable, indexablePlaces, placeDirectory, placeSummary, skillCitySummary } from '../services/places';
+import { citiesForLevel, citiesForSkill, findPlace, LEVELS, levelCitySummary, skillCityIndexable, skillStateIndexable, indexablePlaces, placeDirectory, placeSummary, skillPlaceSummary, type LevelSlug } from '../services/places';
 import { landingFor } from '../services/skill-copy';
 import { cityBySlug, citiesInState, stateBySlug } from '@benchhire/shared';
 
@@ -147,20 +147,41 @@ publicRouter.get('/landing/skill/:slug', async (req, res) => {
   });
 });
 
-/** "Hire <skill> developers in <city>". Indexable only when the city has a listed developer with the skill. */
-publicRouter.get('/landing/skill/:slug/:city', async (req, res) => {
-  const city = cityBySlug(req.params.city);
-  const s = city ? await one('SELECT * FROM skills WHERE slug=$1', [req.params.slug]) : null;
-  if (!s || !city) throw notFound();
-  const sum = await skillCitySummary(s.id, city);
+/** "Hire <skill> developers in <city or state>". Indexable only when the place has enough listed developers with the skill. */
+publicRouter.get('/landing/skill/:slug/:place', async (req, res) => {
+  const place = findPlace(req.params.place);
+  const s = place ? await one('SELECT * FROM skills WHERE slug=$1', [req.params.slug]) : null;
+  if (!s || !place) throw notFound();
+  const sum = await skillPlaceSummary(s.id, place);
   const parsed = await parseQuery(`${s.name} developer`);
   const { results } = sum.companyIds.length ? await searchDevelopers(parsed, { limit: 12, skillSlug: s.slug, companyIds: sum.companyIds }) : { results: [] };
   const L = landingFor(s);
   const { companyIds: _ids, ...rest } = sum;
+  const P = place.kind === 'city'
+    ? { kind: 'city' as const, slug: place.city.slug, name: place.city.name, note: place.city.note, areas: place.city.areas, work: place.city.work, state: place.city.state ? { slug: place.city.state, name: stateBySlug(place.city.state)!.name } : null }
+    : { kind: 'state' as const, slug: place.state.slug, name: place.state.name, note: place.state.note, areas: [] as string[], work: [] as string[], state: null };
   res.json({
     skill: { name: s.name, slug: s.slug, tagline: L.tagline, lookFor: L.sections?.[1]?.bullets ?? [] },
+    place: P,
+    indexable: place.kind === 'city' ? skillCityIndexable(s.has_landing, sum.developerCount) : skillStateIndexable(s.has_landing, sum.developerCount, sum.spread),
+    ...rest,
+    developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })),
+  });
+});
+
+/** "Senior developers in Pune". Indexable when the city has a listed developer at that level. */
+publicRouter.get('/landing/level/:slug/:city', async (req, res) => {
+  const city = cityBySlug(req.params.city);
+  const level = req.params.slug as LevelSlug;
+  if (!city || !(level in LEVELS)) throw notFound();
+  const sum = await levelCitySummary(level, city);
+  const parsed = await parseQuery('');
+  const { results } = sum.companyIds.length ? await searchDevelopers({ ...parsed, minYears: null }, { limit: 12, level, companyIds: sum.companyIds }) : { results: [] };
+  const { companyIds: _ids, ...rest } = sum;
+  res.json({
+    level: { slug: level, ...LEVELS[level] },
     city: { slug: city.slug, name: city.name, note: city.note, areas: city.areas, work: city.work, state: city.state ? { slug: city.state, name: stateBySlug(city.state)!.name } : null },
-    indexable: skillCityIndexable(s.has_landing, sum.developerCount),
+    indexable: sum.developerCount > 0,
     ...rest,
     developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })),
   });
@@ -195,7 +216,7 @@ publicRouter.get('/landing/level/:slug', async (req, res) => {
   if (!level) throw notFound();
   const parsed = await parseQuery('');
   const { results, total } = await searchDevelopers({ ...parsed, minYears: null }, { limit: 12, level: level.slug });
-  res.json({ level, total, developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })) });
+  res.json({ level, total, developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })), cities: await citiesForLevel(level.slug as LevelSlug) });
 });
 
 /* ---------------- Search ---------------- */
@@ -407,5 +428,5 @@ publicRouter.get('/seo/sitemap', async (_req, res) => {
     q(`SELECT slug, created_at FROM companies WHERE status='approved'`),
     q(`SELECT path FROM seo_pages WHERE in_sitemap = false OR noindex = true`),
   ]);
-  res.json({ skills: skills.skills, places: skills.places, skillCities: skills.skillCities, companies: companies.map((c) => c.slug), excluded: pages.map((p) => p.path) });
+  res.json({ skills: skills.skills, places: skills.places, skillCities: skills.skillCities, skillStates: skills.skillStates, levelCities: skills.levelCities, companies: companies.map((c) => c.slug), excluded: pages.map((p) => p.path) });
 });

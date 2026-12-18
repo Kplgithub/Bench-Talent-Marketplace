@@ -23,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function LocationsPage() {
-  const dir = (await apiOrNull<Directory>('/api/public/places', { revalidate: 300 })) ?? { states: [], cities: [] };
+  const dir = (await apiOrNull<Directory>('/api/public/places', { revalidate: 10 })) ?? { states: [], cities: [] };
   const cityCount = new Map(dir.cities.map((c) => [c.slug, c]));
   const stateCount = new Map(dir.states.map((s) => [s.slug, s]));
   const cardsFor = (slugs: string[]) => slugs.map((s) => cityCount.get(s) ?? { slug: s, name: CITIES.find((c) => c.slug === s)!.name, companies: 0, developers: 0 });

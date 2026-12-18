@@ -16,33 +16,34 @@ import '../../../hire-developers-in/places.css';
 
 interface Data {
   skill: { name: string; slug: string; tagline: string; lookFor: string[] };
-  city: { slug: string; name: string; note: string; areas: string[]; work: string[]; state: { slug: string; name: string } | null };
+  place: { kind: 'city' | 'state'; slug: string; name: string; note: string; areas: string[]; work: string[]; state: { slug: string; name: string } | null };
   indexable: boolean;
   companies: PlaceCompany[];
   companyCount: number;
-  cityCompanyCount: number;
+  placeCompanyCount: number;
+  cities: { slug: string; name: string; count: number }[];
   developerCount: number;
   medianYears: number | null;
   levels: Levels;
   otherSkills: { name: string; slug: string; count: number }[];
-  otherCities: { slug: string; name: string; count: number }[];
+  otherPlaces: { slug: string; name: string; count: number }[];
   developers: any[];
 }
 
-const load = (skill: string, city: string) => apiOrNull<Data>(`/api/public/landing/skill/${encodeURIComponent(skill)}/${encodeURIComponent(city)}`, { revalidate: 300 });
+const load = (skill: string, city: string) => apiOrNull<Data>(`/api/public/landing/skill/${encodeURIComponent(skill)}/${encodeURIComponent(city)}`, { revalidate: 10 });
 
 export async function generateMetadata({ params }: { params: Promise<{ skill: string; city: string }> }): Promise<Metadata> {
   const { skill, city } = await params;
   const d = await load(skill, city);
   if (!d) return { title: 'Not found' };
-  const base = `Hire ${d.skill.name} Developers in ${d.city.name}`;
+  const base = `Hire ${d.skill.name} Developers in ${d.place.name}`;
   const long = `${base} on Contract`;
   return pageMetadata({
-    path: `/hire/${d.skill.slug}/${d.city.slug}`,
+    path: `/hire/${d.skill.slug}/${d.place.slug}`,
     title: long.length + BRAND.length + 3 <= 62 ? long : base,
     description: d.developerCount > 0
-      ? clip(`${plural(d.developerCount, `${d.skill.name} developer`)} from IT companies in ${d.city.name} ${d.developerCount === 1 ? 'is' : 'are'} free to join now. Compare experience and monthly rates, shortlist free and interview this week.`, 168)
-      : clip(`Hire ${d.skill.name} developers in ${d.city.name} from IT company benches. See who is free now in nearby cities, compare rates and interview within days.`, 168),
+      ? clip(`${plural(d.developerCount, `${d.skill.name} developer`)} from IT companies in ${d.place.name} ${d.developerCount === 1 ? 'is' : 'are'} free to join now. Compare experience and monthly rates, shortlist free and interview this week.`, 168)
+      : clip(`Hire ${d.skill.name} developers in ${d.place.name} from IT company benches. See who is free now in other ${d.place.kind === 'city' ? 'cities' : 'states'}, compare rates and interview within days.`, 168),
     noindex: !d.indexable,
   });
 }
@@ -51,7 +52,9 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
   const { skill, city } = await params;
   const d = await load(skill, city);
   if (!d) notFound();
-  const { skill: S, city: C } = d;
+  const { skill: S, place: C } = d;
+  const isCity = C.kind === 'city';
+  const otherWord = isCity ? 'cities' : 'states';
   const bands = rateBands(d.developers);
   const hasRates = bands.some((b) => b.range);
   const postHref = `/post-requirement?skill=${encodeURIComponent(S.name)}`;
@@ -64,7 +67,7 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
       q: `How many ${S.name} developers are available in ${C.name}?`,
       a: d.developerCount > 0
         ? `${plural(d.developerCount, `${S.name} developer is`, `${S.name} developers are`)} listed by ${plural(d.companyCount, 'IT company', 'IT companies')} in ${C.name} right now. The count changes as companies add developers or mark them hired.`
-        : `None right now. ${d.otherCities.length ? `${S.name} developers are free in ${d.otherCities.slice(0, 3).map((c) => c.name).join(', ')}, and most bench developers work remotely.` : 'Post a free requirement and companies with matching developers will reach out.'}`,
+        : `None right now. ${d.otherPlaces.length ? `${S.name} developers are free in ${d.otherPlaces.slice(0, 3).map((c) => c.name).join(', ')}, and most bench developers work remotely.` : 'Post a free requirement and companies with matching developers will reach out.'}`,
     },
     {
       q: `How much does a ${S.name} developer in ${C.name} cost a month?`,
@@ -91,6 +94,7 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
   const crumbs = [
     { label: 'Home', href: '/' },
     { label: `Hire ${S.name} developers`, href: `/hire/${S.slug}` },
+    ...(isCity && C.state ? [{ label: `In ${C.state.name}`, href: `/hire/${S.slug}/${C.state.slug}` }] : []),
     { label: `In ${C.name}` },
   ];
 
@@ -104,14 +108,16 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
         serviceType: `Contract ${S.name} developers`,
         url: `${SITE_URL}/hire/${S.slug}/${C.slug}`,
         provider: { '@type': 'Organization', name: BRAND, url: SITE_URL },
-        areaServed: { '@type': 'City', name: C.name, ...(C.state ? { containedInPlace: { '@type': 'State', name: C.state.name } } : {}) },
+        areaServed: isCity
+          ? { '@type': 'City', name: C.name, ...(C.state ? { containedInPlace: { '@type': 'State', name: C.state.name } } : {}) }
+          : { '@type': 'State', name: C.name, containedInPlace: { '@type': 'Country', name: 'India' } },
       }} />
 
       <section className="hp-hero">
         <div className="container pl-hero-grid">
           <div>
             <Breadcrumbs items={crumbs} />
-            <p className="hp-eyebrow"><BrandIcon slug={S.slug} size={18} lazy={false} /> {S.name} · {C.state ? `${C.name}, ${C.state.name}` : C.name}</p>
+            <p className="hp-eyebrow"><BrandIcon slug={S.slug} size={18} lazy={false} /> {S.name} · {C.state ? `${C.name}, ${C.state.name}` : isCity ? C.name : `${C.name}, India`}</p>
             <h1>Hire <span>{S.name}</span> developers in {C.name}</h1>
             <p className="hp-lede">
               {d.developerCount > 0
@@ -127,7 +133,7 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
             { label: `${S.name} developers`, value: d.developerCount },
             { label: 'Companies with them', value: d.companyCount },
             { label: 'Median experience', value: d.medianYears ?? '-', unit: d.medianYears ? 'yrs' : undefined },
-            { label: `All companies in ${C.name}`, value: d.cityCompanyCount },
+            { label: `All companies in ${C.name}`, value: d.placeCompanyCount },
           ]} />
         </div>
       </section>
@@ -138,14 +144,14 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
             <div>
               <p className="hp-kicker">Available now</p>
               <h2>{S.name} developers in {C.name}</h2>
-              <p className="hp-sub">Profiles added by approved IT companies based in {C.name}. Sign up free to open a full profile and shortlist.</p>
+              <p className="hp-sub">Profiles added by approved IT companies {isCity ? 'based in' : 'across'} {C.name}. Sign up free to open a full profile and shortlist.</p>
             </div>
             <Link href={searchHref} className="btn btn-outline">All {S.name} developers <Icon name="arrow" size={16} /></Link>
           </div>
           {d.developers.length === 0 ? (
             <p className="pl-empty">
               No {S.name} developers from {C.name} are listed right now.{' '}
-              {d.otherCities.length > 0 ? <>See {S.name} developers in <Link href={`/hire/${S.slug}/${d.otherCities[0].slug}`}>{d.otherCities[0].name}</Link> or </> : null}
+              {d.otherPlaces.length > 0 ? <>See {S.name} developers in <Link href={`/hire/${S.slug}/${d.otherPlaces[0].slug}`}>{d.otherPlaces[0].name}</Link> or </> : null}
               <Link href={postHref}>post a free requirement</Link>.
             </p>
           ) : (
@@ -183,7 +189,7 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
       <section className="hp-sec">
         <div className="container hp-two">
           <div>
-            <p className="hp-kicker">The city</p>
+            <p className="hp-kicker">{isCity ? 'The city' : 'The state'}</p>
             <h2>Hiring {S.name} talent in {C.name}</h2>
             <p>{C.note}</p>
             {C.areas.length > 0 && <p>Most IT companies here are around {C.areas.slice(0, 4).join(', ').replace(/, ([^,]*)$/, ' and $1')}. Bench developers can join your team remotely or on site.</p>}
@@ -198,6 +204,19 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
           </div>
         </div>
       </section>
+
+      {!isCity && d.cities.length > 0 && (
+        <section className="hp-sec">
+          <div className="container">
+            <p className="hp-kicker">By city</p>
+            <h2>{S.name} developers by city in {C.name}</h2>
+            <p className="hp-sub">Where the {plural(d.developerCount, `${S.name} developer`)} in {C.name} are based.</p>
+            <div className="hp-more">
+              {d.cities.map((c) => <Link key={c.slug} href={`/hire/${S.slug}/${c.slug}`} className="hp-more-chip">{S.name} in {c.name} ({c.count})</Link>)}
+            </div>
+          </div>
+        </section>
+      )}
 
       {d.companies.length > 0 && (
         <section className="hp-sec hp-alt">
@@ -219,11 +238,16 @@ export default async function SkillCityPage({ params }: { params: Promise<{ skil
 
       <section className="hp-sec hp-end hp-alt">
         <div className="container">
-          {d.otherCities.length > 0 && (
+          {isCity && C.state && (
+            <div className="hp-more">
+              <Link href={`/hire/${S.slug}/${C.state.slug}`} className="hp-more-chip">{S.name} developers in {C.state.name}</Link>
+            </div>
+          )}
+          {d.otherPlaces.length > 0 && (
             <>
-              <h2>{S.name} developers in other cities</h2>
+              <h2>{S.name} developers in other {otherWord}</h2>
               <div className="hp-more">
-                {d.otherCities.slice(0, 12).map((c) => <Link key={c.slug} href={`/hire/${S.slug}/${c.slug}`} className="hp-more-chip">{S.name} in {c.name} ({c.count})</Link>)}
+                {d.otherPlaces.slice(0, 12).map((c) => <Link key={c.slug} href={`/hire/${S.slug}/${c.slug}`} className="hp-more-chip">{S.name} in {c.name} ({c.count})</Link>)}
               </div>
             </>
           )}

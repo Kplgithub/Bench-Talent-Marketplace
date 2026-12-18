@@ -23,7 +23,7 @@ interface Landing {
   cities?: { slug: string; name: string; count: number }[];
 }
 
-const load = (slug: string) => apiOrNull<Landing>(`/api/public/landing/skill/${slug}`, { revalidate: 120 });
+const load = (slug: string) => apiOrNull<Landing>(`/api/public/landing/skill/${slug}`, { revalidate: 10 });
 
 export async function generateMetadata({ params }: { params: Promise<{ skill: string }> }): Promise<Metadata> {
   const { skill } = await params;
