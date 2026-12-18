@@ -77,6 +77,40 @@ test('mobile: for companies page fits the screen', async ({ page }) => {
   await page.waitForURL(/\/signup\/company/);
 });
 
+test('mobile: post a requirement without an account, then the matches and admin leads', async ({ page }) => {
+  await page.goto('/post-requirement?skill=Node.js');
+  await expect(page.locator('.prq-form')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '20-post-requirement-form-mobile');
+  await page.selectOption('#prq-years', '3');
+  await page.fill('#prq-city', 'Bengaluru');
+  await page.fill('#prq-name', 'Rohan Shah');
+  await page.fill('#prq-company', 'Tally Labs');
+  await page.fill('#prq-email', 'rohan@tallylabs.com');
+  await page.click('.prq-submit');
+  await expect(page.locator('.prq-done h2')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '21-post-requirement-matches-mobile');
+  await page.click('text=Open my matches page');
+  await expect(page.locator('.prq-alert-box')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await shot(page, '22-requirement-matches-page-mobile');
+  await login(page, 'admin', '/admin/leads');
+  await page.goto(`${ADMIN}/admin/leads`);
+  await expect(page.locator('tr[data-lead="rohan@tallylabs.com"]')).toBeVisible();
+  await shot(page, '23-admin-leads-mobile');
+});
+
+test('mobile: admin leads and demand fits the screen', async ({ page }) => {
+  await login(page, 'admin', '/admin/analytics');
+  await expect(page.getByRole('heading', { name: 'Leads & demand', level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '12-admin-leads-mobile');
+});
+
 test('mobile: city and skill-in-city pages fit the screen', async ({ page }) => {
   for (const [path, name] of [['/hire-developers-in/pune', '14-city-pune-mobile'], ['/hire/react/pune', '15-react-in-pune-mobile'], ['/locations', '16-locations-mobile'], ['/hire/react/maharashtra', '17-react-in-maharashtra-mobile'], ['/hire/level/senior/pune', '18-senior-in-pune-mobile']]) {
     await page.goto(path);

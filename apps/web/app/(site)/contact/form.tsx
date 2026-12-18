@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { checkWorkEmail } from '@benchhire/shared';
 import { Icon } from '@/components/ui';
 import { errorMessage, post } from '@/lib/client';
+import { firstVisitId } from '@/lib/visit';
 
 export const TOPICS = [
   { value: 'hire', label: 'Hiring a developer', icon: 'search', role: 'client', text: 'Questions about search, shortlists, chats or hiring a bench developer.' },
@@ -70,7 +71,7 @@ export function ContactForm() {
     if (!checkEmail(data.email ?? '')) return;
     setBusy(true); setError('');
     try {
-      await post('/api/public/contact', data);
+      await post('/api/public/contact', { ...data, visitId: firstVisitId() });
       setSent(true);
       form.reset();
       setTopic(''); setRole('');

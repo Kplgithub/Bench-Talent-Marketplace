@@ -209,7 +209,7 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
   }
   if (opts.listedSince) {
     params.push(opts.listedSince);
-    where.push(`EXISTS (SELECT 1 FROM slots s WHERE s.developer_id=d.id AND s.status='active' AND s.starts_at > $${params.length})`);
+    where.push(`COALESCE(d.listed_at, d.created_at) > $${params.length}`);
   }
   const rows = await q(
     `SELECT d.*, c.strength AS company_strength, c.completeness AS company_completeness, c.verified AS company_verified, ((c.featured_until IS NOT NULL AND c.featured_until > now()) OR (d.featured_until IS NOT NULL AND d.featured_until > now())) AS featured
@@ -234,8 +234,9 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
   return { total: scored.length, results };
 }
 
-export async function logSearch(kind: string, query: string | null, count: number) {
-  await q('INSERT INTO search_log(kind, query, result_count) VALUES ($1,$2,$3)', [kind, query?.slice(0, 300) ?? null, count]).catch(() => undefined);
+export async function logSearch(kind: string, query: string | null, count: number, extra: { skillIds?: number[]; clientUserId?: string | null } = {}) {
+  const skillIds = [...new Set(extra.skillIds ?? [])].slice(0, 20);
+  await q('INSERT INTO search_log(kind, query, result_count, skill_ids, client_user_id) VALUES ($1,$2,$3,$4,$5)', [kind, query?.slice(0, 300) ?? null, count, skillIds, extra.clientUserId ?? null]).catch(() => undefined);
 }
 
 export { allSkills };

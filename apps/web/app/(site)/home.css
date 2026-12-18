@@ -397,3 +397,9 @@
 .h-wall-more { text-align: center; margin: 24px 0 0; }
 @media (max-width: 1000px) { .h-wall { --cols: 4; } }
 @media (max-width: 640px) { .h-wall { --cols: 3; --gap: 20px; row-gap: 22px; } .h-logo-box { height: 44px; } .h-logo-box img { max-height: 30px; } .h-wordmark .t { font-size: 1rem !important; } }
+
+/* Client reviews (approved only) */
+.h-reviews-sum { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: -6px 0 22px; }
+.h-reviews-skel { width: 280px; height: 18px; margin: -6px auto 22px; }
+.h-reviews-more { text-align: center; margin: 24px 0 0; }
+@media (max-width: 640px) { .h-reviews .rv-card:nth-child(n+4) { display: none; } }

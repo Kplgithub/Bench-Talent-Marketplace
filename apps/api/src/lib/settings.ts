@@ -58,3 +58,26 @@ export async function putSetting(key: string, value: unknown) {
 }
 
 export const getBilling = () => getSetting<BillingSettings>('billing', DEFAULT_BILLING);
+
+/** Seller details printed on every GST invoice. Admin > Billing > Invoice details. */
+export interface InvoiceSettings {
+  legalName: string;   // empty = site name
+  gstin: string;
+  address: string;
+  stateCode: string;   // GST state code; filled from the GSTIN when one is set
+  sacCode: string;     // service code printed on each line
+  email: string;
+  note: string;        // small text at the bottom of the invoice
+}
+
+export const DEFAULT_INVOICE: InvoiceSettings = {
+  legalName: '',
+  gstin: '',
+  address: '',
+  stateCode: '',
+  sacCode: '998599',
+  email: '',
+  note: 'This is a computer generated invoice and does not need a signature.',
+};
+
+export const getInvoiceSettings = () => getSetting<InvoiceSettings>('invoice', DEFAULT_INVOICE);
