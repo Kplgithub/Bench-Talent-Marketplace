@@ -7,6 +7,7 @@ import { sendLater } from '../lib/email';
 import { razorpay } from './razorpay';
 import { recomputeCompany } from './company';
 import { afterUnlock, applyUnlock, completeHire } from './unlock';
+import { gstSnapshot, invoiceAttachment } from './invoice';
 
 /* ------------------------------------------------------------------------ */
 /* Orders                                                                    */
@@ -147,11 +148,11 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
 
     let billedTo: any;
     if (o.company_id) {
-      const co = (await c.query('SELECT name, contact_person, work_email, location FROM companies WHERE id=$1', [o.company_id])).rows[0];
-      billedTo = { name: co.name, contact: co.contact_person, email: co.work_email, address: co.location };
+      const co = (await c.query('SELECT name, contact_person, work_email, location, gstin, billing_address, billing_state FROM companies WHERE id=$1', [o.company_id])).rows[0];
+      billedTo = { name: co.name, contact: co.contact_person, email: co.work_email, address: co.billing_address || co.location, gstin: co.gstin, stateCode: co.billing_state };
     } else {
-      const u = (await c.query('SELECT u.name, u.email, cl.company_name FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE u.id=$1', [o.client_user_id])).rows[0];
-      billedTo = { name: u.company_name || u.name, contact: u.name, email: u.email };
+      const u = (await c.query('SELECT u.name, u.email, cl.company_name, cl.gstin, cl.billing_address, cl.billing_state FROM users u LEFT JOIN clients cl ON cl.user_id=u.id WHERE u.id=$1', [o.client_user_id])).rows[0];
+      billedTo = { name: u.company_name || u.name, contact: u.name, email: u.email, address: u.billing_address ?? undefined, gstin: u.gstin, stateCode: u.billing_state };
     }
     const number = await nextInvoiceNumber(c);
     const lines =
@@ -173,7 +174,7 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
       await c.query(
         `INSERT INTO invoices(number, order_id, company_id, client_user_id, amount_paise, data)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [number, o.id, o.company_id, o.client_user_id, o.amount_paise, JSON.stringify({ billedTo, lines, subtotalPaise: subtotal, taxPaise: o.amount_paise - subtotal, paymentId })],
+        [number, o.id, o.company_id, o.client_user_id, o.amount_paise, JSON.stringify({ lines, subtotalPaise: subtotal, taxPaise: o.amount_paise - subtotal, paymentId, ...(await gstSnapshot(billedTo, subtotal, o.amount_paise - subtotal)) })],
       )
     ).rows[0];
     await c.query(
@@ -184,14 +185,19 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string):
     return { alreadyPaid: false, order: o, invoice: inv };
   });
 
+  // Every payment email carries the GST invoice as a PDF.
+  const pdf = result.alreadyPaid ? undefined : invoiceAttachment(result.invoice?.id);
   if (!result.alreadyPaid && result.order.purpose === 'unlock') {
-    await afterUnlock(result.order.detail_request_id, result.invoice?.number ?? null);
-  } else if (!result.alreadyPaid && result.order.purpose === 'client_hire') {
-    await completeHire(result.order.client_user_id, result.order.developer_id);
+    await afterUnlock(result.order.detail_request_id, result.invoice?.number ?? null, pdf);
+  } else if (!result.alreadyPaid && !result.order.company_id) {
+    // Client payments (hire fee, screening): the invoice goes in its own email.
+    const u = await one('SELECT name, email FROM users WHERE id=$1', [result.order.client_user_id]);
+    if (u) sendLater('invoice_issued', u.email, { name: u.name, invoiceNumber: result.invoice.number, amount: formatINR(result.order.amount_paise), date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) }, pdf);
+    if (result.order.purpose === 'client_hire') await completeHire(result.order.client_user_id, result.order.developer_id);
   } else if (!result.alreadyPaid && result.order.company_id) {
     const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [result.order.company_id]);
-    if (co && result.order.purpose === 'featured') sendLater('featured_activated', co.email, { name: co.owner_name, companyName: co.name, days: result.order.featured_days ?? 30, amount: formatINR(result.order.amount_paise), invoiceNumber: result.invoice.number });
-    else if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number });
+    if (co && result.order.purpose === 'featured') sendLater('featured_activated', co.email, { name: co.owner_name, companyName: co.name, days: result.order.featured_days ?? 30, amount: formatINR(result.order.amount_paise), invoiceNumber: result.invoice.number }, pdf);
+    else if (co) sendLater('payment_received', co.email, { name: co.owner_name, amount: formatINR(result.order.amount_paise), slots: result.order.slots, invoiceNumber: result.invoice.number }, pdf);
   }
   return { alreadyPaid: result.alreadyPaid, orderId: result.order.id };
 }
@@ -221,7 +227,7 @@ export async function listDeveloper(companyId: string, developerId: string) {
   if (!dev) throw notFound('Developer not found.');
   if (dev.status === 'removed') throw badRequest('This developer was removed.');
   if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
-  await q(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
+  await q(`UPDATE developers SET status='listed', listed_at = CASE WHEN status='listed' THEN listed_at ELSE now() END, updated_at=now() WHERE id=$1`, [developerId]);
   await recomputeCompany(companyId);
 }
 

@@ -33,7 +33,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const level = sp.level as 'junior' | 'mid-level' | 'senior' | undefined;
   const skill = sp.skill;
   const user = await currentUser();
-  const filters = { ...(level ? { level } : {}), ...(sp.budget ? { budget: sp.budget } : {}), ...(sp.available ? { available: sp.available } : {}), ...(sp.engagement ? { engagement: sp.engagement } : {}) };
+  const filters = { ...(level ? { level } : {}), ...(sp.budget ? { budget: sp.budget } : {}), ...(sp.available ? { available: sp.available } : {}), ...(sp.engagement ? { engagement: sp.engagement } : {}), ...(sp.verified === '1' ? { verified: '1' } : {}) };
   const [initial, site, home] = await Promise.all([
     sp.jd ? null : api(`/api/public/search?${new URLSearchParams({ q, limit: '20', ...(skill ? { skill } : {}), ...filters })}`),
     getSiteInfo().catch(() => null),

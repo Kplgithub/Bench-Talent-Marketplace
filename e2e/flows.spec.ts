@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login, ADMIN } from './helpers';
+import { login, ADMIN, expectNoAiWord } from './helpers';
 
 const MSG = `Hello, can we talk tomorrow? My number is 98765 43210 and email me at rahul@client.example.com ${Date.now()}`;
 
@@ -59,16 +59,58 @@ test.describe.serial('client, company and admin flows', () => {
     await expect(page.locator('.app-main')).toContainText(/on hold · client deciding/i);
   });
 
-  test('client schedules an interview from the chat', async ({ page }) => {
+  test('client books an interview slot from the chat calendar, with a created call link', async ({ page }) => {
     await login(page, 'client', '/client/chats');
     await page.locator('.thread-list a', { hasText: 'Pooja Iyer' }).first().click();
     await page.getByRole('button', { name: /schedule interview/i }).click();
-    const when = new Date(Date.now() + 2 * 86400_000);
-    await page.fill('#iv-date', `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, '0')}-${String(when.getDate()).padStart(2, '0')}`);
-    await page.fill('#iv-time', '11:00');
-    await page.fill('#iv-link', 'https://meet.example.com/abc');
-    await page.locator('.modal').getByRole('button', { name: 'Send invite' }).click();
-    await expect(page.locator('.interview-card').last()).toContainText(/interview/i);
+    const modal = page.locator('.iv-modal');
+    await expect(modal.getByRole('tab', { name: 'Free slots' })).toHaveAttribute('aria-selected', 'true');
+    await expect(modal).toContainText(/Mon to Fri, 11:00 to 18:00/);
+    await expect(modal.getByRole('button', { name: 'Book interview' })).toBeDisabled();
+    await modal.locator('.iv-days-strip button').nth(1).click();
+    await modal.locator('.iv-slots button').first().click();
+    // Only video call links: a WhatsApp link is refused before sending.
+    await modal.locator('#iv-link').fill('https://wa.me/919876543210');
+    await expect(modal.locator('.iv-link-row')).toBeVisible();
+    await modal.getByRole('button', { name: 'Book interview' }).click();
+    await expect(modal.locator('.form-error')).toContainText(/Google Meet, Zoom/);
+    await modal.getByRole('button', { name: 'Create link' }).click();
+    await expect(modal.locator('#iv-link')).toHaveValue(/^https:\/\/meet\.jit\.si\/Unbench-/);
+    await modal.getByRole('button', { name: 'Book interview' }).click();
+    const card = page.locator('.interview-card').last();
+    await expect(card).toContainText('Interview scheduled');
+    await expect(card).toContainText('30 min');
+    await expect(card.getByRole('link', { name: 'Join call' })).toHaveAttribute('href', /meet\.jit\.si/);
+    await expectNoAiWord(page);
+  });
+
+  test('company sees the booked interview; the client cancels and both cards update live', async ({ page, browser }) => {
+    // Pooja is listed by Orbit.
+    await page.goto('/login');
+    await page.fill('input[name=email]', 'ravi@orbit.example.com');
+    await page.fill('input[name=password]', 'Demo@12345');
+    await page.press('input[name=password]', 'Enter');
+    await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+    await page.goto('/company/inbox');
+    await page.locator('.thread-list a', { hasText: 'Rahul' }).first().click();
+    const card = page.locator('.interview-card').last();
+    await expect(card).toContainText('Interview scheduled');
+    await expect(card.getByRole('button', { name: 'Cancel interview' })).toBeVisible();
+
+    const ctx = await browser.newContext();
+    const client = await ctx.newPage();
+    await login(client, 'client', '/client/chats');
+    await client.locator('.thread-list a', { hasText: 'Pooja Iyer' }).first().click();
+    await client.locator('.interview-card').last().getByRole('button', { name: 'Cancel interview' }).click();
+    await client.locator('.interview-card').last().getByRole('button', { name: 'Yes, cancel' }).click();
+    await expect(client.locator('.interview-card').last()).toContainText('Interview cancelled');
+    // The company's open chat updates live.
+    await expect(card).toContainText('Interview cancelled');
+    await expect(page.locator('.day', { hasText: /cancelled by the client/ })).toBeVisible();
+    // The slot is free to book again.
+    await client.getByRole('button', { name: /schedule interview/i }).click();
+    await expect(client.locator('.iv-slots button').first()).toBeVisible();
+    await ctx.close();
   });
 
   test('company sees the message in its inbox and replies', async ({ page }) => {

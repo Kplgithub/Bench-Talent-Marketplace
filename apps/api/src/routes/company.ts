@@ -1,14 +1,16 @@
 import { Router } from 'express';
+import { interviewHoursSchema } from '../services/interviews';
 import multer from 'multer';
 import path from 'node:path';
 import { z } from 'zod';
-import { checkWorkEmail, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
+import { companyRoleCan, COMPANY_ROLE_LABELS, type CompanyArea, checkWorkEmail, CIN_ERROR, GSTIN_ERROR, isValidCin, isValidGstin, normalizeRegNumber, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
 import { recomputeReviewTotals, serializeSource, SOURCE_STALE_DAYS } from '../services/review-sources';
 import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
 import { one, q, tx } from '../lib/db';
-import { badRequest, notFound } from '../lib/errors';
-import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
+import { badRequest, forbidden, notFound } from '../lib/errors';
+import { deleteFile, getFile, MIME, newKey, putFile, sendVideo, sniff, sniffVideo } from '../lib/storage';
+import { companyReplacements, offerReplacement } from '../services/guarantee';
 import { sendLater } from '../lib/email';
 import { peid } from '../services/peid';
 import { allSkills, invalidateSkills, resolveSkill } from '../services/skills';
@@ -21,6 +23,8 @@ import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
 import { createDeveloperFeaturedOrder, createFeaturedOrder, createVerificationOrder } from '../services/billing';
+import { notifyUser } from '../services/notifications';
+import { emailInvoice, loadInvoice, parseBillingDetails, sendPdf } from '../services/invoice';
 import { config } from '../config';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/auth';
@@ -28,7 +32,30 @@ import { hashPassword } from '../lib/auth';
 export const companyRouter = Router();
 companyRouter.use(requireRole('company'));
 
+/** Which part of the company area a request belongs to, so team roles (owner, manager, hr) can be enforced here and not only in the menu. */
+function areaOf(method: string, path: string): CompanyArea | null {
+  if (path.startsWith('/team')) return 'team';
+  if (path.startsWith('/analytics')) return 'analytics';
+  if (path.startsWith('/reviews') || path.startsWith('/review-requests') || path.startsWith('/review-sources')) return 'reviews';
+  if (path.startsWith('/verification') || (path.startsWith('/me') && method !== 'GET')) return 'profile';
+  if (path.startsWith('/requirements')) return 'requirements';
+  if (path.startsWith('/requests')) return 'requests';
+  if (path.startsWith('/developers') || path.startsWith('/peid')) return 'developers';
+  // GET /billing is read by the overview and profile pages too; paying is open to every role.
+  if (path.startsWith('/billing') && method !== 'GET') return 'billing';
+  return null;
+}
+
+companyRouter.use((req, _res, next) => {
+  const area = areaOf(req.method, req.path);
+  if (area && !companyRoleCan(req.user?.companyRole ?? 'owner', area)) return next(forbidden('Your team role does not include this. Ask your account owner.'));
+  next();
+});
+
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+/** Intro videos are bigger than documents: up to 50 MB. */
+export const VIDEO_MAX_MB = 50;
+const videoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: VIDEO_MAX_MB * 1024 * 1024 } });
 
 /* ---------------- Profile ---------------- */
 
@@ -44,7 +71,7 @@ function ownCompany(c: any) {
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
     services: c.services ?? [], industries: c.industries ?? [],
     yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null, status: c.status, verified: c.verified, completeness: c.completeness,
-    verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
+    verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, gstNumber: c.gst_number ?? null, cinNumber: c.cin_number ?? null },
     featuredUntil: c.featured_until && new Date(c.featured_until).getTime() > Date.now() ? c.featured_until : null,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, createdAt: c.created_at, approvedAt: c.approved_at,
   };
@@ -58,11 +85,15 @@ companyRouter.get('/me', async (req, res) => {
     one(`SELECT COUNT(*) FILTER (WHERE status='listed') AS listed, COUNT(*) FILTER (WHERE status='hired') AS hired, COUNT(*) FILTER (WHERE status IN ('draft','hidden')) AS unlisted FROM developers WHERE company_id=$1 AND status<>'removed'`, [id]),
     one(`SELECT COUNT(*) AS n FROM threads t WHERE t.company_id=$1 AND t.last_message_at > COALESCE(t.company_last_read_at, 'epoch') AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.sender_side='client' AND m.created_at > COALESCE(t.company_last_read_at,'epoch'))`, [id]),
   ]);
-  const [openOffers, openReqs] = await Promise.all([
+  const [openOffers, openReqs, ev, sl] = await Promise.all([
     one(`SELECT COUNT(*) AS n FROM offers WHERE company_id=$1 AND status='sent'`, [id]),
     one(`SELECT COUNT(*) AS n FROM requirements r WHERE r.status='open' AND EXISTS (SELECT 1 FROM developers d WHERE d.company_id=$1 AND d.status='listed' AND d.skill_ids && r.skill_ids) AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.requirement_id=r.id AND p.company_id=$1)`, [id]),
+    // Dashboard numbers for the last 30 days.
+    one(`SELECT COUNT(*) FILTER (WHERE kind='profile_view') AS views, COUNT(*) FILTER (WHERE kind='search_appearance') AS matches FROM company_events WHERE company_id=$1 AND created_at > now() - interval '30 days'`, [id]),
+    one(`SELECT COUNT(*) FILTER (WHERE s.created_at > now() - interval '30 days') AS recent, COUNT(*) AS total FROM shortlists s JOIN developers d ON d.id=s.developer_id WHERE d.company_id=$1`, [id]),
   ]);
-  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, pendingRequests: Number((await one(`SELECT COUNT(*) AS n FROM detail_requests WHERE company_id=$1 AND status='pending'`, [id]))?.n ?? 0), unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), memberRole: req.user!.companyRole ?? 'owner' });
+  const stats30 = { profileViews: Number(ev?.views ?? 0), searchMatches: Number(ev?.matches ?? 0), shortlisted: Number(sl?.recent ?? 0), shortlistedTotal: Number(sl?.total ?? 0) };
+  res.json({ company: ownCompany(c), slots, developers: { listed: Number(counts?.listed ?? 0), hired: Number(counts?.hired ?? 0), unlisted: Number(counts?.unlisted ?? 0) }, pendingRequests: Number((await one(`SELECT COUNT(*) AS n FROM detail_requests WHERE company_id=$1 AND status='pending'`, [id]))?.n ?? 0), unreadThreads: Number(unread?.n ?? 0), openOffers: Number(openOffers?.n ?? 0), matchingRequirements: Number(openReqs?.n ?? 0), stats30, memberRole: req.user!.companyRole ?? 'owner' });
 });
 
 const profileSchema = z.object({
@@ -166,6 +197,7 @@ const developerSchema = z.object({
   rateHourlyPaise: z.number().int().min(0).max(100000000).optional().nullable(),
   skillTestUrl: z.string().trim().max(500).optional().nullable(),
   skillTestNote: z.string().trim().max(300).optional().nullable(),
+  interviewHours: interviewHoursSchema.optional().nullable(),
 });
 
 async function normalizeSkills(input: { name: string; years: number }[]) {
@@ -217,6 +249,7 @@ async function saveDeveloper(companyId: string, id: string | null, b: z.infer<ty
       params,
     );
   }
+  if (b.interviewHours !== undefined) await q('UPDATE developers SET interview_hours=$2 WHERE id=$1', [row.id, b.interviewHours ? JSON.stringify(b.interviewHours) : null]);
   await q('UPDATE developers SET profile_complete=$2 WHERE id=$1', [row.id, developerComplete(row)]);
   await refreshSearchVector(row.id);
   await recomputeCompany(companyId);
@@ -489,6 +522,7 @@ companyRouter.get('/billing', async (req, res) => {
     refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, reason: r.reason, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
     holds: holds.map((h) => ({ id: h.id, amountPaise: h.amount_paise, holdStatus: h.hold_status, outcome: h.outcome, unlockedAt: h.unlocked_at, outcomeAt: h.outcome_at, developerName: h.developer_name })),
     ledger: ledger.map((l) => ({ kind: l.kind, amountPaise: l.amount_paise, note: l.note, createdAt: l.created_at })),
+    billingDetails: { gstin: c.gstin ?? '', billingAddress: c.billing_address ?? '', billingState: c.billing_state ?? '' },
     paymentsMock: razorpay.mock,
     verificationPricePaise: b.verificationPricePaise ?? 0,
     featured: { pricePaise: b.featuredPricePaise, days: b.featuredDays, until: c.featured_until ?? null, active: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()) },
@@ -507,10 +541,25 @@ companyRouter.post('/billing/orders', async (req, res) => {
 });
 
 companyRouter.get('/billing/invoices/:id', async (req, res) => {
-  const id = companyIdOf(req);
-  const inv = await one(`SELECT i.*, o.slots, o.razorpay_payment_id, o.paid_at FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1 AND i.company_id=$2`, [req.params.id, id]);
-  if (!inv) throw notFound('Invoice not found.');
-  res.json({ invoice: { id: inv.id, number: inv.number, amountPaise: inv.amount_paise, issuedAt: inv.issued_at, paidAt: inv.paid_at, paymentId: inv.razorpay_payment_id, ...inv.data } });
+  res.json({ invoice: await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) }) });
+});
+
+companyRouter.get('/billing/invoices/:id/pdf', async (req, res) => {
+  await sendPdf(res, await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) }), req.query.view === '1');
+});
+
+/** "Email me": sends the PDF to the signed-in user's email. */
+companyRouter.post('/billing/invoices/:id/email', async (req, res) => {
+  const v = await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) });
+  await emailInvoice(v, req.user!.email, req.user!.name);
+  res.json({ ok: true, sentTo: req.user!.email });
+});
+
+/** Buyer GST details printed on new invoices. */
+companyRouter.put('/billing/details', async (req, res) => {
+  const d = parseBillingDetails(req.body);
+  await q('UPDATE companies SET gstin=$2, billing_address=$3, billing_state=$4 WHERE id=$1', [companyIdOf(req), d.gstin, d.billingAddress, d.billingState]);
+  res.json(d);
 });
 
 /* ---------------- Reviews received ---------------- */
@@ -593,6 +642,7 @@ companyRouter.post('/review-requests', async (req, res) => {
   const client = await one('SELECT name, email FROM users WHERE id=$1', [b.clientUserId]);
   const co = await loadCompany(id);
   if (client) sendLater('review_request', client.email, { name: client.name, companyName: co.name, developerName: dev.name, reviewUrl: `${config.publicSiteUrl}/client/reviews` });
+  notifyUser(b.clientUserId, { kind: 'review_request', title: `${co.name} asked for a review`, body: `How was working with ${dev.name}? It takes a minute.`, url: '/client/reviews' });
   res.status(201).json({ ok: true });
 });
 
@@ -608,20 +658,112 @@ companyRouter.post('/reviews/:id/request-removal', async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------- Developer Verified badge: ID + skill test, checked by the admin ---------------- */
+
+companyRouter.post('/developers/:id/verification', upload.single('file'), async (req, res) => {
+  const id = companyIdOf(req);
+  const d = await one('SELECT * FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d || d.status === 'removed') throw notFound('Developer not found.');
+  if (d.verify_status === 'verified') throw badRequest('This developer is already verified.');
+  if (!d.skill_test_url) throw badRequest('Add a skill test link to the profile first (HackerRank, Codility or similar), then send for verification.');
+  if (!req.file && !d.verify_id_key) throw badRequest('Attach a government photo ID of the developer (PDF or image).');
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  let key = d.verify_id_key as string | null;
+  let name = d.verify_id_name as string | null;
+  if (req.file) {
+    const ext = sniff(req.file.buffer);
+    if (!ext || !['.pdf', '.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload the ID as a PDF, PNG, JPG or WebP file.');
+    key = newKey(`dev-id/${id}/${d.id}`, ext);
+    await putFile(key, req.file.buffer, MIME[ext]);
+    if (d.verify_id_key) await deleteFile(d.verify_id_key);
+    name = req.file.originalname.slice(0, 120);
+  }
+  await q(
+    `UPDATE developers SET verify_id_key=$2, verify_id_name=$3, verify_note=$4, verify_status='submitted', verify_submitted_at=now(), verify_admin_note=NULL, updated_at=now() WHERE id=$1`,
+    [d.id, key, name, note || null],
+  );
+  const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
+  res.json({ developer: devForOwner(row) });
+});
+
+/* ---------------- Developer intro video: a link, or an uploaded MP4/WebM ---------------- */
+
+const VIDEO_LINK = /^https:\/\/[^\s]+$/i;
+
+companyRouter.put('/developers/:id/intro-video', async (req, res) => {
+  const id = companyIdOf(req);
+  const { url } = z.object({ url: z.string().trim().max(500) }).parse(req.body);
+  if (!VIDEO_LINK.test(url)) throw badRequest('The video link must start with https://');
+  const d = await one('SELECT id, intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d) throw notFound('Developer not found.');
+  if (d.intro_video_key) await deleteFile(d.intro_video_key);
+  await q('UPDATE developers SET intro_video_url=$2, intro_video_key=NULL, updated_at=now() WHERE id=$1', [d.id, url]);
+  const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
+  res.json({ developer: devForOwner(row) });
+});
+
+companyRouter.post('/developers/:id/intro-video', videoUpload.single('file'), async (req, res) => {
+  const id = companyIdOf(req);
+  if (!req.file) throw badRequest(`Choose an MP4 or WebM video of up to ${VIDEO_MAX_MB} MB.`);
+  const ext = sniffVideo(req.file.buffer);
+  if (!ext) throw badRequest('Upload the video as an MP4 or WebM file.');
+  const d = await one('SELECT id, intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d) throw notFound('Developer not found.');
+  const key = newKey(`intro-video/${id}/${d.id}`, ext);
+  await putFile(key, req.file.buffer, MIME[ext]);
+  if (d.intro_video_key) await deleteFile(d.intro_video_key);
+  await q('UPDATE developers SET intro_video_key=$2, intro_video_url=NULL, updated_at=now() WHERE id=$1', [d.id, key]);
+  const row = await one(`${DEV_WITH_SLOT} WHERE d.id=$1`, [d.id]);
+  res.json({ developer: devForOwner(row) });
+});
+
+companyRouter.delete('/developers/:id/intro-video', async (req, res) => {
+  const id = companyIdOf(req);
+  const d = await one('SELECT id, intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d) throw notFound('Developer not found.');
+  if (d.intro_video_key) await deleteFile(d.intro_video_key);
+  await q('UPDATE developers SET intro_video_key=NULL, intro_video_url=NULL, updated_at=now() WHERE id=$1', [d.id]);
+  res.json({ ok: true });
+});
+
+companyRouter.get('/developers/:id/intro-video', async (req, res) => {
+  const id = companyIdOf(req);
+  const d = await one('SELECT intro_video_key FROM developers WHERE id=$1 AND company_id=$2', [req.params.id, id]);
+  if (!d?.intro_video_key) throw notFound('No video uploaded.');
+  const f = await getFile(d.intro_video_key);
+  sendVideo(req, res, f.body, path.extname(d.intro_video_key));
+});
+
+/* ---------------- 48-hour replacement guarantee ---------------- */
+
+companyRouter.get('/replacements', async (req, res) => {
+  res.json(await companyReplacements(companyIdOf(req)));
+});
+
+companyRouter.post('/replacements/:id/offer', async (req, res) => {
+  const { developerId } = z.object({ developerId: z.string().uuid('Pick a developer') }).parse(req.body);
+  res.json(await offerReplacement(companyIdOf(req), String(req.params.id), developerId));
+});
+
 /* ---------------- Verification documents ---------------- */
 
 companyRouter.post('/verification', upload.single('file'), async (req, res) => {
   const id = companyIdOf(req);
-  if (!req.file) throw badRequest('Attach your registration certificate, GST certificate or a similar document (PDF or image).');
+  if (!req.file) throw badRequest('Attach your GST certificate or certificate of incorporation (PDF or image).');
   const ext = sniff(req.file.buffer);
   if (!ext || !['.pdf', '.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload a PDF, PNG, JPG or WebP file.');
   const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  const gst = normalizeRegNumber(typeof req.body?.gstNumber === 'string' ? req.body.gstNumber : '');
+  const cin = normalizeRegNumber(typeof req.body?.cinNumber === 'string' ? req.body.cinNumber : '');
+  if (!gst && !cin) throw badRequest('Enter your GST number or CIN (or both).');
+  if (gst && !isValidGstin(gst)) throw badRequest(GSTIN_ERROR);
+  if (cin && !isValidCin(cin)) throw badRequest(CIN_ERROR);
   const c = await loadCompany(id);
   if ((((await getBilling()).verificationPricePaise ?? 0) > 0) && !c.verification_paid_at) throw badRequest('Pay the verification fee first, then upload your documents.');
   const key = newKey(`verification/${id}`, ext);
   await putFile(key, req.file.buffer, MIME[ext]);
   if (c.verification_doc_key) await deleteFile(c.verification_doc_key);
-  await q(`UPDATE companies SET verification_doc_key=$2, verification_doc_name=$3, verification_status='submitted', verification_note=$4, verification_submitted_at=now() WHERE id=$1`, [id, key, req.file.originalname.slice(0, 120), note || null]);
+  await q(`UPDATE companies SET verification_doc_key=$2, verification_doc_name=$3, verification_status='submitted', verification_note=$4, verification_submitted_at=now(), gst_number=$5, cin_number=$6 WHERE id=$1`, [id, key, req.file.originalname.slice(0, 120), note || null, gst || null, cin || null]);
   res.json({ ok: true });
 });
 
@@ -667,43 +809,63 @@ companyRouter.post('/verification/order', async (req, res) => {
   });
 });
 
-/* ---------------- Team members ---------------- */
+/* ---------------- Team members (owner only, enforced above) ---------------- */
 
-function requireOwner(req: any) {
-  if (req.user?.companyRole !== 'owner') throw badRequest('Only the account owner can manage team members.');
+const inviteRole = z.enum(['manager', 'hr']);
+
+async function sendInvite(companyId: string, userId: string, inviterName: string) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const m = await one(`UPDATE users u SET reset_token_hash=$2, reset_expires_at=now() + interval '7 days' FROM company_members cm, companies c
+     WHERE u.id=$1 AND cm.user_id=u.id AND cm.company_id=$3 AND c.id=cm.company_id RETURNING u.email, u.name, cm.member_role, c.name AS company_name`, [userId, hash, companyId]);
+  if (!m) throw notFound('Team member not found.');
+  sendLater('team_invite', m.email, { name: m.name, inviterName, companyName: m.company_name, roleName: COMPANY_ROLE_LABELS[m.member_role as 'manager' | 'hr'] ?? 'Manager', setPasswordUrl: `${config.publicSiteUrl}/reset-password?token=${token}&welcome=1` });
 }
 
 companyRouter.get('/team', async (req, res) => {
   const id = companyIdOf(req);
   const rows = await q(`SELECT u.id, u.name, u.email, u.status, u.last_login_at, cm.member_role, cm.created_at FROM company_members cm JOIN users u ON u.id=cm.user_id WHERE cm.company_id=$1 ORDER BY (cm.member_role='owner') DESC, cm.created_at`, [id]);
-  res.json({ members: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, status: m.status, role: m.member_role, lastLoginAt: m.last_login_at, joinedAt: m.created_at })), myRole: req.user!.companyRole ?? 'owner' });
+  res.json({ members: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, status: m.status, role: m.member_role, invitePending: m.member_role !== 'owner' && !m.last_login_at, lastLoginAt: m.last_login_at, joinedAt: m.created_at })), myRole: req.user!.companyRole ?? 'owner' });
 });
 
 companyRouter.post('/team', async (req, res) => {
   const id = companyIdOf(req);
-  requireOwner(req);
-  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email().max(200) }).parse(req.body);
+  const b = z.object({ name: z.string().trim().min(2).max(100), email: z.email().max(200), role: inviteRole.default('manager') }).parse(req.body);
+  const email = b.email.trim().toLowerCase();
   const count = await one('SELECT COUNT(*) AS n FROM company_members WHERE company_id=$1', [id]);
   if (Number(count?.n ?? 0) >= 10) throw badRequest('A company can have up to 10 team members.');
-  const exists = await one('SELECT id FROM users WHERE email=$1', [b.email]);
+  const exists = await one('SELECT id FROM users WHERE lower(email)=$1', [email]);
   if (exists) throw badRequest('An account with this email already exists. Ask them to use a different email, or contact support.');
-  const token = crypto.randomBytes(32).toString('hex');
-  const hash = crypto.createHash('sha256').update(token).digest('hex');
-  const c = await loadCompany(id);
   const u = await tx(async (cx) => {
-    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name, reset_token_hash, reset_expires_at) VALUES ($1,$2,'company',$3,$4, now() + interval '7 days') RETURNING id, email, name`, [b.email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name, hash]);
-    await cx.query(`INSERT INTO company_members(company_id, user_id, member_role, invited_by) VALUES ($1,$2,'member',$3)`, [id, r.rows[0].id, req.user!.id]);
+    const r = await cx.query(`INSERT INTO users(email, password_hash, role, name) VALUES ($1,$2,'company',$3) RETURNING id`, [email, await hashPassword(crypto.randomBytes(16).toString('hex')), b.name]);
+    await cx.query(`INSERT INTO company_members(company_id, user_id, member_role, invited_by) VALUES ($1,$2,$3,$4)`, [id, r.rows[0].id, b.role, req.user!.id]);
     return r.rows[0];
   });
-  sendLater('team_invite', u.email, { name: u.name, inviterName: req.user!.name, companyName: c.name, setPasswordUrl: `${config.publicSiteUrl}/reset-password?token=${token}&welcome=1` });
+  await sendInvite(id, u.id, req.user!.name);
   res.status(201).json({ id: u.id });
+});
+
+companyRouter.put('/team/:userId', async (req, res) => {
+  const id = companyIdOf(req);
+  const b = z.object({ role: inviteRole }).parse(req.body);
+  const m = await one(`UPDATE company_members SET member_role=$3 WHERE company_id=$1 AND user_id=$2 AND member_role<>'owner' RETURNING user_id`, [id, req.params.userId, b.role]);
+  if (!m) throw notFound('Team member not found.');
+  res.json({ ok: true });
+});
+
+companyRouter.post('/team/:userId/resend', async (req, res) => {
+  const id = companyIdOf(req);
+  const m = await one(`SELECT u.last_login_at FROM company_members cm JOIN users u ON u.id=cm.user_id WHERE cm.company_id=$1 AND cm.user_id=$2 AND cm.member_role<>'owner'`, [id, req.params.userId]);
+  if (!m) throw notFound('Team member not found.');
+  if (m.last_login_at) throw badRequest('This person has already logged in.');
+  await sendInvite(id, req.params.userId, req.user!.name);
+  res.json({ ok: true });
 });
 
 companyRouter.delete('/team/:userId', async (req, res) => {
   const id = companyIdOf(req);
-  requireOwner(req);
   if (req.params.userId === req.user!.id) throw badRequest('You cannot remove yourself.');
-  const m = await one(`DELETE FROM company_members WHERE company_id=$1 AND user_id=$2 AND member_role='member' RETURNING user_id`, [id, req.params.userId]);
+  const m = await one(`DELETE FROM company_members WHERE company_id=$1 AND user_id=$2 AND member_role<>'owner' RETURNING user_id`, [id, req.params.userId]);
   if (!m) throw notFound('Team member not found.');
   await q(`DELETE FROM users WHERE id=$1 AND role='company'`, [m.user_id]);
   res.json({ ok: true });

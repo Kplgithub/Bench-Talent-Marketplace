@@ -657,6 +657,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .social-login { margin-top: 14px; }
 .social-login .divider { position: relative; text-align: center; margin: 4px 0 12px; border: none; }
 .social-login .divider::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line); }
+.social-pending { border: 1px solid var(--line); background: var(--ivory); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.92rem; }
+.social-pending p { margin: 0 0 6px; }
+.social-pending .social-email { word-break: break-all; font-weight: 600; }
+.social-pending .link-btn { background: none; border: none; padding: 0; color: var(--text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; font-size: 0.88rem; }
 .social-login .divider span { position: relative; background: var(--paper); padding: 0 10px; font-size: 0.82rem; color: var(--muted); }
 
 /* Links inside running text are underlined so they do not rely on colour alone. */
@@ -689,7 +693,11 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .star-pick button { border: 0; background: transparent; padding: 2px; cursor: pointer; color: #cfc6b4; line-height: 0; }
 .star-pick button.on { color: var(--copper); }
 .star-pick button svg { fill: currentColor; }
-.review-request { border-left: 4px solid var(--copper); }
+.review-request { border-left: 4px solid var(--copper); scroll-margin-top: 96px; }
+.checkin-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-left: 4px solid var(--copper); margin-bottom: 20px; }
+.checkin-note h2 { font-size: 1.15rem; margin: 0 0 4px; }
+.checkin-note p { margin: 0; }
+@media (max-width: 560px) { .checkin-note .btn { width: 100%; } }
 
 /* Blog redesign */
 .blog-hero { background: linear-gradient(160deg, var(--band), var(--band-2)); color: #fff; padding: 48px 0 30px; }
@@ -772,6 +780,15 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .score-parts { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 0.92rem; }
 .score-parts li { display: flex; justify-content: space-between; }
 .score-missing { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }
+.score-missing li + li { margin-top: 4px; }
+#fix-skills, #fix-resume, #fix-education, #fix-work, #fix-projects, #d-role, #d-years, #d-rate-m, #d-email, #d-test { scroll-margin-top: 90px; }
+.card:target { outline: 2px solid var(--copper); outline-offset: 2px; }
+/* Company developer list: on phones the score sits under the name, because the Profile column is off screen. */
+.dev-score-inline { display: none; margin-top: 6px; }
+@media (max-width: 720px) {
+  .dev-score-inline { display: inline-flex; }
+  .table .dev-score-col { display: none; }
+}
 
 /* Homepage: hero fits the screen, tighter sections, JD text box */
 .section { padding: 44px 0; }
@@ -982,3 +999,54 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .dev-timeline li { padding-left: 16px; border-left: 2px solid var(--line-2); }
 .dev-timeline .t { font-weight: 600; color: var(--ink); }
 .dev-timeline .s { color: var(--muted); font-size: 0.9rem; }
+
+/* Company dashboard: last 30 days */
+.dash-30 { margin-bottom: 18px; }
+.dash-30-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.dash-30-head h2 { font-size: 1.2rem; margin: 0; }
+.dash-30-grid { margin-bottom: 0; grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 520px) { .dash-30-grid { grid-template-columns: 1fr; } .dash-30-grid .stat { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; padding: 14px 16px; } .dash-30-grid .stat .value { grid-row: span 2; min-width: 2.2ch; } .dash-30-grid .stat .label, .dash-30-grid .stat .sub { margin: 0; } }
+@media (min-width: 960px) { .dash-30-grid { grid-template-columns: repeat(3, 1fr); } }
+
+/* Client shortlist: share link */
+.share-sl { display: grid; gap: 12px; margin-bottom: 20px; }
+.share-sl h2 { font-size: 1.15rem; margin: 0 0 4px; }
+.share-sl-text p { margin: 0; }
+.share-sl-link { display: grid; gap: 8px; }
+.share-sl-link .input { font-size: 0.9rem; }
+.share-sl-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 860px) { .share-sl { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; } .share-sl > [role='alert'] { grid-column: 1 / -1; } }
+
+/* Shared shortlist page */
+.shared-sl { padding: 36px 0 60px; }
+.shared-sl-head { max-width: 720px; margin-bottom: 22px; }
+.shared-sl-head h1 { margin: 6px 0 8px; }
+.shared-sl-cta { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.shared-sl-cta p { margin: 0; }
+.shared-sl-head .eyebrow { color: var(--copper); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; }
+/* Company verification: GST and CIN side by side on wide screens */
+.vf-ids { display: grid; gap: 0 16px; }
+@media (min-width: 640px) { .vf-ids { grid-template-columns: 1fr 1fr; } }
+.mono-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; }
+.invoice-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gst-form .gst-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+@media (max-width: 720px) { .gst-form .gst-grid { grid-template-columns: 1fr; } }
+.invoice-table .inv-no, .invoice-table .inv-date { white-space: nowrap; }
+@media (max-width: 600px) {
+  .invoice-table thead { display: none; }
+  .invoice-table tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .invoice-table tr:last-child { border-bottom: 0; }
+  .invoice-table td { padding: 0; border: 0; }
+  .invoice-table .inv-no { font-weight: 600; }
+  .invoice-table .inv-amt { text-align: right; font-weight: 600; grid-column: 2; grid-row: 1; }
+  .invoice-table .inv-date, .invoice-table .inv-item { color: var(--muted); font-size: 0.9rem; grid-column: 1 / -1; }
+  .invoice-table .inv-act { grid-column: 1 / -1; margin-top: 8px; }
+/* Company team page */
+.team-table .input-sm { padding: 6px 10px; min-height: 0; font-size: .9rem; width: auto; }
+@media (max-width: 640px) {
+  .team-table thead { display: none; }
+  .team-table, .team-table tbody, .team-table tr, .team-table td { display: block; width: 100%; }
+  .team-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .team-table td { border: 0; padding: 4px 0; }
+  .team-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
+}

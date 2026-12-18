@@ -1,8 +1,11 @@
+import { roleBlock } from '@/components/company-role';
 import { api } from '@/lib/api';
 import { CompanyProfileForm } from './form';
 import { VerificationBox } from './verification';
 
 export default async function CompanyProfilePage() {
+  const blocked = await roleBlock('profile');
+  if (blocked) return blocked;
   const [me, skills, billing] = await Promise.all([api<any>('/api/company/me'), api<{ id: number; name: string }[]>('/api/company/skills'), api<any>('/api/company/billing')]);
   return (
     <>

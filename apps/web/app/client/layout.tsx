@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { api, currentUser, getSiteInfo } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
+import { SupportChat } from '@/components/support-chat';
 
 export const metadata: Metadata = { title: 'Client area', robots: { index: false, follow: false } };
 
@@ -24,6 +25,7 @@ export default async function ClientLayout({ children }: { children: React.React
   return (
     <AppShell brand={info.site.siteName} logoUrl={info.site.logoUrl} who={user.name} sub={me.profile.companyName || 'Client account'} nav={nav}>
       {children}
+      <SupportChat />
     </AppShell>
   );
 }

@@ -39,16 +39,16 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
       ) : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Developer</th><th>Role</th><th>Experience</th><th>Status</th><th>Listing</th><th>Profile</th><th></th></tr></thead>
+            <thead><tr><th>Developer</th><th>Role</th><th>Experience</th><th>Status</th><th>Listing</th><th className="dev-score-col">Profile</th><th></th></tr></thead>
             <tbody>
               {data.developers.map((d: any) => (
                 <tr key={d.id}>
-                  <td><Link href={`/company/developers/${d.id}`} style={{ fontWeight: 600, color: 'var(--ink)' }}>{d.name}</Link><div className="tiny muted">{d.platformId}{d.peid ? ` · ${d.peid}` : ' · no PEID'}</div></td>
+                  <td><Link href={`/company/developers/${d.id}`} style={{ fontWeight: 600, color: 'var(--ink)' }}>{d.name}</Link><div className="tiny muted">{d.platformId}{d.peid ? ` · ${d.peid}` : ' · no PEID'}</div>{d.profileScore ? <ScoreBadge score={d.profileScore.score} className="dev-score-inline" /> : null}</td>
                   <td>{d.roleTitle}</td>
                   <td>{formatExperience(d.expMonths)}</td>
                   <td><StatusBadge status={d.status} /></td>
                   <td className="small muted">{d.listing ? `Ends ${formatDate(d.listing.endsAt)}` : d.status === 'hired' ? `Hired ${formatDate(d.hiredAt)}` : '—'}</td>
-                  <td>{d.profileScore ? <span className={`badge ${d.profileScore.score >= 100 ? 'badge-green' : 'badge-amber'}`}>{d.profileScore.score}%</span> : null}</td>
+                  <td className="dev-score-col">{d.profileScore ? <ScoreBadge score={d.profileScore.score} /> : null}</td>
                   <td><DevRowActions dev={d} approved={approved} /></td>
                 </tr>
               ))}
@@ -58,4 +58,8 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
       )}
     </>
   );
+}
+
+function ScoreBadge({ score, className = '' }: { score: number; className?: string }) {
+  return <span className={`badge ${score >= 100 ? 'badge-green' : 'badge-amber'} ${className}`.trim()} title="Profile score">{score}% complete</span>;
 }

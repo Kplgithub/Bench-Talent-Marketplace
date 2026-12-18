@@ -154,8 +154,12 @@ export interface SearchOptions {
   /** Only developers who can start within this many days (no date set = available now). */
   availableWithinDays?: number;
   engagement?: 'full-time' | 'part-time';
+  /** Only developers with the Verified badge (ID and skill test checked by our team). */
+  verifiedOnly?: boolean;
   /** Only developers listed after this time (used by saved-search alerts). */
   listedSince?: Date | string;
+  /** Only developers employed by these companies (city and state pages). */
+  companyIds?: string[];
   /** Record search appearances for company analytics. Default true. */
   track?: boolean;
 }
@@ -197,13 +201,18 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     params.push(opts.availableWithinDays);
     where.push(`(COALESCE(d.available_from, current_date) <= current_date + make_interval(days => $${params.length}) )`);
   }
+  if (opts.verifiedOnly) where.push('d.verified');
   if (opts.engagement) {
     params.push(opts.engagement);
     where.push(`(d.engagement = 'both' OR d.engagement = $${params.length})`);
   }
+  if (opts.companyIds) {
+    params.push(opts.companyIds);
+    where.push(`d.company_id = ANY($${params.length}::uuid[])`);
+  }
   if (opts.listedSince) {
     params.push(opts.listedSince);
-    where.push(`EXISTS (SELECT 1 FROM slots s WHERE s.developer_id=d.id AND s.status='active' AND s.starts_at > $${params.length})`);
+    where.push(`COALESCE(d.listed_at, d.created_at) > $${params.length}`);
   }
   const rows = await q(
     `SELECT d.*, c.strength AS company_strength, c.completeness AS company_completeness, c.verified AS company_verified, ((c.featured_until IS NOT NULL AND c.featured_until > now()) OR (d.featured_until IS NOT NULL AND d.featured_until > now())) AS featured
@@ -213,9 +222,11 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
     params,
   );
   const scored = rows.map((d) => ({ d, match: matchPercent(p, d), strength: Number(d.company_strength), featured: !!d.featured, score: profileScore(d, { verified: d.company_verified, completeness: d.company_completeness }).score }));
-  // Same 5-point band: featured companies first, then stronger companies.
+  // Ranking band: the match % plus a small lift (up to 3 points) for a complete profile, so a 100% profile can
+  // move up one 5-point band but never past a clearly better match. The match % shown to clients is unchanged.
+  // Inside a band: featured first, then higher profile score, then stronger companies.
   scored.sort((a, b) => {
-    const band = Math.floor(b.match / 5) - Math.floor(a.match / 5);
+    const band = Math.floor(rankPoints(b.match, b.score) / 5) - Math.floor(rankPoints(a.match, a.score) / 5);
     if (band !== 0) return band;
     if (a.featured !== b.featured) return a.featured ? -1 : 1;
     if (Math.floor(b.score / 10) !== Math.floor(a.score / 10)) return Math.floor(b.score / 10) - Math.floor(a.score / 10);
@@ -228,8 +239,14 @@ export async function searchDevelopers(p: ParsedQuery, opts: SearchOptions = {})
   return { total: scored.length, results };
 }
 
-export async function logSearch(kind: string, query: string | null, count: number) {
-  await q('INSERT INTO search_log(kind, query, result_count) VALUES ($1,$2,$3)', [kind, query?.slice(0, 300) ?? null, count]).catch(() => undefined);
+/** Match % plus up to 3 points for profile score (0-100). Used only to order results. */
+export function rankPoints(match: number, profileScore: number): number {
+  return match + (Math.max(0, Math.min(100, profileScore)) / 100) * 3;
+}
+
+export async function logSearch(kind: string, query: string | null, count: number, extra: { skillIds?: number[]; clientUserId?: string | null } = {}) {
+  const skillIds = [...new Set(extra.skillIds ?? [])].slice(0, 20);
+  await q('INSERT INTO search_log(kind, query, result_count, skill_ids, client_user_id) VALUES ($1,$2,$3,$4,$5)', [kind, query?.slice(0, 300) ?? null, count, skillIds, extra.clientUserId ?? null]).catch(() => undefined);
 }
 
 export { allSkills };

@@ -16,6 +16,7 @@ interface CompanyData {
     id: string; name: string; slug: string; verified: boolean; technologies: string[]; services: string[]; industries: string[]; hasLogo: boolean;
     about: string | null; website: string | null; location: string | null; teamSize: string | null; yearsInBusiness: number | null; foundedYear?: number | null;
     createdAt: string; featured: boolean; ratingAvg: number; reviewCount: number; contactPerson?: string;
+    trust?: { gstChecked: boolean; cinChecked: boolean; documentChecked: boolean; verifiedAt: string | null } | null;
   };
   reviewBreakdown: ReviewBreakdown;
   requiresLogin?: boolean;
@@ -48,6 +49,32 @@ function Section({ title, children, id }: { title: string; children: React.React
   );
 }
 
+/** What our team checked. The GST and CIN numbers themselves are never shown here. */
+function TrustCard({ trust }: { trust: NonNullable<CompanyData['company']['trust']> | null }) {
+  const checks = trust ? [
+    trust.gstChecked && 'GST registration checked',
+    trust.cinChecked && 'Company registration (CIN) checked',
+    trust.documentChecked && 'Registration documents checked',
+  ].filter(Boolean) as string[] : [];
+  return (
+    <section className="card co-side-card co-trust" id="trust" aria-labelledby="trust-h">
+      <h2 id="trust-h"><Icon name="shield" size={18} /> Trust check</h2>
+      {trust ? (
+        <>
+          <p className="co-trust-status is-verified"><Icon name="check" size={14} /> Verified company</p>
+          {checks.length > 0 && <ul className="co-trust-list">{checks.map((t) => <li key={t}><Icon name="check" size={14} /> {t}</li>)}</ul>}
+          <p className="tiny muted" style={{ marginBottom: 0 }}>{trust.verifiedAt ? `Verified by our team in ${new Date(trust.verifiedAt).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}. ` : 'Verified by our team. '}Registration numbers are kept private.</p>
+        </>
+      ) : (
+        <>
+          <p className="co-trust-status">Not verified yet</p>
+          <p className="tiny muted" style={{ marginBottom: 0 }}>This company has not finished our GST and company registration check.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default async function CompanyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const user = await currentUser();
@@ -74,7 +101,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
             <div className="logo-slot co-logo">{c.hasLogo ? <img src={`/api/public/companies/${slug}/logo`} alt={`${c.name} logo`} width={88} height={88} /> : c.name.charAt(0)}</div>
             <div className="co-hero-text">
               <div className="co-hero-badges">
-                {c.verified && <span className="badge badge-ink"><Icon name="shield" size={12} /> Verified company</span>}
+                {c.verified && <a href="#trust" className="badge badge-ink co-verified-badge"><Icon name="shield" size={12} /> Verified company</a>}
                 {c.featured && <span className="badge badge-copper">Featured</span>}
               </div>
               <h1>{c.name}</h1>
@@ -157,6 +184,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
         </div>
 
         <aside className="co-side">
+          <TrustCard trust={c.verified ? c.trust ?? { gstChecked: false, cinChecked: false, documentChecked: false, verifiedAt: null } : null} />
           <div className="card co-side-card">
             <h2>Work with {c.name}</h2>
             {data.requiresLogin ? (

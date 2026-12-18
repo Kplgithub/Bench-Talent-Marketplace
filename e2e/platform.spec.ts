@@ -128,6 +128,7 @@ test.describe.serial('blog, hiring and platform features', () => {
     await login(cp, 'company', '/company/requirements');
     const card = cp.locator('article', { hasText: 'React developer for a clinic booking app' });
     await card.getByRole('button', { name: 'Propose a developer' }).click();
+    await card.getByLabel('Developer').selectOption({ label: 'Sneha Kulkarni' });
     await card.locator('textarea').fill('Sneha has built a similar booking app and can start on Monday.');
     await card.getByRole('button', { name: 'Send proposal' }).click();
     await expect(card).toContainText('You proposed');

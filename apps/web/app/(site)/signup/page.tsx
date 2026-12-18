@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { privateMetadata } from '@/lib/seo';
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { Icon } from '@/components/ui';
+import { SocialChooseNote } from '@/components/auth-forms';
 
 // Private page: kept out of search results, links on it are still followed.
 export const metadata: Metadata = privateMetadata('Sign up');
@@ -20,6 +22,7 @@ export default function SignupPage() {
           <h1>Create your account</h1>
           <p>Pick the account that fits you. Use your official work email.</p>
         </div>
+        <Suspense fallback={null}><SocialChooseNote /></Suspense>
         <div className="choose-grid">
           {CHOICES.map((c) => (
             <Link key={c.href} href={c.href} className={`choose-card ${c.tone}`}>

@@ -208,7 +208,7 @@ async function seedDemo() {
   const msgs: [string, string, string, string | null][] = [
     [clientIds[0], 'client', 'Hi, we need an Angular developer for a 6-month insurance portal project. Is Rohit available from next week?', null],
     [nimbusOwner!.owner_user_id, 'company', 'Hello Rahul, yes Rohit is available and can start on Monday. He has worked on a similar claims portal. Would you like to interview him first?', null],
-    [clientIds[0], 'client', 'Yes please. Sending an interview invite now.', JSON.stringify({ scheduledAt: new Date(Date.now() + 3 * 86400000).toISOString(), meetingLink: 'https://meet.example.com/abc-defg-hij', note: 'Technical round with our lead' })],
+    [clientIds[0], 'client', 'Yes please. Sending an interview invite now.', JSON.stringify({ scheduledAt: new Date(Date.now() + 3 * 86400000).toISOString(), meetingLink: 'https://meet.google.com/abc-defg-hij', note: 'Technical round with our lead' })],
     [nimbusOwner!.owner_user_id, 'company', 'Confirmed, Rohit will join the call. Thank you.', null],
   ];
   let t = Date.now() - 3 * 86400000;
@@ -262,6 +262,9 @@ async function seedDemo() {
     [clientIds[1], ['QA Automation', 'Playwright'], reqSkill ? [reqSkill.id] : []],
   );
   await q(`INSERT INTO proposals(requirement_id, company_id, developer_id, sent_by, message, rate_paise, available_from) VALUES ($1,$2,$3,$4,'Neha has built two banking regression suites and can start in two weeks.', 14500000, now()::date + 14)`, [req!.id, orbit!.id, devIds['Neha Gupta'], orbit!.owner_user_id]);
+
+  // Interview times for the demo developers, so the booking calendar has free slots.
+  await q(`UPDATE developers SET interview_hours='{"days":[1,2,3,4,5],"from":"11:00","to":"18:00","slotMinutes":30,"timeZone":"Asia/Kolkata"}' WHERE status='listed'`);
 
   await seedBlog();
   console.log(`[seed] demo companies: ${DEMO_COMPANIES.map((c) => `${c.email}`).join(', ')} (password ${DEMO_PASSWORD})`);
