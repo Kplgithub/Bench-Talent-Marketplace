@@ -8,6 +8,7 @@ import http from 'node:http';
 import { createApp } from '../src/app';
 import { pool, one, q } from '../src/lib/db';
 import { processDueSlots } from '../src/services/billing';
+import { sendHireCheckins } from '../src/services/checkin';
 import { resetAndSeed } from '../src/db/seed';
 
 let server: http.Server;
@@ -178,6 +179,50 @@ test('client says not hiring: the full held amount goes back to the company', as
   const t = await one(`SELECT id FROM threads WHERE developer_id=$1 AND client_user_id=(SELECT id FROM users WHERE email='rahul@client.example.com')`, [a.devId]);
   assert.equal((await call(`/api/chat/threads/${t!.id}/close`, { cookie: a.client, method: 'POST' })).status, 400);
   assert.equal((await call(`/api/chat/threads/${t!.id}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ body: 'Thanks for your time.' }) })).status, 201);
+});
+
+test('30 days after a hire the client gets one check-in email with a review link; the review waits for admin approval', async () => {
+  // Rahul hired Pooja Iyer (Orbit) in the test above.
+  const hire = await one(`SELECT dr.id, dr.company_id, dr.client_user_id FROM detail_requests dr JOIN developers d ON d.id=dr.developer_id JOIN users u ON u.id=dr.client_user_id
+                           WHERE d.name='Pooja Iyer' AND u.email='rahul@client.example.com' AND dr.outcome='hired'`);
+  assert.ok(hire, 'hire from the earlier test');
+  await q(`DELETE FROM reviews WHERE client_user_id=$1 AND company_id=$2`, [hire!.client_user_id, hire!.company_id]);
+  await q(`DELETE FROM review_requests WHERE client_user_id=$1 AND company_id=$2`, [hire!.client_user_id, hire!.company_id]);
+  const mails = async () => (await one(`SELECT COUNT(*)::int AS n FROM email_log WHERE template_key='hire_checkin' AND to_email='rahul@client.example.com'`))!.n;
+  const before = await mails();
+  // Day 29: nothing yet.
+  await q(`UPDATE detail_requests SET outcome_at=now() - interval '29 days', checkin_sent_at=NULL WHERE id=$1`, [hire!.id]);
+  await sendHireCheckins();
+  assert.equal(await mails(), before, 'not before 30 days');
+  // Day 31: one email and one review request.
+  await q(`UPDATE detail_requests SET outcome_at=now() - interval '31 days' WHERE id=$1`, [hire!.id]);
+  await sendHireCheckins();
+  assert.equal(await mails(), before + 1);
+  const mail = await one(`SELECT subject, body_text FROM email_log WHERE template_key='hire_checkin' ORDER BY created_at DESC LIMIT 1`);
+  assert.equal(mail!.subject, 'How is Pooja Iyer doing?');
+  assert.match(mail!.body_text, /30 days since you hired Pooja Iyer/);
+  assert.match(mail!.body_text, /\/client\/reviews/);
+  assert.doesNotMatch(mail!.body_text, /\bAI\b/);
+  // Running the job again sends nothing more.
+  await sendHireCheckins();
+  assert.equal(await mails(), before + 1, 'only once');
+  const client = await login('rahul@client.example.com');
+  const mine = await call('/api/client/review-requests', { cookie: client });
+  const ask = mine.body.requests.find((r: any) => r.kind === 'checkin');
+  assert.ok(ask, 'check-in shows on My reviews');
+  assert.equal(ask.developerName, 'Pooja Iyer');
+  const done = await call(`/api/client/review-requests/${ask.id}/review`, { cookie: client, method: 'POST', body: JSON.stringify({ rating: 5, body: 'Pooja settled in fast and ships every week.' }) });
+  assert.equal(done.status, 201);
+  assert.equal(done.body.status, 'pending');
+  const slug = (await one(`SELECT slug FROM companies WHERE id=$1`, [hire!.company_id]))!.slug;
+  const pub = await call(`/api/public/companies/${slug}`);
+  assert.ok(!JSON.stringify(pub.body).includes('Pooja settled in fast'), 'not live before admin approval');
+  const review = await one(`SELECT id, status FROM reviews WHERE client_user_id=$1 AND company_id=$2`, [hire!.client_user_id, hire!.company_id]);
+  assert.equal(review!.status, 'pending');
+  // A client who already reviewed the company gets no check-in.
+  await q(`UPDATE detail_requests SET checkin_sent_at=NULL WHERE id=$1`, [hire!.id]);
+  await sendHireCheckins();
+  assert.equal(await mails(), before + 1, 'no check-in after a review');
 });
 
 test('company sees its own developers with private fields, and cannot see another company', async () => {

@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { errorMessage, post } from '@/lib/client';
 
 /** Answer a company's review request (id) or review a company directly (companyId): 1 to 5 stars and a few words. Goes live after the admin approves it. */
-export function ReviewRequestForm({ id, companyId, companyName, developerName }: { id?: string; companyId?: string; companyName: string; developerName: string }) {
+export function ReviewRequestForm({ id, companyId, companyName, developerName, checkin }: { id?: string; companyId?: string; companyName: string; developerName: string; checkin?: boolean }) {
   const router = useRouter();
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
@@ -24,9 +24,11 @@ export function ReviewRequestForm({ id, companyId, companyName, developerName }:
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
   return (
-    <form className="card review-request" onSubmit={submit}>
-      <h2 style={{ fontSize: '1.15rem' }}>{id ? `${companyName} asked for your review` : `Review ${companyName}`}</h2>
-      <p className="muted small">You talked to them about {developerName}. Tell others how it went. Your review goes live after a quick check.</p>
+    <form className="card review-request" id={id ? `rr-${id}` : undefined} onSubmit={submit}>
+      <h2 style={{ fontSize: '1.15rem' }}>{checkin ? `How is ${developerName} doing?` : id ? `${companyName} asked for your review` : `Review ${companyName}`}</h2>
+      <p className="muted small">{checkin
+        ? `It has been 30 days since you hired ${developerName} from ${companyName}. Tell others how it is going. Your review goes live after a quick check.`
+        : `You talked to them about ${developerName}. Tell others how it went. Your review goes live after a quick check.`}</p>
       {error && <div className="form-error">{error}</div>}
       <div className="star-pick" role="radiogroup" aria-label="Rating" onMouseLeave={() => setHover(0)}>
         {[1, 2, 3, 4, 5].map((n) => (
