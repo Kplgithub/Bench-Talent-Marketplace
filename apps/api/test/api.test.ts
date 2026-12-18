@@ -8,6 +8,7 @@ import http from 'node:http';
 import { createApp } from '../src/app';
 import { pool, one, q } from '../src/lib/db';
 import { processDueSlots } from '../src/services/billing';
+import { sendHireCheckins } from '../src/services/checkin';
 import { resetAndSeed } from '../src/db/seed';
 import { sendSearchAlerts } from '../src/services/alerts';
 
@@ -179,6 +180,50 @@ test('client says not hiring: the full held amount goes back to the company', as
   const t = await one(`SELECT id FROM threads WHERE developer_id=$1 AND client_user_id=(SELECT id FROM users WHERE email='rahul@client.example.com')`, [a.devId]);
   assert.equal((await call(`/api/chat/threads/${t!.id}/close`, { cookie: a.client, method: 'POST' })).status, 400);
   assert.equal((await call(`/api/chat/threads/${t!.id}/messages`, { cookie: a.client, method: 'POST', body: JSON.stringify({ body: 'Thanks for your time.' }) })).status, 201);
+});
+
+test('30 days after a hire the client gets one check-in email with a review link; the review waits for admin approval', async () => {
+  // Rahul hired Pooja Iyer (Orbit) in the test above.
+  const hire = await one(`SELECT dr.id, dr.company_id, dr.client_user_id FROM detail_requests dr JOIN developers d ON d.id=dr.developer_id JOIN users u ON u.id=dr.client_user_id
+                           WHERE d.name='Pooja Iyer' AND u.email='rahul@client.example.com' AND dr.outcome='hired'`);
+  assert.ok(hire, 'hire from the earlier test');
+  await q(`DELETE FROM reviews WHERE client_user_id=$1 AND company_id=$2`, [hire!.client_user_id, hire!.company_id]);
+  await q(`DELETE FROM review_requests WHERE client_user_id=$1 AND company_id=$2`, [hire!.client_user_id, hire!.company_id]);
+  const mails = async () => (await one(`SELECT COUNT(*)::int AS n FROM email_log WHERE template_key='hire_checkin' AND to_email='rahul@client.example.com'`))!.n;
+  const before = await mails();
+  // Day 29: nothing yet.
+  await q(`UPDATE detail_requests SET outcome_at=now() - interval '29 days', checkin_sent_at=NULL WHERE id=$1`, [hire!.id]);
+  await sendHireCheckins();
+  assert.equal(await mails(), before, 'not before 30 days');
+  // Day 31: one email and one review request.
+  await q(`UPDATE detail_requests SET outcome_at=now() - interval '31 days' WHERE id=$1`, [hire!.id]);
+  await sendHireCheckins();
+  assert.equal(await mails(), before + 1);
+  const mail = await one(`SELECT subject, body_text FROM email_log WHERE template_key='hire_checkin' ORDER BY created_at DESC LIMIT 1`);
+  assert.equal(mail!.subject, 'How is Pooja Iyer doing?');
+  assert.match(mail!.body_text, /30 days since you hired Pooja Iyer/);
+  assert.match(mail!.body_text, /\/client\/reviews/);
+  assert.doesNotMatch(mail!.body_text, /\bAI\b/);
+  // Running the job again sends nothing more.
+  await sendHireCheckins();
+  assert.equal(await mails(), before + 1, 'only once');
+  const client = await login('rahul@client.example.com');
+  const mine = await call('/api/client/review-requests', { cookie: client });
+  const ask = mine.body.requests.find((r: any) => r.kind === 'checkin');
+  assert.ok(ask, 'check-in shows on My reviews');
+  assert.equal(ask.developerName, 'Pooja Iyer');
+  const done = await call(`/api/client/review-requests/${ask.id}/review`, { cookie: client, method: 'POST', body: JSON.stringify({ rating: 5, body: 'Pooja settled in fast and ships every week.' }) });
+  assert.equal(done.status, 201);
+  assert.equal(done.body.status, 'pending');
+  const slug = (await one(`SELECT slug FROM companies WHERE id=$1`, [hire!.company_id]))!.slug;
+  const pub = await call(`/api/public/companies/${slug}`);
+  assert.ok(!JSON.stringify(pub.body).includes('Pooja settled in fast'), 'not live before admin approval');
+  const review = await one(`SELECT id, status FROM reviews WHERE client_user_id=$1 AND company_id=$2`, [hire!.client_user_id, hire!.company_id]);
+  assert.equal(review!.status, 'pending');
+  // A client who already reviewed the company gets no check-in.
+  await q(`UPDATE detail_requests SET checkin_sent_at=NULL WHERE id=$1`, [hire!.id]);
+  await sendHireCheckins();
+  assert.equal(await mails(), before + 1, 'no check-in after a review');
 });
 
 test('company sees its own developers with private fields, and cannot see another company', async () => {
@@ -440,7 +485,7 @@ test('a company can pay to feature one developer, and pays a fee before verifica
   // Verification: upload is refused until paid.
   const co = await one(`SELECT id FROM companies WHERE work_email='priya@nimbus.example.com'`);
   await q(`UPDATE companies SET verification_paid_at=NULL WHERE id=$1`, [co!.id]);
-  const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'doc.pdf');
+  const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'doc.pdf'); form.append('gstNumber', '27AAACB1234C1ZF');
   const up = await fetch(base + '/api/company/verification', { method: 'POST', body: form, headers: { cookie } });
   assert.equal(up.status, 400);
   const vo = await call('/api/company/verification/order', { cookie, method: 'POST' });
@@ -449,6 +494,38 @@ test('a company can pay to feature one developer, and pays a fee before verifica
   assert.equal((await call('/api/payments/verify', { cookie, method: 'POST', body: JSON.stringify(vs.body) })).status, 200);
   assert.ok((await one(`SELECT verification_paid_at FROM companies WHERE id=$1`, [co!.id]))!.verification_paid_at);
   await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...cur }) });
+});
+
+test('company trust: GST and CIN go to the admin, the public page shows only what was checked', async () => {
+  const cookie = await login('priya@nimbus.example.com');
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const co = await one(`SELECT id, slug FROM companies WHERE work_email='priya@nimbus.example.com'`);
+  await q(`UPDATE companies SET verified=false, verified_at=NULL, verification_status='none', verification_paid_at=now(), gst_number=NULL, cin_number=NULL WHERE id=$1`, [co!.id]);
+  const send = (fields: Record<string, string>) => {
+    const form = new FormData(); form.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), 'gst.pdf');
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    return fetch(base + '/api/company/verification', { method: 'POST', body: form, headers: { cookie } });
+  };
+  assert.equal((await send({})).status, 400, 'a number is required');
+  assert.equal((await send({ gstNumber: '27AAACB1234C1Z5' })).status, 400, 'wrong GST check digit');
+  assert.equal((await send({ gstNumber: '27AAACB1234C1ZF', cinNumber: 'X123' })).status, 400, 'bad CIN');
+  assert.equal((await send({ gstNumber: '27 aaacb1234c1zf', cinNumber: 'u72200mh2015ptc123456' })).status, 200);
+  const me = await call('/api/company/me', { cookie });
+  assert.equal(me.body.company.verification.gstNumber, '27AAACB1234C1ZF');
+  const list = await call('/api/admin/verifications', { cookie: admin });
+  const row = list.body.companies.find((c: any) => c.id === co!.id);
+  assert.equal(row.verification.status, 'submitted');
+  assert.equal(row.verification.cinNumber, 'U72200MH2015PTC123456');
+  let pub = await call(`/api/public/companies/${co!.slug}`);
+  assert.equal(pub.body.company.trust, null, 'no trust block before approval');
+  assert.equal((await call(`/api/admin/companies/${co!.id}/verified`, { cookie: admin, method: 'POST', body: JSON.stringify({ verified: true }) })).status, 200);
+  pub = await call(`/api/public/companies/${co!.slug}`);
+  assert.equal(pub.body.company.verified, true);
+  assert.deepEqual({ ...pub.body.company.trust, verifiedAt: !!pub.body.company.trust.verifiedAt }, { gstChecked: true, cinChecked: true, documentChecked: true, verifiedAt: true });
+  const text = JSON.stringify(pub.body);
+  assert.ok(!text.includes('AAACB1234C') && !text.includes('PTC123456'), 'numbers never reach the public page');
+  const signedIn = JSON.stringify((await call(`/api/public/companies/${co!.slug}`, { cookie: await login('rahul@client.example.com') })).body);
+  assert.ok(!signedIn.includes('AAACB1234C'), 'not for signed-in clients either');
 });
 
 test('admins sign in only through the admin sign-in', async () => {
@@ -460,6 +537,243 @@ test('admins sign in only through the admin sign-in', async () => {
   assert.equal(admin.status, 200);
   assert.ok(admin.cookie?.startsWith('bh_admin='));
   assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
+});
+
+test('bell: shortlist, chat and review events notify the right side; blocked messages never notify; opening a chat marks it read', async () => {
+  const kinds = async (email: string) => (await q(`SELECT n.kind, n.title, n.body, n.count, n.read_at FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.email=$1 ORDER BY n.created_at DESC`, [email]));
+  await q(`DELETE FROM notifications`);
+  const wait = () => new Promise((r) => setTimeout(r, 300)); // notifications are written in the background
+  const { client, company, devId } = await shortlistAndUnlock('rahul@client.example.com', 'ravi@orbit.example.com', 'Neha Gupta');
+  await wait();
+  const co = await kinds('ravi@orbit.example.com');
+  assert.ok(co.some((n) => n.kind === 'shortlist_new' && /Neha Gupta was shortlisted/.test(n.title)), 'company told about the shortlist');
+  assert.ok(!JSON.stringify(co).includes('Rahul'), 'client stays anonymous in the shortlist notification');
+  const cl = await kinds('rahul@client.example.com');
+  assert.ok(cl.some((n) => n.kind === 'shortlist_approved'), 'client told the chat is open');
+
+  const t = await call('/api/chat/threads', { cookie: client, method: 'POST', body: JSON.stringify({ developerId: devId }) });
+  const bad = await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: client, method: 'POST', body: JSON.stringify({ body: 'call me on 9876543210' }) });
+  assert.equal(bad.status, 422);
+  for (const body of ['Hi, is Neha free next month?', 'Also, can she work in IST hours?']) {
+    assert.equal((await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: client, method: 'POST', body: JSON.stringify({ body }) })).status, 201);
+  }
+  await wait();
+  const chat = (await kinds('ravi@orbit.example.com')).filter((n) => n.kind === 'chat_message');
+  assert.equal(chat.length, 1, 'one bell entry per chat');
+  assert.equal(chat[0].count, 2);
+  assert.match(chat[0].body, /IST hours/);
+  assert.ok(!JSON.stringify(chat).includes('9876543210'), 'blocked message is not in any notification');
+
+  const list = await call('/api/notifications', { cookie: company });
+  assert.equal(list.status, 200);
+  assert.ok(list.body.unread >= 2);
+  const before = list.body.unread;
+  assert.equal((await call(`/api/chat/threads/${t.body.threadId}`, { cookie: company })).status, 200);
+  await wait();
+  const after = await call('/api/notifications', { cookie: company });
+  assert.equal(after.body.unread, before - 1, 'opening the chat marks its entry read');
+  assert.equal((await call('/api/notifications/read-all', { cookie: company, method: 'POST' })).body.ok, true);
+  assert.equal((await call('/api/notifications', { cookie: company })).body.unread, 0);
+
+  // Company asks for a review -> client; client writes it -> company; admin approves -> company.
+  assert.equal((await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: company, method: 'POST', body: JSON.stringify({ body: 'Yes, she is free from the 1st.' }) })).status, 201);
+  const rahul = await one(`SELECT id FROM users WHERE email='rahul@client.example.com'`);
+  // An earlier test may have left a review from this client for this company; one review per client per company.
+  await q(`DELETE FROM reviews WHERE client_user_id=$1 AND company_id=(SELECT company_id FROM developers WHERE id=$2)`, [rahul!.id, devId]);
+  assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body: JSON.stringify({ developerId: devId, clientUserId: rahul!.id }) })).status, 201);
+  await wait();
+  const cl2 = await kinds('rahul@client.example.com');
+  assert.ok(cl2.some((n) => n.kind === 'chat_message'), 'client told about the reply');
+  assert.ok(cl2.some((n) => n.kind === 'review_request'));
+  const rr = (await call('/api/client/review-requests', { cookie: client })).body.requests[0];
+  assert.equal((await call(`/api/client/review-requests/${rr.id}/review`, { cookie: client, method: 'POST', body: JSON.stringify({ rating: 5, body: 'Very smooth hiring, quick replies.' }) })).status, 201);
+  await wait();
+  assert.ok((await kinds('ravi@orbit.example.com')).some((n) => n.kind === 'review_received'));
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie;
+  const review = await one(`SELECT r.id FROM reviews r JOIN companies c ON c.id=r.company_id WHERE c.work_email='ravi@orbit.example.com' AND r.status='pending' ORDER BY r.created_at DESC LIMIT 1`);
+  assert.equal((await call(`/api/admin/reviews/${review!.id}/status`, { cookie: admin, method: 'POST', body: JSON.stringify({ status: 'approved' }) })).status, 200);
+  await wait();
+  assert.ok((await kinds('ravi@orbit.example.com')).some((n) => n.kind === 'review_live'));
+
+  // Push opt-in: key is served, only https push addresses are saved, visitors and admins get no bell.
+  const key = await call('/api/notifications/push/key', { cookie: client });
+  assert.match(key.body.publicKey, /^[A-Za-z0-9_-]{80,}$/);
+  assert.equal((await call('/api/notifications/push/subscribe', { cookie: client, method: 'POST', body: JSON.stringify({ endpoint: 'http://evil.example/x', keys: { p256dh: 'x'.repeat(20), auth: 'y'.repeat(8) } }) })).status, 400);
+  assert.equal((await call('/api/notifications/push/subscribe', { cookie: client, method: 'POST', body: JSON.stringify({ endpoint: 'https://push.example.com/abc', keys: { p256dh: 'x'.repeat(20), auth: 'y'.repeat(8) } }) })).status, 201);
+  assert.equal((await call('/api/notifications/push/unsubscribe', { cookie: client, method: 'POST', body: JSON.stringify({ endpoint: 'https://push.example.com/abc' }) })).status, 200);
+  assert.equal((await call('/api/notifications')).status, 401);
+  assert.notEqual((await call('/api/notifications', { cookie: admin })).status, 200);
+});
+
+/* ---------------- Post a requirement without an account, and alerts ---------------- */
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const leadBody = { name: 'Neha Kapoor', email: 'neha@acmefin.com', companyName: 'Acme Fin', skills: ['React'], minYears: 2, budget: 500000, engagement: 'full-time', city: 'Pune', notes: 'Call me on 9876543210' };
+
+test('a visitor posts a requirement without an account and sees matching developers with the company hidden', async () => {
+  const bad = await call('/api/public/requirement-leads', { method: 'POST', body: JSON.stringify({ ...leadBody, email: 'neha@gmail.com' }) });
+  assert.equal(bad.status, 400);
+  const r = await call('/api/public/requirement-leads', { method: 'POST', body: JSON.stringify(leadBody) });
+  assert.equal(r.status, 201);
+  assert.ok(r.body.total >= 1);
+  assert.ok(r.body.token);
+  for (const d of r.body.developers) {
+    assert.deepEqual(Object.keys(d).sort(), ['availability', 'expMonths', 'featured', 'id', 'matchPercent', 'name', 'rates', 'skills', 'verified']);
+  }
+  const row = await one(`SELECT * FROM requirement_leads WHERE email='neha@acmefin.com'`);
+  assert.equal(row!.city, 'Pune');
+  assert.equal(row!.skills[0], 'React');
+  assert.doesNotMatch(row!.notes, /9876543210/);
+  const page = await call(`/api/public/requirement-leads/${r.body.token}`);
+  assert.equal(page.status, 200);
+  assert.equal(page.body.lead.companyName, 'Acme Fin');
+  assert.equal(page.body.lead.email, undefined);
+  assert.equal((await call('/api/public/requirement-leads/00000000-0000-0000-0000-000000000000')).status, 404);
+  await wait(300);
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE to_email='neha@acmefin.com' AND template_key='lead_received'`));
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE template_key='lead_admin' AND body_text LIKE '%neha@acmefin.com%'`));
+  // The admin sees the lead and can change its status.
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345' }) })).cookie!;
+  const list = await call('/api/admin/leads', { cookie: admin });
+  assert.equal(list.status, 200);
+  const lead = list.body.leads.find((l: any) => l.email === 'neha@acmefin.com');
+  assert.ok(lead);
+  assert.equal((await call(`/api/admin/leads/${lead.id}`, { cookie: admin, method: 'POST', body: JSON.stringify({ status: 'contacted' }) })).status, 200);
+  assert.equal((await one(`SELECT status FROM requirement_leads WHERE id=$1`, [lead.id]))!.status, 'contacted');
+});
+
+test('a newly listed matching developer is emailed once to the lead and to an open client requirement; the stop link turns it off', async () => {
+  const { sendRequirementAlerts, stopSig } = await import('../src/services/leads');
+  const lead = await one(`SELECT id FROM requirement_leads WHERE email='neha@acmefin.com'`);
+  const client = await login('rahul@client.example.com');
+  const rq = await call('/api/client/requirements', { cookie: client, method: 'POST', body: JSON.stringify({ title: 'React developer for a portal', description: 'React developer to build an insurance portal with our team for six months.', skills: ['React'], minYears: 1 }) });
+  assert.equal(rq.status, 201);
+  // Pretend the last alert ran long ago, so the seeded developers count as new.
+  await q(`UPDATE requirement_leads SET last_alerted_at='2000-01-01' WHERE id=$1`, [lead!.id]);
+  await q(`UPDATE requirements SET last_alerted_at='2000-01-01' WHERE id=$1`, [rq.body.id]);
+  await q(`DELETE FROM email_log WHERE template_key='requirement_match_alert'`);
+  const first = await sendRequirementAlerts();
+  assert.ok(first.sent >= 2);
+  await wait(300);
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE to_email='neha@acmefin.com' AND template_key='requirement_match_alert'`));
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE to_email='rahul@client.example.com' AND template_key='requirement_match_alert'`));
+  const again = await sendRequirementAlerts();
+  assert.equal(again.sent, 0);
+  assert.equal((await call('/api/public/alerts/set', { method: 'POST', body: JSON.stringify({ kind: 'lead', id: lead!.id, sig: 'x'.repeat(32), on: false }) })).status, 404);
+  assert.equal((await call('/api/public/alerts/set', { method: 'POST', body: JSON.stringify({ kind: 'lead', id: lead!.id, sig: stopSig('lead', lead!.id), on: false }) })).status, 200);
+  assert.equal((await one(`SELECT alerts FROM requirement_leads WHERE id=$1`, [lead!.id]))!.alerts, false);
+  assert.equal((await call(`/api/client/requirements/${rq.body.id}/alerts`, { cookie: client, method: 'POST', body: JSON.stringify({ on: false }) })).status, 200);
+  assert.equal((await one(`SELECT alerts FROM requirements WHERE id=$1`, [rq.body.id]))!.alerts, false);
+});
+
+test('a developer gets one email when a client shortlists them, without the client name', async () => {
+  const client = await login('rahul@client.example.com');
+  const dev = await one(`SELECT id, email FROM developers WHERE name='Meera Joshi'`);
+  await q(`DELETE FROM shortlists WHERE developer_id=$1`, [dev!.id]);
+  assert.equal((await call(`/api/client/shortlist/${dev!.id}`, { cookie: client, method: 'POST' })).status, 201);
+  assert.equal((await call(`/api/client/shortlist/${dev!.id}`, { cookie: client, method: 'POST' })).status, 201);
+  await wait(300);
+  const mails = await q(`SELECT body_text FROM email_log WHERE to_email=$1 AND template_key='developer_shortlisted'`, [dev!.email]);
+  assert.equal(mails.length, 1);
+  assert.doesNotMatch(mails[0].body_text, /Rahul/);
+});
+
+test('public reviews list and the homepage show only approved reviews of approved companies, with a rating summary and filter', async () => {
+  const approved = await q(`SELECT r.id FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.status='approved' AND c.status='approved'`);
+  const someone = await one(`SELECT r.id, r.body FROM reviews r JOIN companies c ON c.id=r.company_id WHERE r.status='approved' AND c.status='approved' LIMIT 1`);
+  assert.ok(someone, 'seed has an approved review');
+  await q(`UPDATE reviews SET status='pending', body='PENDING REVIEW TEXT' WHERE id=$1`, [someone!.id]);
+  try {
+    const all = await call('/api/public/reviews');
+    assert.equal(all.status, 200);
+    assert.equal(all.body.total, approved.length - 1);
+    assert.equal(all.body.stats.count, approved.length - 1);
+    assert.ok(!JSON.stringify(all.body).includes('PENDING REVIEW TEXT'));
+    for (const r of all.body.reviews) {
+      assert.deepEqual(Object.keys(r).sort(), ['body', 'clientCompany', 'clientName', 'companyName', 'companySlug', 'createdAt', 'rating', 'title']);
+      assert.match(r.clientName, /^\S+( \S\.)?$/); // first name and initial only
+    }
+    const five = await call('/api/public/reviews?rating=5');
+    assert.ok(five.body.reviews.every((r: any) => r.rating === 5));
+    assert.equal(five.body.total, five.body.stats.byStar[5]);
+    const home = await call('/api/public/home');
+    assert.ok(!JSON.stringify(home.body.reviews).includes('PENDING REVIEW TEXT'));
+    assert.equal(home.body.reviewStats.count, approved.length - 1);
+  } finally {
+    await q(`UPDATE reviews SET status='approved', body=$2 WHERE id=$1`, [someone!.id, someone!.body]);
+  }
+});
+
+test('every payment gets a GST invoice: CGST + SGST in the same state, IGST otherwise; PDF download and email with the PDF attached', async () => {
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const settings = (await call('/api/admin/billing', { cookie: admin })).body.settings;
+  assert.equal((await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...settings, gstPercent: 18 }) })).status, 200);
+  assert.equal((await call('/api/admin/billing/invoice-settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ legalName: 'Unbench Technologies Pvt Ltd', gstin: 'XX123', sacCode: '998599' }) })).status, 400, 'bad GSTIN refused');
+  const saved = await call('/api/admin/billing/invoice-settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ legalName: 'Unbench Technologies Pvt Ltd', gstin: '27aaacu1234f1z5', address: 'Pune', sacCode: '998599' }) });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.stateCode, '27', 'state comes from the GSTIN');
+
+  // Company in Maharashtra too -> CGST + SGST.
+  const company = await login('amit@kestrel.example.com');
+  assert.equal((await call('/api/company/billing/details', { cookie: company, method: 'PUT', body: JSON.stringify({ gstin: 'BAD' }) })).status, 400);
+  const det = await call('/api/company/billing/details', { cookie: company, method: 'PUT', body: JSON.stringify({ gstin: '27ABCDE1234F1Z5', billingAddress: 'Baner, Pune', billingState: '29' }) });
+  assert.equal(det.body.billingState, '27', 'GSTIN state wins over the picked state');
+  const order = await call('/api/company/billing/orders', { cookie: company, method: 'POST', body: JSON.stringify({ slots: 1 }) });
+  await pay(company, order.body.order);
+  const inv = await one(`SELECT id, number, amount_paise FROM invoices WHERE order_id=$1`, [order.body.order.id]);
+  const v = (await call(`/api/company/billing/invoices/${inv!.id}`, { cookie: company })).body.invoice;
+  assert.equal(v.supply, 'intra');
+  assert.equal(v.gstPercent, 18);
+  assert.equal(v.cgstPaise + v.sgstPaise, v.taxPaise);
+  assert.equal(v.subtotalPaise + v.taxPaise, v.amountPaise);
+  assert.equal(v.billedTo.gstin, '27ABCDE1234F1Z5');
+  assert.equal(v.seller.name, 'Unbench Technologies Pvt Ltd');
+  assert.equal(v.sacCode, '998599');
+
+  const pdf = await fetch(`${base}/api/company/billing/invoices/${inv!.id}/pdf`, { headers: { cookie: company } });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(pdf.headers.get('content-disposition') ?? '', new RegExp(`${inv!.number}\\.pdf`));
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  // Another company cannot open it.
+  const other = await login('priya@nimbus.example.com');
+  assert.equal((await fetch(`${base}/api/company/billing/invoices/${inv!.id}/pdf`, { headers: { cookie: other } })).status, 404);
+
+  // The payment email carries the PDF; "Email me" sends it again.
+  await new Promise((r) => setTimeout(r, 500));
+  const paidMail = await one(`SELECT attachments FROM email_log WHERE template_key='payment_received' AND to_email='amit@kestrel.example.com' ORDER BY created_at DESC LIMIT 1`);
+  assert.deepEqual(paidMail!.attachments, [`${inv!.number}.pdf`]);
+  const em = await call(`/api/company/billing/invoices/${inv!.id}/email`, { cookie: company, method: 'POST' });
+  assert.equal(em.status, 200);
+  const again = await one(`SELECT subject, attachments FROM email_log WHERE template_key='invoice_issued' ORDER BY created_at DESC LIMIT 1`);
+  assert.match(again!.subject, new RegExp(inv!.number));
+  assert.deepEqual(again!.attachments, [`${inv!.number}.pdf`]);
+
+  // Client in another state -> IGST; hire fee invoice is in the client's account and emailed.
+  const pick = await one(
+    `SELECT d.name, u.email FROM developers d JOIN companies c ON c.id=d.company_id JOIN users u ON u.id=c.owner_user_id
+      WHERE d.status='listed' AND c.status='approved' AND NOT EXISTS (SELECT 1 FROM detail_requests r WHERE r.developer_id=d.id) ORDER BY d.name LIMIT 1`,
+  );
+  const a = await shortlistAndUnlock('rahul@client.example.com', pick!.email, pick!.name);
+  assert.equal((await call('/api/client/billing-details', { cookie: a.client, method: 'PUT', body: JSON.stringify({ billingState: '29', billingAddress: 'Bengaluru' }) })).status, 200);
+  const unlockInv = await one(`SELECT i.data FROM invoices i JOIN detail_requests r ON r.unlock_order_id=i.order_id WHERE r.id=$1`, [a.requestId]);
+  assert.ok(unlockInv!.data.seller, 'the held shortlist payment has a GST invoice too');
+  const o = await call(`/api/client/hire/${a.devId}/order`, { cookie: a.client, method: 'POST' });
+  await pay(a.client, o.body.order);
+  const list = await call('/api/client/invoices', { cookie: a.client });
+  const hireInv = list.body.invoices.find((i: any) => i.purpose === 'client_hire');
+  assert.ok(hireInv, 'hire fee invoice listed for the client');
+  const hv = (await call(`/api/client/invoices/${hireInv.id}`, { cookie: a.client })).body.invoice;
+  assert.equal(hv.supply, 'inter');
+  assert.equal(hv.igstPaise, hv.taxPaise);
+  assert.ok(hv.taxPaise > 0);
+  assert.equal((await fetch(`${base}/api/client/invoices/${hireInv.id}/pdf`, { headers: { cookie: a.client } })).status, 200);
+  assert.equal((await fetch(`${base}/api/client/invoices/${inv!.id}/pdf`, { headers: { cookie: a.client } })).status, 404, 'a client cannot open a company invoice');
+  await new Promise((r) => setTimeout(r, 500));
+  const clientMail = await one(`SELECT attachments FROM email_log WHERE template_key='invoice_issued' AND to_email='rahul@client.example.com' ORDER BY created_at DESC LIMIT 1`);
+  assert.deepEqual(clientMail!.attachments, [`${hireInv.number}.pdf`]);
+
+  await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify(settings) });
 });
 
 test('shortlist share link shows only visitor fields, and the client can replace or stop it', async () => {
@@ -530,4 +844,89 @@ test('saved search alert emails a client when a newly listed developer matches',
   await new Promise((res) => setTimeout(res, 300));
   assert.equal(Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n), n1);
   await call(`/api/client/searches/${s.body.id}`, { cookie: fatima, method: 'DELETE' });
+});
+
+test('Google sign-in: existing accounts log in, new people finish the sign-up form without a password, admins and personal emails are refused', async () => {
+  process.env.GOOGLE_CLIENT_ID = 'test-id';
+  process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
+  const realFetch = globalThis.fetch;
+  let profile: Record<string, unknown> = {};
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'tok' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url.startsWith('https://openidconnect.googleapis.com/')) return new Response(JSON.stringify(profile), { status: 200, headers: { 'content-type': 'application/json' } });
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const raw = (path: string, init: RequestInit = {}) => realFetch(base + path, { redirect: 'manual', ...init });
+  async function signIn(role: string, p: Record<string, unknown>) {
+    profile = p;
+    const start = await raw(`/api/auth/oauth/google/start?role=${role}`);
+    assert.equal(start.status, 302);
+    const to = new URL(start.headers.get('location')!);
+    assert.equal(to.host, 'accounts.google.com');
+    assert.ok(to.searchParams.get('redirect_uri')!.endsWith('/api/auth/oauth/google/callback'));
+    const cb = await raw(`/api/auth/oauth/google/callback?code=abc&state=${to.searchParams.get('state')}`);
+    assert.equal(cb.status, 302);
+    const cookies = cb.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+    return { location: new URL(cb.headers.get('location')!), cookie: cookies.join('; ') };
+  }
+  try {
+    assert.deepEqual((await call('/api/auth/providers')).body, { google: true, linkedin: false });
+
+    // Existing company account with the same email: signed straight in.
+    const existing = await signIn('any', { sub: 'g-priya', email: 'priya@nimbus.example.com', email_verified: true, name: 'Priya' });
+    assert.equal(existing.location.pathname, '/company');
+    assert.ok(existing.cookie.includes('bh_session='));
+    assert.equal((await call('/api/auth/me', { cookie: existing.cookie })).body.user.email, 'priya@nimbus.example.com');
+
+    // Admins never sign in with Google.
+    const adm = await signIn('any', { sub: 'g-admin', email: 'admin@example.com', email_verified: true, name: 'Admin' });
+    assert.equal(adm.location.searchParams.get('error'), 'oauth_failed');
+    assert.ok(!adm.cookie.includes('bh_session='));
+
+    // Personal email: refused, nothing created.
+    const gmail = await signIn('client', { sub: 'g-gmail', email: 'someone@gmail.com', email_verified: true, name: 'Someone' });
+    assert.equal(gmail.location.pathname, '/signup/client');
+    assert.equal(gmail.location.searchParams.get('error'), 'oauth_personal_email');
+    assert.equal(gmail.cookie, '');
+    assert.equal(await one(`SELECT id FROM users WHERE email='someone@gmail.com'`), null);
+
+    // Unverified email: refused.
+    const unverified = await signIn('client', { sub: 'g-unv', email: 'x@lumenworks.com', email_verified: false, name: 'X' });
+    assert.equal(unverified.location.searchParams.get('error'), 'oauth_no_email');
+
+    // New person from the login page: sent to the account chooser, then finishes the company form.
+    const fresh = await signIn('any', { sub: 'g-neha', email: 'neha@lumenworks.com', email_verified: true, name: 'Neha Rao' });
+    assert.equal(fresh.location.pathname, '/signup');
+    assert.ok(fresh.cookie.includes('bh_social='));
+    assert.deepEqual((await call('/api/auth/social', { cookie: fresh.cookie })).body.pending, { provider: 'google', email: 'neha@lumenworks.com', name: 'Neha Rao' });
+    assert.equal((await call('/api/auth/social')).body.pending, null);
+    // The email always comes from Google, whatever the form sends; the company name must still match it.
+    const wrongName = await call('/api/auth/signup/company', { method: 'POST', cookie: fresh.cookie, body: JSON.stringify({ companyName: 'Other Corp', contactPerson: 'Neha Rao', email: 'boss@othercorp.com' }) });
+    assert.equal(wrongName.status, 400);
+    const made = await call('/api/auth/signup/company', { method: 'POST', cookie: fresh.cookie, body: JSON.stringify({ companyName: 'Lumenworks', contactPerson: 'Neha Rao', email: 'boss@othercorp.com' }) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.user.email, 'neha@lumenworks.com');
+    const row = await one(`SELECT role, password_hash, auth_provider, provider_id FROM users WHERE email='neha@lumenworks.com'`);
+    assert.deepEqual(row, { role: 'company', password_hash: null, auth_provider: 'google', provider_id: 'g-neha' });
+    // Password login tells them to use Google instead.
+    const pw = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'neha@lumenworks.com', password: 'whatever1' }) });
+    assert.equal(pw.status, 401);
+    assert.match(String(pw.body.error), /Google/);
+    // Next time Google signs them straight in.
+    const again = await signIn('client', { sub: 'g-neha', email: 'neha@lumenworks.com', email_verified: true, name: 'Neha Rao' });
+    assert.equal(again.location.pathname, '/company');
+
+    // Without a Google account waiting, sign-up still needs a password.
+    const noPw = await call('/api/auth/signup/client', { method: 'POST', body: JSON.stringify({ name: 'Ravi', companyName: 'Lumenworks', email: 'ravi@lumenworks.com' }) });
+    assert.equal(noPw.status, 400);
+
+    // A forged or reused state is refused.
+    const bad = await raw('/api/auth/oauth/google/callback?code=abc&state=nope');
+    assert.equal(new URL(bad.headers.get('location')!).searchParams.get('error'), 'oauth_state');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+  }
 });

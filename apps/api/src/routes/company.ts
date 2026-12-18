@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import { z } from 'zod';
-import { companyRoleCan, COMPANY_ROLE_LABELS, type CompanyArea, checkWorkEmail, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
+import { companyRoleCan, COMPANY_ROLE_LABELS, type CompanyArea, checkWorkEmail, CIN_ERROR, GSTIN_ERROR, isValidCin, isValidGstin, normalizeRegNumber, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
 import { recomputeReviewTotals, serializeSource, SOURCE_STALE_DAYS } from '../services/review-sources';
 import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
@@ -21,6 +21,8 @@ import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
 import { createDeveloperFeaturedOrder, createFeaturedOrder, createVerificationOrder } from '../services/billing';
+import { notifyUser } from '../services/notifications';
+import { emailInvoice, loadInvoice, parseBillingDetails, sendPdf } from '../services/invoice';
 import { config } from '../config';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/auth';
@@ -64,7 +66,7 @@ function ownCompany(c: any) {
     hasLogo: !!c.logo_key, about: c.about, website: c.website, location: c.location, teamSize: c.team_size, technologies: c.technologies,
     services: c.services ?? [], industries: c.industries ?? [],
     yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null, status: c.status, verified: c.verified, completeness: c.completeness,
-    verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at },
+    verification: { paid: !!c.verification_paid_at, status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, gstNumber: c.gst_number ?? null, cinNumber: c.cin_number ?? null },
     featuredUntil: c.featured_until && new Date(c.featured_until).getTime() > Date.now() ? c.featured_until : null,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, createdAt: c.created_at, approvedAt: c.approved_at,
   };
@@ -513,6 +515,7 @@ companyRouter.get('/billing', async (req, res) => {
     refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, reason: r.reason, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
     holds: holds.map((h) => ({ id: h.id, amountPaise: h.amount_paise, holdStatus: h.hold_status, outcome: h.outcome, unlockedAt: h.unlocked_at, outcomeAt: h.outcome_at, developerName: h.developer_name })),
     ledger: ledger.map((l) => ({ kind: l.kind, amountPaise: l.amount_paise, note: l.note, createdAt: l.created_at })),
+    billingDetails: { gstin: c.gstin ?? '', billingAddress: c.billing_address ?? '', billingState: c.billing_state ?? '' },
     paymentsMock: razorpay.mock,
     verificationPricePaise: b.verificationPricePaise ?? 0,
     featured: { pricePaise: b.featuredPricePaise, days: b.featuredDays, until: c.featured_until ?? null, active: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()) },
@@ -531,10 +534,25 @@ companyRouter.post('/billing/orders', async (req, res) => {
 });
 
 companyRouter.get('/billing/invoices/:id', async (req, res) => {
-  const id = companyIdOf(req);
-  const inv = await one(`SELECT i.*, o.slots, o.razorpay_payment_id, o.paid_at FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1 AND i.company_id=$2`, [req.params.id, id]);
-  if (!inv) throw notFound('Invoice not found.');
-  res.json({ invoice: { id: inv.id, number: inv.number, amountPaise: inv.amount_paise, issuedAt: inv.issued_at, paidAt: inv.paid_at, paymentId: inv.razorpay_payment_id, ...inv.data } });
+  res.json({ invoice: await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) }) });
+});
+
+companyRouter.get('/billing/invoices/:id/pdf', async (req, res) => {
+  await sendPdf(res, await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) }), req.query.view === '1');
+});
+
+/** "Email me": sends the PDF to the signed-in user's email. */
+companyRouter.post('/billing/invoices/:id/email', async (req, res) => {
+  const v = await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) });
+  await emailInvoice(v, req.user!.email, req.user!.name);
+  res.json({ ok: true, sentTo: req.user!.email });
+});
+
+/** Buyer GST details printed on new invoices. */
+companyRouter.put('/billing/details', async (req, res) => {
+  const d = parseBillingDetails(req.body);
+  await q('UPDATE companies SET gstin=$2, billing_address=$3, billing_state=$4 WHERE id=$1', [companyIdOf(req), d.gstin, d.billingAddress, d.billingState]);
+  res.json(d);
 });
 
 /* ---------------- Reviews received ---------------- */
@@ -617,6 +635,7 @@ companyRouter.post('/review-requests', async (req, res) => {
   const client = await one('SELECT name, email FROM users WHERE id=$1', [b.clientUserId]);
   const co = await loadCompany(id);
   if (client) sendLater('review_request', client.email, { name: client.name, companyName: co.name, developerName: dev.name, reviewUrl: `${config.publicSiteUrl}/client/reviews` });
+  notifyUser(b.clientUserId, { kind: 'review_request', title: `${co.name} asked for a review`, body: `How was working with ${dev.name}? It takes a minute.`, url: '/client/reviews' });
   res.status(201).json({ ok: true });
 });
 
@@ -636,16 +655,21 @@ companyRouter.post('/reviews/:id/request-removal', async (req, res) => {
 
 companyRouter.post('/verification', upload.single('file'), async (req, res) => {
   const id = companyIdOf(req);
-  if (!req.file) throw badRequest('Attach your registration certificate, GST certificate or a similar document (PDF or image).');
+  if (!req.file) throw badRequest('Attach your GST certificate or certificate of incorporation (PDF or image).');
   const ext = sniff(req.file.buffer);
   if (!ext || !['.pdf', '.png', '.jpg', '.webp'].includes(ext)) throw badRequest('Upload a PDF, PNG, JPG or WebP file.');
   const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  const gst = normalizeRegNumber(typeof req.body?.gstNumber === 'string' ? req.body.gstNumber : '');
+  const cin = normalizeRegNumber(typeof req.body?.cinNumber === 'string' ? req.body.cinNumber : '');
+  if (!gst && !cin) throw badRequest('Enter your GST number or CIN (or both).');
+  if (gst && !isValidGstin(gst)) throw badRequest(GSTIN_ERROR);
+  if (cin && !isValidCin(cin)) throw badRequest(CIN_ERROR);
   const c = await loadCompany(id);
   if ((((await getBilling()).verificationPricePaise ?? 0) > 0) && !c.verification_paid_at) throw badRequest('Pay the verification fee first, then upload your documents.');
   const key = newKey(`verification/${id}`, ext);
   await putFile(key, req.file.buffer, MIME[ext]);
   if (c.verification_doc_key) await deleteFile(c.verification_doc_key);
-  await q(`UPDATE companies SET verification_doc_key=$2, verification_doc_name=$3, verification_status='submitted', verification_note=$4, verification_submitted_at=now() WHERE id=$1`, [id, key, req.file.originalname.slice(0, 120), note || null]);
+  await q(`UPDATE companies SET verification_doc_key=$2, verification_doc_name=$3, verification_status='submitted', verification_note=$4, verification_submitted_at=now(), gst_number=$5, cin_number=$6 WHERE id=$1`, [id, key, req.file.originalname.slice(0, 120), note || null, gst || null, cin || null]);
   res.json({ ok: true });
 });
 
