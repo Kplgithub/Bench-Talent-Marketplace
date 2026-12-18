@@ -59,3 +59,45 @@
 /* Reviews: "goes live shortly" note */
 .review-wait { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: .8rem; font-weight: 600; }
 .deal-bar svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+
+/* Client hire checkout */
+.co { max-width: 460px; padding: 22px 22px 18px; border: 1px solid var(--line); }
+.co-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.co-secure { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: .78rem; font-weight: 700; letter-spacing: .02em; }
+.co-x { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.co-x:hover { color: var(--ink); border-color: var(--line-2); }
+.co-title { font-size: 1.45rem; margin: 6px 0 12px; }
+.co-steps { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0 0 16px; font-size: .8rem; color: var(--muted); }
+.co-steps li { flex: 1; display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 3px solid var(--line); }
+.co-steps li span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ivory-2); font-weight: 700; font-size: .72rem; flex: none; }
+.co-steps li.done { border-color: var(--green); color: var(--text); }
+.co-steps li.done span { background: var(--green); color: #fff; }
+.co-steps li.now { border-color: var(--copper); color: var(--ink); font-weight: 700; }
+.co-steps li.now span { background: var(--copper); color: #fff; }
+.co-dev { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--ivory-2); margin-bottom: 14px; }
+.co-dev strong { color: var(--ink); }
+.co-avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--copper-soft); color: var(--copper-2); font-weight: 800; flex: none; }
+.co-summary { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.co-sum-head { padding: 10px 14px; font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px dashed var(--line-2); }
+.co-summary dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; padding: 12px 14px; }
+.co-summary dt { color: var(--muted); }
+.co-summary dd { margin: 0; text-align: right; color: var(--ink); }
+.co-total { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px; background: var(--copper-soft); color: var(--ink); }
+.co-total strong { font-size: 1.5rem; color: var(--ink); }
+.co-gets { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 7px; font-size: .9rem; }
+.co-gets li { display: flex; gap: 8px; align-items: flex-start; }
+.co-gets svg { color: var(--green); flex: none; margin-top: 3px; }
+.co-methods { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.co-methods span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.co-agree { display: flex; gap: 8px; align-items: flex-start; font-size: .82rem; color: var(--muted); margin-bottom: 12px; cursor: pointer; }
+.co-agree input { margin-top: 2px; accent-color: var(--copper); width: 16px; height: 16px; flex: none; }
+.co-pay { display: inline-flex; justify-content: center; align-items: center; gap: 8px; padding: 14px; font-size: 1.02rem; }
+.co-pay:disabled { opacity: .55; cursor: not-allowed; }
+.co-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: .78rem; color: var(--muted); }
+.co-foot span { display: inline-flex; gap: 5px; align-items: center; }
+.co-cancel { background: none; border: 0; color: var(--muted); font-weight: 600; cursor: pointer; padding: 6px; }
+.co-cancel:hover { color: var(--ink); }
+@media (max-width: 560px) {
+  .co-backdrop { place-items: end center; padding: 0; }
+  .co { max-width: none; border-radius: 22px 22px 0 0; max-height: 94vh; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+}

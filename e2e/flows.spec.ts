@@ -89,6 +89,8 @@ test.describe.serial('client, company and admin flows', () => {
     await expect(page.locator('.bubble').last()).toContainText('Monday works');
     await page.locator('.deal-bar').getByRole('button', { name: /^hire$/i }).click();
     await expect(page.locator('.modal')).toContainText(/hiring fee/i);
+    await expect(page.locator('.modal').getByRole('button', { name: /^pay .* and hire/i })).toBeDisabled();
+    await page.locator('.co-agree input').check();
     await page.locator('.modal').getByRole('button', { name: /^pay .* and hire/i }).click();
     await expect(page.locator('.deal-bar')).toContainText(/you hired pooja iyer/i);
     await expect(page.locator('.chat-body')).toContainText(/hired this developer/i);

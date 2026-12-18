@@ -177,7 +177,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
 
       {showOffer && <OfferModal developer={t.developer.name} onClose={() => setShowOffer(false)} onSend={async (o) => { await sendOffer(o); setShowOffer(false); }} />}
       {showInterview && <InterviewModal onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
-      {showHire && <HireModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowHire(false)} onDone={() => { setShowHire(false); router.refresh(); }} />}
+      {showHire && <HireModal developerId={t.developer.id} developer={t.developer.name} roleTitle={t.developer.roleTitle} companyName={t.company.name} onClose={() => setShowHire(false)} onDone={() => { setShowHire(false); router.refresh(); }} />}
       {showNotHiring && <NotHiringModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowNotHiring(false)} onDone={() => { setShowNotHiring(false); router.refresh(); }} />}
       {showReport && <ReportModal threadId={t.id} onClose={() => setShowReport(false)} onDone={() => { setReported(true); setShowReport(false); }} />}
     </div>
@@ -206,9 +206,10 @@ function DealBar({ deal, side, developer, onHire, onNotHiring }: { deal: Deal; s
   return held ? <div className="deal-bar"><span><Icon name="shield" size={14} /> {held} is on hold. If the client hires, it is our fee. If not, you get it all back.</span></div> : null;
 }
 
-function HireModal({ developerId, developer, onClose, onDone }: { developerId: string; developer: string; onClose: () => void; onDone: () => void }) {
+function HireModal({ developerId, developer, roleTitle, companyName, onClose, onDone }: { developerId: string; developer: string; roleTitle: string; companyName: string; onClose: () => void; onDone: () => void }) {
   const [quote, setQuote] = useState<{ amountPaise: number; totalPaise: number; gstPercent: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { req(`/api/client/hire/${developerId}`).then(setQuote).catch((e) => setError(errorMessage(e))); }, [developerId]);
   async function hire() {
@@ -220,25 +221,66 @@ function HireModal({ developerId, developer, onClose, onDone }: { developerId: s
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
   const gst = quote ? quote.totalPaise - quote.amountPaise : 0;
+  const free = !!quote && quote.totalPaise <= 0;
+  const initials = developer.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="hire-title" onClick={(e) => e.stopPropagation()}>
-        <h2 id="hire-title" style={{ fontSize: '1.3rem' }}>Hire {developer}</h2>
+    <div className="modal-backdrop co-backdrop" onClick={onClose}>
+      <div className="modal co" role="dialog" aria-modal="true" aria-labelledby="hire-title" onClick={(e) => e.stopPropagation()}>
+        <div className="co-top">
+          <span className="co-secure"><Icon name="lock" size={13} /> Secure checkout</span>
+          <button type="button" className="co-x" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
+        </div>
+        <h2 id="hire-title" className="co-title">Complete your hire</h2>
+        <ol className="co-steps" aria-label="Steps">
+          <li className="done"><span><Icon name="check" size={12} /></span>Shortlisted</li>
+          <li className="done"><span><Icon name="check" size={12} /></span>Chatted</li>
+          <li className="now"><span>3</span>Pay and hire</li>
+        </ol>
+
+        <div className="co-dev">
+          <span className="co-avatar" aria-hidden="true">{initials}</span>
+          <div>
+            <strong>{developer}</strong>
+            <div className="small muted">{roleTitle}{companyName ? ` · ${companyName}` : ''}</div>
+          </div>
+        </div>
+
         {error && <div className="form-error">{error}</div>}
-        {!quote ? (!error && <div className="skeleton" style={{ height: 120, borderRadius: 12 }} />) : quote.totalPaise > 0 ? (
-          <>
-            <p className="muted small" style={{ margin: 0 }}>To hire through BenchHire, please pay the hiring fee. Once paid, {developer} is marked as hired and the company is told straight away.</p>
-            <dl className="hire-sum">
-              <dt>Hiring fee</dt><dd>{formatINR(quote.amountPaise)}</dd>
+        {!quote ? (!error && <div className="skeleton" style={{ height: 150, borderRadius: 14 }} />) : (
+          <section className="co-summary" aria-label="Order summary">
+            <div className="co-sum-head">Order summary</div>
+            <dl>
+              <dt>Hiring fee</dt><dd>{free ? 'Free' : formatINR(quote.amountPaise)}</dd>
               {gst > 0 && <><dt>GST ({quote.gstPercent}%)</dt><dd>{formatINR(gst)}</dd></>}
-              <dt className="total">To pay</dt><dd className="total">{formatINR(quote.totalPaise)}</dd>
             </dl>
-            <p className="tiny muted" style={{ marginTop: 0 }}>The hiring fee is not refundable once the hire is confirmed.</p>
-          </>
-        ) : <p className="muted small">There is no hiring fee right now. Confirm to mark {developer} as hired.</p>}
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-copper" disabled={busy || !quote} onClick={hire}>{busy ? 'Please wait...' : quote && quote.totalPaise > 0 ? `Pay ${formatINR(quote.totalPaise)} and hire` : 'Confirm hire'}</button>
+            <div className="co-total"><span>Total to pay</span><strong>{free ? '₹0' : formatINR(quote.totalPaise)}</strong></div>
+          </section>
+        )}
+
+        <ul className="co-gets">
+          <li><Icon name="check" size={15} /> {developer} is marked as hired for you</li>
+          <li><Icon name="check" size={15} /> The company is told straight away</li>
+          <li><Icon name="check" size={15} /> Invoice saved in your account</li>
+          <li><Icon name="check" size={15} /> Your chat with the company stays open</li>
+        </ul>
+
+        {!free && (
+          <div className="co-methods" aria-label="Ways to pay">
+            <span>UPI</span><span>Cards</span><span>Net banking</span><span>Wallets</span>
+          </div>
+        )}
+
+        <label className="co-agree">
+          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+          <span>I understand the hiring fee is not refundable once the hire is confirmed. See the <Link href="/refund-policy" target="_blank">refund policy</Link>.</span>
+        </label>
+
+        <button className="btn btn-copper btn-block co-pay" disabled={busy || !quote || !agree} onClick={hire}>
+          <Icon name="lock" size={16} /> {busy ? 'Opening payment...' : !quote ? 'Loading...' : free ? 'Confirm hire' : `Pay ${formatINR(quote.totalPaise)} and hire`}
+        </button>
+        <div className="co-foot">
+          <span><Icon name="shield" size={13} /> Payments secured by Razorpay</span>
+          <button type="button" className="co-cancel" onClick={onClose}>Not now</button>
         </div>
       </div>
     </div>
