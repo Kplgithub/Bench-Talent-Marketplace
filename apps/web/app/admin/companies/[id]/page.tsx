@@ -53,6 +53,7 @@ export default async function AdminCompanyDetail({ params }: { params: Promise<{
             <dt>Rating</dt><dd>{c.ratingAvg > 0 ? `${c.ratingAvg.toFixed(1)} (${c.reviewCount})` : 'No reviews'}</dd>
             <dt>Strength score</dt><dd>{c.strength}</dd>
             <dt>Verification</dt><dd>{c.verification.status}{c.verification.hasDoc && <> · <a href={`/api/admin/companies/${c.id}/verification-doc`} target="_blank" rel="noopener">{c.verification.docName ?? 'document'}</a></>}{c.verification.note ? <div className="tiny muted">{c.verification.note}</div> : null}</dd>
+            <dt>GST / CIN</dt><dd>{c.verification.gstNumber || c.verification.cinNumber ? <span className="mono-id">{[c.verification.gstNumber && `GST ${c.verification.gstNumber}`, c.verification.cinNumber && `CIN ${c.verification.cinNumber}`].filter(Boolean).join(' · ')}</span> : <span className="muted">Not given</span>}</dd>
           </dl>
           {c.about && <p style={{ whiteSpace: 'pre-wrap' }}>{c.about}</p>}
         </section>

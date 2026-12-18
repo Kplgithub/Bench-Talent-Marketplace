@@ -991,6 +991,10 @@ main p a:not(.btn):not(.badge):not(.chip), main li a:not(.btn):not(.badge):not(.
 .dev-timeline .t { font-weight: 600; color: var(--ink); }
 .dev-timeline .s { color: var(--muted); font-size: 0.9rem; }
 
+/* Company verification: GST and CIN side by side on wide screens */
+.vf-ids { display: grid; gap: 0 16px; }
+@media (min-width: 640px) { .vf-ids { grid-template-columns: 1fr 1fr; } }
+.mono-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; }
 /* Company dashboard: last 30 days */
 .dash-30 { margin-bottom: 18px; }
 .dash-30-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }

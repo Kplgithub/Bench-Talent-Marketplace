@@ -153,7 +153,7 @@ function adminCompany(c: any) {
     id: c.id, name: c.name, slug: c.slug, contactPerson: c.contact_person, workEmail: c.work_email, linkedinUrl: c.linkedin_url, website: c.website, location: c.location,
     teamSize: c.team_size, technologies: c.technologies, yearsInBusiness: c.years_in_business, foundedYear: c.founded_year ?? null, about: c.about, status: c.status, verified: c.verified, completeness: c.completeness,
     ratingAvg: Number(c.rating_avg), reviewCount: c.review_count, strength: Number(c.strength), developerCount: Number(c.developer_count ?? 0), createdAt: c.created_at, approvedAt: c.approved_at, ownerEmail: c.owner_email,
-    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key },
+    verification: { status: c.verification_status, docName: c.verification_doc_name, note: c.verification_note, submittedAt: c.verification_submitted_at, hasDoc: !!c.verification_doc_key, gstNumber: c.gst_number ?? null, cinNumber: c.cin_number ?? null, verifiedAt: c.verified_at ?? null },
     featuredUntil: c.featured_until, onHomepage: !!c.on_homepage, hasLogo: !!c.logo_key,
   };
 }
@@ -198,7 +198,7 @@ adminRouter.post('/companies/:id/status', requireAdmin('companies'), async (req,
 
 adminRouter.post('/companies/:id/verified', requireAdmin('companies'), async (req, res) => {
   const { verified, note } = z.object({ verified: z.boolean(), note: z.string().trim().max(500).optional() }).parse(req.body);
-  const c = await one(`UPDATE companies SET verified=$2, verification_status = CASE WHEN $2 THEN 'verified' WHEN verification_status='submitted' THEN 'rejected' ELSE verification_status END, verification_note = COALESCE($3, verification_note) WHERE id=$1 RETURNING *`, [req.params.id, verified, note ?? null]);
+  const c = await one(`UPDATE companies SET verified=$2, verified_at = CASE WHEN $2 THEN COALESCE(CASE WHEN verified THEN verified_at END, now()) ELSE NULL END, verification_status = CASE WHEN $2 THEN 'verified' WHEN verification_status='submitted' THEN 'rejected' ELSE verification_status END, verification_note = COALESCE($3, verification_note) WHERE id=$1 RETURNING *`, [req.params.id, verified, note ?? null]);
   if (!c) throw notFound();
   const owner = await one('SELECT name, email FROM users WHERE id=$1', [c.owner_user_id]);
   if (owner && verified) sendLater('company_verified', owner.email, { name: owner.name, companyName: c.name });
