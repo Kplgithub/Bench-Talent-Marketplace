@@ -105,8 +105,9 @@ test('hire page: photo hero, deep sections, rate table and post-role form', asyn
   await expect(page.locator('.hp-step img')).toHaveCount(3);
   await expect(page.locator('.hp-q')).toHaveCount(5);
   await page.locator('.hp-post button').click();
-  await page.waitForURL(/\/login\?next=/);
-  expect(decodeURIComponent(page.url())).toContain('/client/requirements/new?skill=React');
+  // Visitors get the one-minute requirement form (no login), with the skill already filled in.
+  await page.waitForURL(/\/post-requirement\?skill=React/);
+  await expect(page.locator('.prq-form .chip')).toContainText('React');
 });
 
 test('hire page without deep content still renders shared sections', async ({ page }) => {

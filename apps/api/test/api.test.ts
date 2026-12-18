@@ -460,3 +460,76 @@ test('admins sign in only through the admin sign-in', async () => {
   assert.ok(admin.cookie?.startsWith('bh_admin='));
   assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
 });
+
+/* ---------------- Post a requirement without an account, and alerts ---------------- */
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const leadBody = { name: 'Neha Kapoor', email: 'neha@acmefin.com', companyName: 'Acme Fin', skills: ['React'], minYears: 2, budget: 500000, engagement: 'full-time', city: 'Pune', notes: 'Call me on 9876543210' };
+
+test('a visitor posts a requirement without an account and sees matching developers with the company hidden', async () => {
+  const bad = await call('/api/public/requirement-leads', { method: 'POST', body: JSON.stringify({ ...leadBody, email: 'neha@gmail.com' }) });
+  assert.equal(bad.status, 400);
+  const r = await call('/api/public/requirement-leads', { method: 'POST', body: JSON.stringify(leadBody) });
+  assert.equal(r.status, 201);
+  assert.ok(r.body.total >= 1);
+  assert.ok(r.body.token);
+  for (const d of r.body.developers) {
+    assert.deepEqual(Object.keys(d).sort(), ['availability', 'expMonths', 'featured', 'id', 'matchPercent', 'name', 'rates', 'skills', 'verified']);
+  }
+  const row = await one(`SELECT * FROM requirement_leads WHERE email='neha@acmefin.com'`);
+  assert.equal(row!.city, 'Pune');
+  assert.equal(row!.skills[0], 'React');
+  assert.doesNotMatch(row!.notes, /9876543210/);
+  const page = await call(`/api/public/requirement-leads/${r.body.token}`);
+  assert.equal(page.status, 200);
+  assert.equal(page.body.lead.companyName, 'Acme Fin');
+  assert.equal(page.body.lead.email, undefined);
+  assert.equal((await call('/api/public/requirement-leads/00000000-0000-0000-0000-000000000000')).status, 404);
+  await wait(300);
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE to_email='neha@acmefin.com' AND template_key='lead_received'`));
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE template_key='lead_admin' AND body_text LIKE '%neha@acmefin.com%'`));
+  // The admin sees the lead and can change its status.
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345' }) })).cookie!;
+  const list = await call('/api/admin/leads', { cookie: admin });
+  assert.equal(list.status, 200);
+  const lead = list.body.leads.find((l: any) => l.email === 'neha@acmefin.com');
+  assert.ok(lead);
+  assert.equal((await call(`/api/admin/leads/${lead.id}`, { cookie: admin, method: 'POST', body: JSON.stringify({ status: 'contacted' }) })).status, 200);
+  assert.equal((await one(`SELECT status FROM requirement_leads WHERE id=$1`, [lead.id]))!.status, 'contacted');
+});
+
+test('a newly listed matching developer is emailed once to the lead and to an open client requirement; the stop link turns it off', async () => {
+  const { sendRequirementAlerts, stopSig } = await import('../src/services/leads');
+  const lead = await one(`SELECT id FROM requirement_leads WHERE email='neha@acmefin.com'`);
+  const client = await login('rahul@client.example.com');
+  const rq = await call('/api/client/requirements', { cookie: client, method: 'POST', body: JSON.stringify({ title: 'React developer for a portal', description: 'React developer to build an insurance portal with our team for six months.', skills: ['React'], minYears: 1 }) });
+  assert.equal(rq.status, 201);
+  // Pretend the last alert ran long ago, so the seeded developers count as new.
+  await q(`UPDATE requirement_leads SET last_alerted_at='2000-01-01' WHERE id=$1`, [lead!.id]);
+  await q(`UPDATE requirements SET last_alerted_at='2000-01-01' WHERE id=$1`, [rq.body.id]);
+  await q(`DELETE FROM email_log WHERE template_key='requirement_match_alert'`);
+  const first = await sendRequirementAlerts();
+  assert.ok(first.sent >= 2);
+  await wait(300);
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE to_email='neha@acmefin.com' AND template_key='requirement_match_alert'`));
+  assert.ok(await one(`SELECT 1 FROM email_log WHERE to_email='rahul@client.example.com' AND template_key='requirement_match_alert'`));
+  const again = await sendRequirementAlerts();
+  assert.equal(again.sent, 0);
+  assert.equal((await call('/api/public/alerts/set', { method: 'POST', body: JSON.stringify({ kind: 'lead', id: lead!.id, sig: 'x'.repeat(32), on: false }) })).status, 404);
+  assert.equal((await call('/api/public/alerts/set', { method: 'POST', body: JSON.stringify({ kind: 'lead', id: lead!.id, sig: stopSig('lead', lead!.id), on: false }) })).status, 200);
+  assert.equal((await one(`SELECT alerts FROM requirement_leads WHERE id=$1`, [lead!.id]))!.alerts, false);
+  assert.equal((await call(`/api/client/requirements/${rq.body.id}/alerts`, { cookie: client, method: 'POST', body: JSON.stringify({ on: false }) })).status, 200);
+  assert.equal((await one(`SELECT alerts FROM requirements WHERE id=$1`, [rq.body.id]))!.alerts, false);
+});
+
+test('a developer gets one email when a client shortlists them, without the client name', async () => {
+  const client = await login('rahul@client.example.com');
+  const dev = await one(`SELECT id, email FROM developers WHERE name='Meera Joshi'`);
+  await q(`DELETE FROM shortlists WHERE developer_id=$1`, [dev!.id]);
+  assert.equal((await call(`/api/client/shortlist/${dev!.id}`, { cookie: client, method: 'POST' })).status, 201);
+  assert.equal((await call(`/api/client/shortlist/${dev!.id}`, { cookie: client, method: 'POST' })).status, 201);
+  await wait(300);
+  const mails = await q(`SELECT body_text FROM email_log WHERE to_email=$1 AND template_key='developer_shortlisted'`, [dev!.email]);
+  assert.equal(mails.length, 1);
+  assert.doesNotMatch(mails[0].body_text, /Rahul/);
+});

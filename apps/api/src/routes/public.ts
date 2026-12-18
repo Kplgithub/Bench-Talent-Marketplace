@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { checkWorkEmail, EXPERIENCE_LEVELS } from '@benchhire/shared';
+import { checkWorkEmail, EXPERIENCE_LEVELS, maskContactDetails } from '@benchhire/shared';
 import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { getContent, getSiteSettings } from '../services/content';
@@ -12,6 +12,7 @@ import { serializeDeveloper, VISIBLE_DEV_SQL } from '../services/developers';
 import { buildBreakdown, reviewSummaries, reviewSummary } from '../services/review-sources';
 import { publicLogoWall } from '../services/homepage-logos';
 import { monoLogo } from '../services/logo-mono';
+import { createLead, leadByToken, matchesFor, setAlerts, shapeLeadPublic, shapeMatches } from '../services/leads';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -337,6 +338,49 @@ publicRouter.post('/contact', async (req, res) => {
   const subject = CONTACT_TOPICS[b.topic];
   await q('INSERT INTO contact_messages(name, email, company, role, topic, subject, message) VALUES ($1,$2,$3,$4,$5,$6,$7)', [b.name, b.email.toLowerCase(), b.company, b.role, b.topic, subject, b.message]);
   res.status(201).json({ ok: true });
+});
+
+/* ---------------- Post a requirement without an account ---------------- */
+
+publicRouter.post('/requirement-leads', async (req, res) => {
+  const b = z
+    .object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().trim().max(200),
+      companyName: z.string().trim().min(2).max(150),
+      skills: z.array(z.string().trim().min(1).max(60)).min(1).max(10),
+      minYears: z.coerce.number().int().min(0).max(30).default(0),
+      budget: z.coerce.number().int().min(0).max(100000000).optional().nullable(),
+      budgetUnit: z.enum(['month', 'hour']).default('month'),
+      engagement: z.enum(['full-time', 'part-time', 'both']).default('full-time'),
+      city: z.string().trim().max(80).optional().nullable(),
+      notes: z.string().trim().max(1000).optional().nullable(),
+      website: z.string().optional(), // hidden field; people never fill it
+    })
+    .parse(req.body);
+  if (b.website) return res.status(201).json({ token: null, total: 0, developers: [] });
+  const check = checkWorkEmail(b.email);
+  if (!check.ok) throw badRequest(check.message, 'email');
+  const { lead, total, results } = await createLead({
+    name: b.name, email: b.email, companyName: b.companyName, skills: b.skills, minYears: b.minYears,
+    budgetPaise: b.budget ? b.budget * 100 : null, budgetUnit: b.budgetUnit, engagement: b.engagement,
+    city: b.city || null, notes: b.notes ? maskContactDetails(b.notes) : null,
+  });
+  res.status(201).json({ token: lead.token, lead: shapeLeadPublic(lead), total, developers: shapeMatches(results) });
+});
+
+/** Private matches page for a lead (the link is in the email). */
+publicRouter.get('/requirement-leads/:token', async (req, res) => {
+  const lead = await leadByToken(String(req.params.token));
+  if (!lead) throw notFound('This link is not valid any more.');
+  const { total, results } = await matchesFor(lead, { limit: 20 });
+  res.json({ lead: shapeLeadPublic(lead), total, developers: shapeMatches(results) });
+});
+
+publicRouter.post('/alerts/set', async (req, res) => {
+  const b = z.object({ kind: z.enum(['lead', 'req']), id: z.string().uuid(), sig: z.string().max(64), on: z.boolean() }).parse(req.body);
+  if (!(await setAlerts(b.kind, b.id, b.sig, b.on))) throw notFound('This link is not valid any more.');
+  res.json({ ok: true, on: b.on });
 });
 
 const CONTACT_TOPICS = { hire: 'Hiring a developer', list: 'Listing our bench', account: 'Account or billing help', partnership: 'Partnership', other: 'Something else' } as const;
