@@ -233,6 +233,7 @@ export const DEFAULT_FOOTER = {
     ] },
     { title: 'Company', links: [
       { label: 'About', href: '/about' },
+      { label: 'Client reviews', href: '/reviews' },
       { label: 'Blog', href: '/blog' },
       { label: 'Contact', href: '/contact' },
     ] },

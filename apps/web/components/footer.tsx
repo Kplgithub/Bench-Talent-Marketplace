@@ -77,7 +77,7 @@ export function Footer({ info }: { info: SiteInfo }) {
               {footer.columns.map((col) => (
                 <div key={col.title}>
                   <h2>{col.title}</h2>
-                  <ul>{withRefund(col).filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+                  <ul>{withReviews(withRefund(col)).map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
                 </div>
               ))}
             </div>
@@ -105,6 +105,13 @@ export function Footer({ info }: { info: SiteInfo }) {
       </div>
     </footer>
   );
+}
+
+/** Footer text saved in Admin before the Client reviews page existed has no link to it; add it to the Company column. */
+function withReviews(links: { label: string; href: string }[]) {
+  if (links.some((l) => l.href === '/reviews') || !links.some((l) => l.href === '/about')) return links;
+  const i = links.findIndex((l) => l.href === '/about');
+  return [...links.slice(0, i + 1), { label: 'Client reviews', href: '/reviews' }, ...links.slice(i + 1)];
 }
 
 /** Footer text saved in Admin before the Refund Policy existed has no link to it; add it to the Legal column. */

@@ -100,7 +100,8 @@ test.describe('SEO', () => {
       const base = path.split('?')[0];
       expect(await attr(page, 'link[rel="canonical"]', 'href'), path).toMatch(new RegExp(`${base}$`));
     }
-    expect(urls.has('/pricing')).toBeFalsy();
+    expect(urls.has('/pricing')).toBeTruthy();
+    expect(urls.has('/reviews')).toBeTruthy();
   });
 
   test('robots.txt blocks only private areas and points to the sitemap', async ({ page }) => {
