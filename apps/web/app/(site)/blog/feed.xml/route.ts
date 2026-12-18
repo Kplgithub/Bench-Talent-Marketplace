@@ -7,8 +7,8 @@ const esc = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&g
 
 export async function GET() {
   const [feed, site] = await Promise.all([
-    api<{ posts: { title: string; slug: string; excerpt: string; publishedAt: string; authorName: string; category: { name: string } | null }[] }>('/api/public/blog/feed', { revalidate: 300 }).catch(() => ({ posts: [] })),
-    api<any>('/api/public/site', { revalidate: 300 }).catch(() => null),
+    api<{ posts: { title: string; slug: string; excerpt: string; publishedAt: string; authorName: string; category: { name: string } | null }[] }>('/api/public/blog/feed', { revalidate: 60 }).catch(() => ({ posts: [] })),
+    api<any>('/api/public/site', { revalidate: 60 }).catch(() => null),
   ]);
   const name = site?.site?.siteName ?? 'Blog';
   const items = feed.posts.map((p) => `<item><title>${esc(p.title)}</title><link>${SITE_URL}/blog/${p.slug}</link><guid>${SITE_URL}/blog/${p.slug}</guid><pubDate>${new Date(p.publishedAt).toUTCString()}</pubDate><description>${esc(p.excerpt)}</description>${p.category ? `<category>${esc(p.category.name)}</category>` : ''}</item>`).join('');

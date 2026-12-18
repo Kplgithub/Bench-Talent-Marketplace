@@ -24,7 +24,7 @@ test('mobile: homepage', async ({ page }) => {
 
 test('mobile: how it works page fits the screen', async ({ page }) => {
   await page.goto('/how-it-works');
-  await expect(page.locator('.hiw > section')).toHaveCount(12);
+  await expect(page.locator('.hiw > section')).toHaveCount(13);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await expectNoAiWord(page);
   await shot(page, '12-how-it-works-mobile');
@@ -77,6 +77,23 @@ test('mobile: for companies page fits the screen', async ({ page }) => {
   await page.waitForURL(/\/signup\/company/);
 });
 
+test('mobile: support chat button and panel fit the phone', async ({ page }) => {
+  await page.goto('/');
+  const btn = page.getByRole('button', { name: /chat with support/i });
+  await expect(btn).toBeVisible();
+  await page.waitForTimeout(3000); // the widget checks for an earlier chat after the page settles
+  await page.screenshot({ path: `${DIR}/support-chat-button-mobile.png`, animations: 'disabled' });
+  await btn.click();
+  const panel = page.getByRole('dialog', { name: 'Support chat' });
+  await expect(panel.getByPlaceholder('Work email')).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vw);
+  await expectNoAiWord(page);
+  await page.screenshot({ path: `${DIR}/support-chat-panel-mobile.png`, animations: 'disabled' });
+});
+
 test('mobile: post a requirement without an account, then the matches and admin leads', async ({ page }) => {
   await page.goto('/post-requirement?skill=Node.js');
   await expect(page.locator('.prq-form')).toBeVisible();
@@ -101,4 +118,62 @@ test('mobile: post a requirement without an account, then the matches and admin 
   await page.goto(`${ADMIN}/admin/leads`);
   await expect(page.locator('tr[data-lead="rohan@tallylabs.com"]')).toBeVisible();
   await shot(page, '23-admin-leads-mobile');
+});
+
+test('mobile: admin leads and demand fits the screen', async ({ page }) => {
+  await login(page, 'admin', '/admin/analytics');
+  await expect(page.getByRole('heading', { name: 'Leads & demand', level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(page);
+  await shot(page, '12-admin-leads-mobile');
+});
+
+test('mobile: city and skill-in-city pages fit the screen', async ({ page }) => {
+  for (const [path, name] of [['/hire-developers-in/pune', '14-city-pune-mobile'], ['/hire/react/pune', '15-react-in-pune-mobile'], ['/locations', '16-locations-mobile'], ['/hire/react/maharashtra', '17-react-in-maharashtra-mobile'], ['/hire/level/senior/pune', '18-senior-in-pune-mobile']]) {
+    await page.goto(path);
+    await expect(page.locator('h1')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expectNoAiWord(page);
+    await shot(page, name);
+  }
+});
+
+test('mobile: company sets interview times, client books a slot in the chat (test logins)', async ({ page, browser }) => {
+  const signIn = async (p: Page, email: string, password: string) => {
+    await p.goto('/login');
+    await p.fill('input[name=email]', email);
+    await p.fill('input[name=password]', password);
+    await p.press('input[name=password]', 'Enter');
+    await p.waitForURL((u) => !u.pathname.startsWith('/login'));
+  };
+  await signIn(page, 'sanjay@codevista.example.com', 'Codevista@2026');
+  await page.goto('/company/developers');
+  await page.getByText('Aman Tiwari').first().click();
+  const hours = page.locator('.iv-hours');
+  await expect(hours).toContainText('Interview times');
+  await expect(hours.locator('input[type=checkbox]').first()).toBeChecked();
+  await hours.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await hours.screenshot({ path: `${DIR}/30-company-interview-times-mobile.png` });
+
+  const ctx = await browser.newContext({ ...test.info().project.use, timezoneId: 'Asia/Kolkata' });
+  const client = await ctx.newPage();
+  await signIn(client, 'aditi@brightcart.example.com', 'Brightcart@2026');
+  await client.goto('/client/chats');
+  await client.getByText('Aman Tiwari').first().click();
+  await client.getByRole('button', { name: /schedule interview/i }).click();
+  const modal = client.locator('.iv-modal');
+  await expect(modal.locator('.iv-slots button').first()).toBeVisible();
+  await modal.locator('.iv-slots button').nth(2).click();
+  await modal.getByRole('button', { name: 'Create link' }).click();
+  expect(await client.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoAiWord(client);
+  await modal.screenshot({ path: `${DIR}/31-client-book-interview-mobile.png` });
+  await modal.getByRole('button', { name: 'Book interview' }).click();
+  const card = client.locator('.interview-card').last();
+  await expect(card).toContainText('Interview scheduled');
+  await expect(card).toContainText('45 min');
+  await card.scrollIntoViewIfNeeded();
+  await client.screenshot({ path: `${DIR}/32-client-interview-card-mobile.png` });
+  await ctx.close();
 });

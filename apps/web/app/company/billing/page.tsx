@@ -3,6 +3,7 @@ import { formatDate, formatINR } from '@/lib/format';
 import { StatusBadge, Empty } from '@/components/ui';
 import Link from 'next/link';
 import { InvoiceLink } from './buy';
+import { BillingDetailsForm } from '@/components/billing-details-form';
 
 export default async function CompanyBillingPage() {
   const [b, me] = await Promise.all([api<any>('/api/company/billing'), api<any>('/api/company/me')]);
@@ -50,13 +51,16 @@ export default async function CompanyBillingPage() {
 
       <section className="card" style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: '1.3rem' }}>Invoices</h2>
+        <p className="muted">A GST invoice is made for every payment. Download the PDF or get it by email.</p>
         {b.invoices.length === 0 ? <p className="muted">Invoices appear here after each successful payment.</p> : (
-          <table className="table">
+          <div className="table-wrap"><table className="table invoice-table">
             <thead><tr><th>Number</th><th>Date</th><th>Amount</th><th></th></tr></thead>
-            <tbody>{b.invoices.map((i: any) => <tr key={i.id}><td>{i.number}</td><td>{formatDate(i.issuedAt)}</td><td>{formatINR(i.amountPaise)}</td><td><InvoiceLink id={i.id} /></td></tr>)}</tbody>
-          </table>
+            <tbody>{b.invoices.map((i: any) => <tr key={i.id}><td className="inv-no">{i.number}</td><td className="inv-date">{formatDate(i.issuedAt)}</td><td className="inv-amt">{formatINR(i.amountPaise)}</td><td className="inv-act"><InvoiceLink id={i.id} /></td></tr>)}</tbody>
+          </table></div>
         )}
       </section>
+
+      <BillingDetailsForm path="/api/company/billing/details" initial={b.billingDetails} />
 
       <section className="card" style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: '1.3rem' }}>Refunds</h2>

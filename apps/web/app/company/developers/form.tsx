@@ -6,14 +6,19 @@ import { useState } from 'react';
 import { Icon, StatusBadge } from '@/components/ui';
 import { errorMessage, post, put, req, upload } from '@/lib/client';
 import { formatDate } from '@/lib/format';
+import '@/components/interview.css';
 
 type Skill = { name: string; years: number };
 type Edu = { degree: string; institute: string; year: string };
 type Work = { employer: string; role: string; from: string; to: string };
 type Project = { name: string; description: string; technologies: string[] };
 
-type FormState = { name: string; email: string; peid: string; roleTitle: string; expYears: number; expMonthsPart: number; skills: Skill[]; education: Edu[]; workExperience: Work[]; projects: Project[]; availableFrom: string; engagement: 'full-time' | 'part-time' | 'both'; rateMonthly: string; rateHourly: string; skillTestUrl: string; skillTestNote: string };
-const empty: FormState = { name: '', email: '', peid: '', roleTitle: '', expYears: 0, expMonthsPart: 0, skills: [{ name: '', years: 1 }], education: [], workExperience: [], projects: [], availableFrom: '', engagement: 'full-time', rateMonthly: '', rateHourly: '', skillTestUrl: '', skillTestNote: '' };
+type FormState = { name: string; email: string; peid: string; roleTitle: string; expYears: number; expMonthsPart: number; skills: Skill[]; education: Edu[]; workExperience: Work[]; projects: Project[]; availableFrom: string; engagement: 'full-time' | 'part-time' | 'both'; rateMonthly: string; rateHourly: string; skillTestUrl: string; skillTestNote: string; ivOn: boolean; ivDays: number[]; ivFrom: string; ivTo: string; ivSlot: 30 | 45 | 60; ivTz: string };
+const IV_DEFAULT = { ivOn: false, ivDays: [1, 2, 3, 4, 5], ivFrom: '11:00', ivTo: '18:00', ivSlot: 30 as const, ivTz: 'Asia/Kolkata' };
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Common time zones for interview hours. The saved one is always offered too. */
+const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'UTC'];
+const empty: FormState = { name: '', email: '', peid: '', roleTitle: '', expYears: 0, expMonthsPart: 0, skills: [{ name: '', years: 1 }], education: [], workExperience: [], projects: [], availableFrom: '', engagement: 'full-time', rateMonthly: '', rateHourly: '', skillTestUrl: '', skillTestNote: '', ...IV_DEFAULT };
 
 export function DeveloperForm({ initial, skillNames, approved }: { initial?: any; skillNames: string[]; approved: boolean }) {
   const router = useRouter();
@@ -23,6 +28,7 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
     skills: initial.skills.map((s: any) => ({ name: s.name, years: s.years })), education: initial.education, workExperience: initial.workExperience, projects: initial.projects,
     availableFrom: initial.availability?.availableFrom ? String(initial.availability.availableFrom).slice(0, 10) : '', engagement: initial.availability?.engagement ?? 'full-time',
     rateMonthly: initial.rates?.monthlyPaise ? String(initial.rates.monthlyPaise / 100) : '', rateHourly: initial.rates?.hourlyPaise ? String(initial.rates.hourlyPaise / 100) : '', skillTestUrl: initial.skillTest?.url ?? '', skillTestNote: initial.skillTest?.note ?? '',
+    ...(initial.interviewHours ? { ivOn: true, ivDays: initial.interviewHours.days, ivFrom: initial.interviewHours.from, ivTo: initial.interviewHours.to, ivSlot: initial.interviewHours.slotMinutes, ivTz: initial.interviewHours.timeZone } : IV_DEFAULT),
   } : empty);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -46,9 +52,11 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy('save'); setMsg(null);
-    const { rateMonthly, rateHourly, ...rest } = f;
+    const { rateMonthly, rateHourly, ivOn, ivDays, ivFrom, ivTo, ivSlot, ivTz, ...rest } = f;
+    if (ivOn && ivDays.length === 0) { setBusy(null); setMsg({ ok: false, text: 'Pick at least one day for interviews, or turn interview times off.' }); return; }
     const body = { ...rest, email: f.email.trim(), peid: f.peid || null, expYears: Number(f.expYears), expMonthsPart: Number(f.expMonthsPart), skills: f.skills.filter((s) => s.name.trim()).map((s) => ({ name: s.name.trim(), years: Number(s.years) || 0 })),
-      availableFrom: f.availableFrom || null, rateMonthlyPaise: rateMonthly ? Math.round(Number(rateMonthly) * 100) : null, rateHourlyPaise: rateHourly ? Math.round(Number(rateHourly) * 100) : null, skillTestUrl: f.skillTestUrl || null, skillTestNote: f.skillTestNote || null };
+      availableFrom: f.availableFrom || null, rateMonthlyPaise: rateMonthly ? Math.round(Number(rateMonthly) * 100) : null, rateHourlyPaise: rateHourly ? Math.round(Number(rateHourly) * 100) : null, skillTestUrl: f.skillTestUrl || null, skillTestNote: f.skillTestNote || null,
+      interviewHours: ivOn ? { days: [...ivDays].sort(), from: ivFrom, to: ivTo, slotMinutes: Number(ivSlot), timeZone: ivTz } : null };
     try {
       if (initial) { await put(`/api/company/developers/${initial.id}`, body); setMsg({ ok: true, text: 'Saved.' }); router.refresh(); }
       else { const r = await post('/api/company/developers', body); router.push(`/company/developers/${r.developer.id}?created=1`); }
@@ -132,6 +140,33 @@ export function DeveloperForm({ initial, skillNames, approved }: { initial?: any
             <div className="field"><label htmlFor="d-test-note">Skill test note</label><input id="d-test-note" className="input" value={f.skillTestNote} onChange={(e) => set({ skillTestNote: e.target.value })} maxLength={300} placeholder="e.g. Angular, 92nd percentile, Oct 2026" /></div>
           </div>
           {initial?.verified && <p className="small" style={{ margin: 0 }}><Icon name="shield" size={14} /> This developer is marked verified by the platform.</p>}
+        </div>
+
+        <div className="card iv-hours">
+          <h2 style={{ fontSize: '1.2rem' }}>Interview times</h2>
+          <p className="small muted">Set when this developer can take interview calls. Clients who have unlocked the chat book a free slot from these times, and a booked slot cannot be taken twice.</p>
+          <label className="iv-switch"><input type="checkbox" checked={f.ivOn} onChange={(e) => set({ ivOn: e.target.checked })} /> <span>Let clients book interview slots</span></label>
+          {f.ivOn && (
+            <>
+              <fieldset className="iv-days">
+                <legend className="small">Days</legend>
+                {DAYS.map((d, i) => (
+                  <label key={d} className={f.ivDays.includes(i) ? 'on' : ''}>
+                    <input type="checkbox" checked={f.ivDays.includes(i)} onChange={(e) => set({ ivDays: e.target.checked ? [...f.ivDays, i] : f.ivDays.filter((x) => x !== i) })} />{d}
+                  </label>
+                ))}
+              </fieldset>
+              <div className="form-row">
+                <div className="field"><label htmlFor="iv-from">From</label><input id="iv-from" type="time" className="input" value={f.ivFrom} onChange={(e) => set({ ivFrom: e.target.value })} required /></div>
+                <div className="field"><label htmlFor="iv-to">To</label><input id="iv-to" type="time" className="input" value={f.ivTo} onChange={(e) => set({ ivTo: e.target.value })} required /></div>
+              </div>
+              <div className="form-row">
+                <div className="field"><label htmlFor="iv-slot">Each interview</label><select id="iv-slot" className="select" value={f.ivSlot} onChange={(e) => set({ ivSlot: Number(e.target.value) as 30 | 45 | 60 })}><option value={30}>30 minutes</option><option value={45}>45 minutes</option><option value={60}>1 hour</option></select></div>
+                <div className="field"><label htmlFor="iv-tz">Time zone</label><select id="iv-tz" className="select" value={f.ivTz} onChange={(e) => set({ ivTz: e.target.value })}>{[...new Set([f.ivTz, ...ZONES])].map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}</select></div>
+              </div>
+              <span className="hint">Clients see the slots in their own time zone. Slots open up to 14 days ahead, at least 2 hours from now.</span>
+            </>
+          )}
         </div>
 
         <div className="card" id="fix-skills">

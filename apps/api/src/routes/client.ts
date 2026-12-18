@@ -19,6 +19,11 @@ import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
 import { openThread } from '../services/chat';
 import { clientNotHiring, completeHire, hireQuote } from '../services/unlock';
+import { notifyCompany } from '../services/notifications';
+import { emailInvoice, loadInvoice, parseBillingDetails, sendPdf } from '../services/invoice';
+import { askReplacement } from '../services/guarantee';
+import { getFile, sendVideo } from '../lib/storage';
+import path from 'node:path';
 
 export const clientRouter = Router();
 
@@ -57,6 +62,15 @@ clientRouter.get('/developers/:id', async (req, res) => {
     screening: billing.screeningEnabled ? { pricePaise: billing.screeningPricePaise ?? 0 } : null,
     hireCharge: billing.clientHireChargeEnabled ? { amountPaise: billing.clientHireChargePaise } : null,
   });
+});
+
+/** Uploaded intro video: signed-in clients (listed developers only) and admins. */
+clientRouter.get('/developers/:id/intro-video', async (req, res) => {
+  if (!req.user || !['client', 'admin'].includes(req.user.role)) throw forbidden('Sign in as a client to watch intro videos.');
+  const d = await one(`SELECT d.intro_video_key, d.status, c.status AS company_status FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id=$1`, [req.params.id]);
+  if (!d?.intro_video_key || (req.user.role === 'client' && (d.status !== 'listed' || d.company_status !== 'approved'))) throw notFound('No intro video.');
+  const f = await getFile(d.intro_video_key);
+  sendVideo(req, res, f.body, path.extname(d.intro_video_key));
 });
 
 clientRouter.use(requireRole('client'));
@@ -333,6 +347,7 @@ clientRouter.post('/reviews', async (req, res) => {
   await q(`INSERT INTO reviews(company_id, client_user_id, thread_id, rating, title, body) VALUES ($1,$2,$3,$4,$5,$6)`, [b.companyId, req.user!.id, thread!.id, b.rating, b.title ? maskContactDetails(b.title) : null, maskContactDetails(b.body)]);
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [b.companyId]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  notifyCompany(b.companyId, { kind: 'review_received', title: `New ${b.rating}-star review`, body: 'It goes live after a quick check by our team.', url: '/company/reviews' });
   await recomputeCompany(b.companyId);
   res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
@@ -341,12 +356,13 @@ clientRouter.post('/reviews', async (req, res) => {
 
 clientRouter.get('/review-requests', async (req, res) => {
   const rows = await q(
-    `SELECT rr.id, rr.company_id, rr.created_at, c.name AS company_name, c.slug, d.name AS developer_name
+    `SELECT rr.id, rr.company_id, rr.created_at, rr.kind, c.name AS company_name, c.slug, d.name AS developer_name,
+            (SELECT dr.outcome_at FROM detail_requests dr WHERE dr.client_user_id=rr.client_user_id AND dr.developer_id=rr.developer_id AND dr.outcome='hired') AS hired_at
        FROM review_requests rr JOIN companies c ON c.id=rr.company_id JOIN developers d ON d.id=rr.developer_id
       WHERE rr.client_user_id=$1 AND rr.status='open' ORDER BY rr.created_at DESC`,
     [req.user!.id],
   );
-  res.json({ requests: rows.map((r) => ({ id: r.id, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, createdAt: r.created_at })) });
+  res.json({ requests: rows.map((r) => ({ id: r.id, kind: r.kind, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, hiredAt: r.hired_at, createdAt: r.created_at })) });
 });
 
 /** Answering a request saves the review as pending: like every review, it goes live after the admin approves it. */
@@ -364,6 +380,7 @@ clientRouter.post('/review-requests/:id/review', async (req, res) => {
   });
   const co = await one('SELECT c.name, u.name AS owner_name, u.email FROM companies c JOIN users u ON u.id=c.owner_user_id WHERE c.id=$1', [rr.company_id]);
   if (co) sendLater('review_received', co.email, { name: co.owner_name, companyName: co.name, rating: b.rating });
+  notifyCompany(rr.company_id, { kind: 'review_received', title: `New ${b.rating}-star review`, body: 'It goes live after a quick check by our team.', url: '/company/reviews' });
   res.status(201).json({ ok: true, status: 'pending', message: 'Thank you. Your review will go live shortly, after a quick check by our team.' });
 });
 
@@ -380,7 +397,7 @@ clientRouter.post('/reviews/:id/report', async (req, res) => {
 /** What the client pays to hire (set by the admin; 0 = no charge). */
 clientRouter.get('/hire/:developerId', async (req, res) => {
   const qte = await hireQuote(req.user!.id, String(req.params.developerId));
-  res.json({ amountPaise: qte.amountPaise, totalPaise: qte.totalPaise, gstPercent: qte.gstPercent });
+  res.json({ amountPaise: qte.amountPaise, totalPaise: qte.totalPaise, gstPercent: qte.gstPercent, waived: qte.waiver?.kind ?? null });
 });
 
 clientRouter.post('/hire/:developerId/order', async (req, res) => {
@@ -389,7 +406,7 @@ clientRouter.post('/hire/:developerId/order', async (req, res) => {
   if (!d) throw notFound('This developer is not available.');
   const qte = await hireQuote(req.user!.id, developerId);
   if (qte.totalPaise <= 0) {
-    await completeHire(req.user!.id, developerId);
+    await completeHire(req.user!.id, developerId, qte.waiver);
     return res.json({ ok: true, hired: true });
   }
   const u = await one('SELECT name, email FROM users WHERE id=$1', [req.user!.id]);
@@ -404,6 +421,14 @@ clientRouter.post('/hire/:developerId/not-hiring', async (req, res) => {
   const b = z.object({ note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
   await clientNotHiring(req.user!.id, String(req.params.developerId), b.note ? maskContactDetails(b.note) : undefined);
   res.json({ ok: true });
+});
+
+/* ---------------- 48-hour replacement guarantee ---------------- */
+
+clientRouter.post('/replacement/:developerId', async (req, res) => {
+  const b = z.object({ reason: z.enum(['left', 'not_joined', 'not_a_fit']), note: z.string().trim().max(500).optional() }).parse(req.body ?? {});
+  const claim = await askReplacement(req.user!.id, String(req.params.developerId), b.reason, b.note ? maskContactDetails(b.note) : undefined);
+  res.status(201).json({ claim });
 });
 
 /* ---------------- Screening (behind an admin switch; the button is hidden while it is OFF) ---------------- */
@@ -433,4 +458,42 @@ clientRouter.post('/screening/:developerId/order', async (req, res) => {
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
     checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email },
   });
+});
+
+/* ---------------- Invoices (hire fee, screening) ---------------- */
+
+clientRouter.get('/invoices', async (req, res) => {
+  const uid = req.user!.id;
+  const [rows, d] = await Promise.all([
+    q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, o.purpose FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.client_user_id=$1 AND i.company_id IS NULL ORDER BY i.issued_at DESC LIMIT 100`, [uid]),
+    one('SELECT gstin, billing_address, billing_state FROM clients WHERE user_id=$1', [uid]),
+  ]);
+  res.json({
+    invoices: rows.map((i) => ({ id: i.id, number: i.number, amountPaise: i.amount_paise, issuedAt: i.issued_at, purpose: i.purpose })),
+    billingDetails: { gstin: d?.gstin ?? '', billingAddress: d?.billing_address ?? '', billingState: d?.billing_state ?? '' },
+  });
+});
+
+clientRouter.get('/invoices/:id', async (req, res) => {
+  res.json({ invoice: await loadInvoice(String(req.params.id), { clientUserId: req.user!.id }) });
+});
+
+clientRouter.get('/invoices/:id/pdf', async (req, res) => {
+  await sendPdf(res, await loadInvoice(String(req.params.id), { clientUserId: req.user!.id }), req.query.view === '1');
+});
+
+clientRouter.post('/invoices/:id/email', async (req, res) => {
+  const v = await loadInvoice(String(req.params.id), { clientUserId: req.user!.id });
+  await emailInvoice(v, req.user!.email, req.user!.name);
+  res.json({ ok: true, sentTo: req.user!.email });
+});
+
+clientRouter.put('/billing-details', async (req, res) => {
+  const d = parseBillingDetails(req.body);
+  await q(
+    `INSERT INTO clients(user_id, gstin, billing_address, billing_state) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (user_id) DO UPDATE SET gstin=EXCLUDED.gstin, billing_address=EXCLUDED.billing_address, billing_state=EXCLUDED.billing_state`,
+    [req.user!.id, d.gstin, d.billingAddress, d.billingState],
+  );
+  res.json(d);
 });

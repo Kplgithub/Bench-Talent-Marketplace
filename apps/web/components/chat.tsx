@@ -3,27 +3,26 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { io, type Socket } from 'socket.io-client';
+import { getSocket } from '@/lib/socket';
 import { Icon } from './ui';
 import { ApiError, errorMessage, post, req } from '@/lib/client';
 import { startCheckout } from './checkout';
+import { GuaranteeNote } from './guarantee';
+import { REPLACEMENT_REASONS, GUARANTEE } from '@benchhire/shared';
 import './deal.css';
+import './interview.css';
+import { BRAND_NAME, isMeetingLink, newMeetingLink } from '@benchhire/shared';
 import { formatDate, formatINR, timeAgo } from '@/lib/format';
 
 export interface ThreadSummary { id: string; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; lastMessageAt: string | null; lastPreview: string | null; unread: number; reported: boolean; status: 'active' | 'closed' }
 export interface Offer { id: string; status: 'sent' | 'accepted' | 'rejected' | 'withdrawn'; startDate: string; durationMonths: number; engagement: 'full-time' | 'part-time'; ratePaise: number; rateUnit: 'month' | 'hour'; note: string | null; responseNote: string | null; createdAt: string; respondedAt: string | null }
-export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: { scheduledAt: string; meetingLink: string; note?: string } | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
-export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number }
+export interface Message { id: string; threadId: string; senderSide: 'client' | 'company'; senderName: string; kind: 'text' | 'interview' | 'offer' | 'system'; body: string; interview: Interview | null; offer?: Offer | null; offerId?: string | null; createdAt: string }
+export interface Interview { id?: string; scheduledAt: string; durationMinutes?: number; meetingLink: string; note?: string; status?: 'booked' | 'cancelled'; cancelledBy?: 'client' | 'company' }
+export interface Deal { unlocked: boolean; outcome: null | 'hired' | 'not_hired' | 'hired_elsewhere'; outcomeAt: string | null; holdStatus: 'none' | 'held' | 'captured' | 'refund_pending' | 'refunded'; heldPaise: number; replacementOffer?: boolean; guarantee?: Guarantee | null }
+export interface Claim { id: string; status: 'open' | 'offered' | 'hired' | 'credit_used' | 'expired'; reasonLabel: string; deadline: string; replacementDeveloperName: string | null; replacementThreadId: string | null }
+export interface Guarantee { until: string; canClaim: boolean; claim: Claim | null }
 export interface ThreadDetail { thread: { id: string; reported: boolean; status: 'active' | 'closed'; deal?: Deal; developer: { id: string; name: string; roleTitle: string; status: string }; company: { id: string; name: string; slug: string }; client: { name: string; companyName: string | null }; otherSideSeenAt: string | null }; messages: Message[] }
 
-let socket: Socket | null = null;
-function getSocket() {
-  if (!socket) {
-    const url = process.env.NEXT_PUBLIC_SOCKET_URL || (process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.startsWith('http') ? process.env.NEXT_PUBLIC_API_URL : undefined);
-    socket = io(url, { withCredentials: true, path: '/socket.io', transports: ['websocket', 'polling'] });
-  }
-  return socket;
-}
 
 export function ThreadList({ threads, active, base, side }: { threads: ThreadSummary[]; active?: string; base: string; side: 'client' | 'company' }) {
   if (threads.length === 0) return <div className="empty" style={{ padding: 24 }}><h3>No conversations yet</h3></div>;
@@ -54,6 +53,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
   const [blocked, setBlocked] = useState<string | null>(null);
   const [showHire, setShowHire] = useState(false);
   const [showNotHiring, setShowNotHiring] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
   const deal = t.deal;
   const open = !deal?.outcome;
   const [connected, setConnected] = useState(false);
@@ -66,9 +66,10 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
     const onMessage = (m: Message) => { if (m.threadId === t.id) { setMessages((prev) => applyOffer(prev.some((x) => x.id === m.id) ? prev : [...prev, m], m)); s.emit('seen', t.id); } };
     const onTyping = (p: { threadId: string; side: string; typing: boolean }) => { if (p.threadId === t.id && p.side !== side) setTyping(p.typing); };
     const onSeen = (p: { threadId: string; side: string; at: string }) => { if (p.threadId === t.id && p.side !== side) setSeenAt(p.at); };
-    s.on('connect', onConnect); s.on('message', onMessage); s.on('typing', onTyping); s.on('seen', onSeen);
+    const onInterview = (p: { threadId: string; messageId: string; interview: Interview }) => { if (p.threadId === t.id) setMessages((prev) => prev.map((x) => (x.id === p.messageId ? { ...x, interview: p.interview } : x))); };
+    s.on('connect', onConnect); s.on('message', onMessage); s.on('typing', onTyping); s.on('seen', onSeen); s.on('interview-update', onInterview);
     if (s.connected) onConnect();
-    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); };
+    return () => { s.emit('leave', t.id); s.off('connect', onConnect); s.off('message', onMessage); s.off('typing', onTyping); s.off('seen', onSeen); s.off('interview-update', onInterview); };
   }, [t.id, side]);
 
   useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [messages.length, typing]);
@@ -91,6 +92,15 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       if (e instanceof ApiError && e.code === 'contact_blocked') setBlocked(e.message); else setError(errorMessage(e));
       throw e;
     }
+  }
+
+  async function cancelInterview(m: Message) {
+    if (!m.interview?.id) return;
+    setError(null);
+    try {
+      const r = await post<{ messageId: string | null; interview: Interview | null }>(`/api/chat/interviews/${m.interview.id}/cancel`);
+      if (r.messageId && r.interview) setMessages((prev) => prev.map((x) => (x.id === r.messageId ? { ...x, interview: r.interview } : x)));
+    } catch (e) { setError(errorMessage(e)); }
   }
 
   async function sendOffer(input: unknown) {
@@ -133,7 +143,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
           {!reported ? <button className="btn btn-ghost btn-sm" onClick={() => setShowReport(true)}>Report</button> : <span className="badge badge-amber">Reported</span>}
         </div>
       </div>
-      {deal && <DealBar deal={deal} side={side} developer={t.developer} onHire={() => setShowHire(true)} onNotHiring={() => setShowNotHiring(true)} />}
+      {deal && <DealBar deal={deal} side={side} developer={t.developer} onHire={() => setShowHire(true)} onNotHiring={() => setShowNotHiring(true)} onReplace={() => setShowReplace(true)} />}
       <div className="chat-body" ref={bodyRef}>
         {messages.length === 0 && <p className="muted small" style={{ textAlign: 'center' }}>Say hello. Ask about availability, rates and recent work.</p>}
         {messages.map((m) => {
@@ -148,13 +158,7 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
               ) : m.kind === 'system' ? (
                 <div className="day" style={{ fontStyle: 'italic' }}>{m.body}</div>
               ) : m.kind === 'interview' && m.interview ? (
-                <div className="interview-card">
-                  <div className="title"><Icon name="calendar" size={16} /> Interview scheduled</div>
-                  <div>{formatDate(m.interview.scheduledAt, true)}</div>
-                  <div><a href={m.interview.meetingLink} target="_blank" rel="noopener noreferrer">Open meeting link</a></div>
-                  {m.interview.note && <div className="small muted" style={{ marginTop: 4 }}>{m.interview.note}</div>}
-                  <span className="time tiny muted">{m.senderName}, {formatDate(m.createdAt, true)}</span>
-                </div>
+                <InterviewCard m={m} iv={m.interview} onCancel={() => cancelInterview(m)} />
               ) : (
                 <div className={`bubble ${mine ? side : side === 'client' ? 'company' : 'client'}`} style={mine ? { alignSelf: 'flex-end', background: 'var(--ink)', color: 'var(--ivory)', borderBottomRightRadius: 4, borderBottomLeftRadius: 14 } : { alignSelf: 'flex-start', background: 'var(--ivory)', color: 'var(--text)', borderBottomLeftRadius: 4, borderBottomRightRadius: 14 }}>
                   {m.body}
@@ -176,24 +180,33 @@ export function ChatPane({ initial, side }: { initial: ThreadDetail; side: 'clie
       <p className="chat-guard"><Icon name="shield" size={15} /><span>Do not share phone numbers, emails, links or social handles, in any form. Such messages are blocked, our team is alerted and the account can be suspended. This chat stays here for good.</span></p>
 
       {showOffer && <OfferModal developer={t.developer.name} onClose={() => setShowOffer(false)} onSend={async (o) => { await sendOffer(o); setShowOffer(false); }} />}
-      {showInterview && <InterviewModal onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
+      {showInterview && <InterviewModal threadId={t.id} developer={t.developer.name} onClose={() => setShowInterview(false)} onSend={async (iv) => { await send({ interview: iv }); setShowInterview(false); }} />}
       {showHire && <HireModal developerId={t.developer.id} developer={t.developer.name} roleTitle={t.developer.roleTitle} companyName={t.company.name} onClose={() => setShowHire(false)} onDone={() => { setShowHire(false); router.refresh(); }} />}
       {showNotHiring && <NotHiringModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowNotHiring(false)} onDone={() => { setShowNotHiring(false); router.refresh(); }} />}
+      {showReplace && <ReplacementModal developerId={t.developer.id} developer={t.developer.name} onClose={() => setShowReplace(false)} onDone={() => { setShowReplace(false); router.refresh(); }} />}
       {showReport && <ReportModal threadId={t.id} onClose={() => setShowReport(false)} onDone={() => { setReported(true); setShowReport(false); }} />}
     </div>
   );
 }
 
 /** Where the deal stands. Client: Hire and Not hiring buttons. Company: what happens to the held amount. */
-function DealBar({ deal, side, developer, onHire, onNotHiring }: { deal: Deal; side: 'client' | 'company'; developer: { name: string; status: string }; onHire: () => void; onNotHiring: () => void }) {
+function DealBar({ deal, side, developer, onHire, onNotHiring, onReplace }: { deal: Deal; side: 'client' | 'company'; developer: { name: string; status: string }; onHire: () => void; onNotHiring: () => void; onReplace: () => void }) {
   const held = deal.heldPaise > 0 ? formatINR(deal.heldPaise) : null;
   if (side === 'client') {
-    if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> You hired {developer.name}.</span></div>;
+    if (deal.outcome === 'hired') {
+      const g = deal.guarantee;
+      return (
+        <div className="deal-bar">
+          <span><span className="badge badge-ink">Hired</span> You hired {developer.name}.{g?.claim ? <> <ClaimLine claim={g.claim} side="client" /></> : g?.canClaim ? <> Replacement guarantee until {formatDate(g.until)}.</> : null}</span>
+          {g?.canClaim && <span className="actions"><button className="btn btn-ghost btn-sm" onClick={onReplace}>Ask for a replacement</button></span>}
+        </div>
+      );
+    }
     if (deal.outcome === 'not_hired') return <div className="deal-bar"><span>You told the company you are not hiring {developer.name}. You can still chat here.</span></div>;
     if (deal.outcome === 'hired_elsewhere') return <div className="deal-bar"><span>{developer.name} has been hired by another client.</span></div>;
     return (
       <div className="deal-bar">
-        <span>Ready to decide on {developer.name}?</span>
+        <span>{deal.replacementOffer ? <><span className="gt-pill"><Icon name="shield" size={12} /> Replacement</span> No hiring fee for {developer.name}. </> : null}Ready to decide on {developer.name}?</span>
         <span className="actions">
           {developer.status === 'listed' && <button className="btn btn-copper btn-sm" onClick={onHire}><Icon name="check" size={14} /> Hire</button>}
           <button className="btn btn-ghost btn-sm" onClick={onNotHiring}>Not hiring</button>
@@ -201,13 +214,13 @@ function DealBar({ deal, side, developer, onHire, onNotHiring }: { deal: Deal; s
       </div>
     );
   }
-  if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> The client hired {developer.name}.{held ? ` The ${held} on hold is now our fee.` : ''}</span></div>;
+  if (deal.outcome === 'hired') return <div className="deal-bar"><span><span className="badge badge-ink">Hired</span> The client hired {developer.name}.{held ? ` The ${held} on hold is now our fee.` : ''}{deal.guarantee?.claim ? <> <ClaimLine claim={deal.guarantee.claim} side="company" /></> : null}</span></div>;
   if (deal.outcome) return <div className="deal-bar"><span>{deal.outcome === 'not_hired' ? 'The client decided not to hire.' : 'The developer was hired by another client.'}{held ? ` Your ${held} ${deal.holdStatus === 'refunded' ? 'has been refunded' : 'is being refunded'} to the account you paid from.` : ''}</span></div>;
   return held ? <div className="deal-bar"><span><Icon name="shield" size={14} /> {held} is on hold. If the client hires, it is our fee. If not, you get it all back.</span></div> : null;
 }
 
 function HireModal({ developerId, developer, roleTitle, companyName, onClose, onDone }: { developerId: string; developer: string; roleTitle: string; companyName: string; onClose: () => void; onDone: () => void }) {
-  const [quote, setQuote] = useState<{ amountPaise: number; totalPaise: number; gstPercent: number } | null>(null);
+  const [quote, setQuote] = useState<{ amountPaise: number; totalPaise: number; gstPercent: number; waived?: 'replacement' | 'credit' | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -251,6 +264,7 @@ function HireModal({ developerId, developer, roleTitle, companyName, onClose, on
             <div className="co-sum-head">Order summary</div>
             <dl>
               <dt>Hiring fee</dt><dd>{free ? 'Free' : formatINR(quote.amountPaise)}</dd>
+              {quote.waived && <><dt>Replacement guarantee</dt><dd>{quote.waived === 'replacement' ? 'Replacement hire' : 'No reply in 48 hours'}: no fee</dd></>}
               {gst > 0 && <><dt>GST ({quote.gstPercent}%)</dt><dd>{formatINR(gst)}</dd></>}
             </dl>
             <div className="co-total"><span>Total to pay</span><strong>{free ? '₹0' : formatINR(quote.totalPaise)}</strong></div>
@@ -263,6 +277,7 @@ function HireModal({ developerId, developer, roleTitle, companyName, onClose, on
           <li><Icon name="check" size={15} /> Invoice saved in your account</li>
           <li><Icon name="check" size={15} /> Your chat with the company stays open</li>
         </ul>
+        <GuaranteeNote compact />
 
         {!free && (
           <div className="co-methods" aria-label="Ways to pay">
@@ -386,36 +401,139 @@ function OfferModal({ developer, onClose, onSend }: { developer: string; onClose
   );
 }
 
-function InterviewModal({ onClose, onSend }: { onClose: () => void; onSend: (iv: { scheduledAt: string; meetingLink: string; note?: string }) => Promise<void> }) {
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const dayKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** The interview as a card in the chat: time in the reader's own time zone, join link, and cancel while it is upcoming. */
+function InterviewCard({ m, iv, onCancel }: { m: Message; iv: Interview; onCancel: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const cancelled = iv.status === 'cancelled';
+  const mins = iv.durationMinutes;
+  const end = mins ? new Date(new Date(iv.scheduledAt).getTime() + mins * 60000).toISOString() : null;
+  const upcoming = new Date(end ?? iv.scheduledAt).getTime() > Date.now();
+  return (
+    <div className={`interview-card${cancelled ? ' cancelled' : ''}`}>
+      <div className="title"><Icon name="calendar" size={16} /> {cancelled ? 'Interview cancelled' : 'Interview scheduled'}{cancelled && <span className="badge badge-grey">Cancelled</span>}</div>
+      <div className="iv-when">{formatDate(iv.scheduledAt)}, {timeOf(iv.scheduledAt)}{end ? ` to ${timeOf(end)}` : ''}{mins ? <span className="muted"> · {mins} min</span> : null}</div>
+      {!cancelled && (
+        <div className="iv-actions">
+          {upcoming || !iv.id ? <a className="btn btn-copper btn-sm" href={iv.meetingLink} target="_blank" rel="noopener noreferrer">Join call</a> : <span className="small muted">This interview has ended.</span>}
+          {iv.id && upcoming && (confirm
+            ? <><button className="btn btn-danger btn-sm" disabled={busy} onClick={async () => { setBusy(true); try { await onCancel(); } finally { setBusy(false); setConfirm(false); } }}>Yes, cancel</button><button className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>Keep it</button></>
+            : <button className="btn btn-ghost btn-sm" onClick={() => setConfirm(true)}>Cancel interview</button>)}
+        </div>
+      )}
+      {!cancelled && <div className="tiny muted iv-link">{iv.meetingLink}</div>}
+      {iv.note && <div className="small muted" style={{ marginTop: 4 }}>{iv.note}</div>}
+      <span className="time tiny muted">{m.senderName}, {formatDate(m.createdAt, true)}</span>
+    </div>
+  );
+}
+
+interface SlotInfo { hours: { label: string; timeZone: string; slotMinutes: number } | null; availableFrom: string | null; slots: { start: string; end: string }[] }
+
+function InterviewModal({ threadId, developer, onClose, onSend }: { threadId: string; developer: string; onClose: () => void; onSend: (iv: { scheduledAt: string; durationMinutes: number; meetingLink: string; note?: string }) => Promise<void> }) {
+  const [info, setInfo] = useState<SlotInfo | null>(null);
+  const [mode, setMode] = useState<'slot' | 'other'>('slot');
+  const [day, setDay] = useState<string | null>(null);
+  const [slot, setSlot] = useState<string | null>(null);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('10:00');
+  const [minutes, setMinutes] = useState(30);
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const load = () => req<SlotInfo>(`/api/chat/threads/${threadId}/slots`).then((r) => {
+    setInfo(r);
+    if (!r.slots.length) setMode('other');
+    setDay((d) => (d && r.slots.some((s) => dayKey(s.start) === d) ? d : r.slots[0] ? dayKey(r.slots[0].start) : null));
+  }).catch((e) => { setError(errorMessage(e)); setInfo({ hours: null, availableFrom: null, slots: [] }); setMode('other'); });
+  useEffect(() => { load(); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const days: string[] = [];
+  for (const s of info?.slots ?? []) { const k = dayKey(s.start); if (!days.includes(k)) days.push(k); }
+  const daySlots = (info?.slots ?? []).filter((s) => dayKey(s.start) === day);
+  const myZone = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+  const linkOk = !link.trim() || isMeetingLink(link);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(null);
-    try {
-      const scheduledAt = new Date(`${date}T${time}`).toISOString();
-      await onSend({ scheduledAt, meetingLink: link.trim(), note: note.trim() || undefined });
-    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    setError(null);
+    if (!isMeetingLink(link)) { setError('Add a Google Meet, Zoom, Teams, Jitsi, Webex or Whereby link, or press "Create link".'); return; }
+    let scheduledAt: string; let durationMinutes: number;
+    if (mode === 'slot') {
+      const s = info?.slots.find((x) => x.start === slot);
+      if (!s) { setError('Pick a time slot first.'); return; }
+      scheduledAt = s.start; durationMinutes = Math.round((new Date(s.end).getTime() - new Date(s.start).getTime()) / 60000);
+    } else {
+      scheduledAt = new Date(`${date}T${time}`).toISOString(); durationMinutes = minutes;
+    }
+    setBusy(true);
+    try { await onSend({ scheduledAt, durationMinutes, meetingLink: link.trim(), note: note.trim() || undefined }); }
+    catch (err) {
+      setError(errorMessage(err));
+      if (err instanceof ApiError && err.code === 'slot_taken') { setSlot(null); load(); }
+    } finally { setBusy(false); }
   }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h2 style={{ fontSize: '1.3rem' }}>Schedule an interview</h2>
-        <p className="muted small">The date, time and meeting link are posted into the chat as a card both sides can see.</p>
-        {error && <div className="form-error">{error}</div>}
-        <div className="form-row">
-          <div className="field"><label htmlFor="iv-date">Date</label><input id="iv-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required min={new Date().toISOString().slice(0, 10)} /></div>
-          <div className="field"><label htmlFor="iv-time">Time</label><input id="iv-time" type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} required /></div>
+      <form className="modal iv-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-labelledby="iv-title">
+        <h2 id="iv-title" style={{ fontSize: '1.3rem' }}>Schedule an interview with {developer}</h2>
+        <p className="muted small">Pick a time and add a call link. It is posted into the chat as a card both sides can see, and either side can cancel it.</p>
+        {info?.availableFrom && new Date(info.availableFrom).getTime() > Date.now() && <p className="small iv-start"><Icon name="clock" size={14} /> {developer} can start work from {formatDate(info.availableFrom)}.</p>}
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {!info ? <div className="skeleton" style={{ height: 120, borderRadius: 12 }} /> : (
+          <>
+            {info.slots.length > 0 && (
+              <div className="iv-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={mode === 'slot'} className={mode === 'slot' ? 'on' : ''} onClick={() => setMode('slot')}>Free slots</button>
+                <button type="button" role="tab" aria-selected={mode === 'other'} className={mode === 'other' ? 'on' : ''} onClick={() => setMode('other')}>Another time</button>
+              </div>
+            )}
+            {mode === 'slot' && info.slots.length > 0 ? (
+              <div className="iv-cal">
+                <p className="tiny muted" style={{ margin: 0 }}>Interview times: {info.hours?.label} ({info.hours?.timeZone.replace(/_/g, ' ')}). Shown below in your time{myZone ? ` (${myZone.replace(/_/g, ' ')})` : ''}.</p>
+                <div className="iv-days-strip" aria-label="Days">
+                  {days.map((k) => {
+                    const d = new Date(`${k}T12:00:00`);
+                    return (
+                      <button type="button" key={k} className={k === day ? 'on' : ''} aria-pressed={k === day} onClick={() => { setDay(k); setSlot(null); }}>
+                        <span>{d.toLocaleDateString('en-IN', { weekday: 'short' })}</span><strong>{d.getDate()}</strong><span>{d.toLocaleDateString('en-IN', { month: 'short' })}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="iv-slots" aria-label="Times">
+                  {daySlots.map((s) => <button type="button" key={s.start} className={s.start === slot ? 'on' : ''} aria-pressed={s.start === slot} onClick={() => setSlot(s.start)}>{timeOf(s.start)}</button>)}
+                </div>
+              </div>
+            ) : (
+              <>
+                {info.slots.length === 0 && <p className="small muted iv-none">{info.hours ? 'All interview slots for the next 14 days are booked.' : 'The company has not set interview times for this developer yet.'} Pick a time you agreed in the chat.</p>}
+                <div className="form-row">
+                  <div className="field"><label htmlFor="iv-date">Date</label><input id="iv-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required min={new Date().toISOString().slice(0, 10)} /></div>
+                  <div className="field"><label htmlFor="iv-time">Time</label><input id="iv-time" type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} required /></div>
+                  <div className="field"><label htmlFor="iv-len">Length</label><select id="iv-len" className="select" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}><option value={30}>30 min</option><option value={45}>45 min</option><option value={60}>1 hour</option></select></div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        <div className="field">
+          <label htmlFor="iv-link">Call link</label>
+          <div className="iv-link-row">
+            <input id="iv-link" type="url" className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." required aria-invalid={!linkOk} />
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setLink(newMeetingLink(BRAND_NAME)); setError(null); }}>Create link</button>
+          </div>
+          <span className="hint">{linkOk ? 'Paste a Google Meet, Zoom or Teams link, or press Create link for a free video call that opens in the browser.' : 'Only video call links are allowed here (Google Meet, Zoom, Teams, Jitsi, Webex, Whereby).'}</span>
         </div>
-        <div className="field"><label htmlFor="iv-link">Meeting link</label><input id="iv-link" type="url" className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." required pattern="https://.*" /></div>
         <div className="field"><label htmlFor="iv-note">Note (optional)</label><input id="iv-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="For example: technical round with our lead" /></div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" disabled={busy}>Send invite</button>
+          <button className="btn btn-primary" disabled={busy || !info || (mode === 'slot' && info.slots.length > 0 && !slot)}>{busy ? 'Booking...' : 'Book interview'}</button>
         </div>
       </form>
     </div>
@@ -441,6 +559,46 @@ function ReportModal({ threadId, onClose, onDone }: { threadId: string; onClose:
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-danger" disabled={busy}>Report</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Where a replacement claim stands, in one line. */
+function ClaimLine({ claim, side }: { claim: Claim; side: 'client' | 'company' }) {
+  if (claim.status === 'open') return <>{side === 'client' ? 'You asked for a replacement.' : 'The client asked for a replacement.'} The company has until {formatDate(claim.deadline, true)} to offer one.{side === 'company' ? <> <Link href="/company/requests">Offer a replacement</Link></> : null}</>;
+  if (claim.status === 'offered' || claim.status === 'hired') return <>Replacement offered: {claim.replacementThreadId ? <Link href={`/${side}/${side === 'client' ? 'chats' : 'inbox'}/${claim.replacementThreadId}`}>{claim.replacementDeveloperName}</Link> : claim.replacementDeveloperName}{claim.status === 'hired' ? ' (hired)' : ''}.</>;
+  if (claim.status === 'expired') return <>No replacement was offered in {GUARANTEE.replyHours} hours. {side === 'client' ? 'Your next hire on the platform has no hiring fee.' : ''}</>;
+  return <>Replacement claim closed: the next hire had no hiring fee.</>;
+}
+
+function ReplacementModal({ developerId, developer, onClose, onDone }: { developerId: string; developer: string; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState<keyof typeof REPLACEMENT_REASONS>('left');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { await post(`/api/client/replacement/${developerId}`, { reason, note: note.trim() || undefined }); onDone(); } catch (err) { setError(errorMessage(err)); setBusy(false); }
+  }
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rep-title" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2 id="rep-title" style={{ fontSize: '1.25rem', marginTop: 0 }}>Ask for a replacement</h2>
+        <p className="small muted">The company gets {GUARANTEE.replyHours} hours to offer a developer with similar skills in place of {developer}. Hiring the replacement has no hiring fee.</p>
+        {error && <div className="form-error">{error}</div>}
+        <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 12px' }}>
+          <legend className="small" style={{ fontWeight: 600, marginBottom: 6 }}>What happened?</legend>
+          {(Object.keys(REPLACEMENT_REASONS) as (keyof typeof REPLACEMENT_REASONS)[]).map((k) => (
+            <label key={k} className="checkbox small" style={{ display: 'flex', gap: 8, marginBottom: 6 }}><input type="radio" name="rep-reason" value={k} checked={reason === k} onChange={() => setReason(k)} /> {REPLACEMENT_REASONS[k]}</label>
+          ))}
+        </fieldset>
+        <div className="field"><label htmlFor="rep-note">Anything the company should know (optional)</label><textarea id="rep-note" className="textarea" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Need someone with the same React and Node skills, can start Monday" /></div>
+        <div className="actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-copper" disabled={busy}>{busy ? 'Sending...' : 'Send request'}</button>
         </div>
       </form>
     </div>

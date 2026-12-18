@@ -61,7 +61,7 @@ export default async function LevelPage({ params }: { params: Promise<{ slug: st
   const { slug } = await params;
   const c = COPY[slug];
   if (!c) notFound();
-  const [data, info] = await Promise.all([apiOrNull<{ level: any; total: number; developers: any[] }>(`/api/public/landing/level/${slug}`, { revalidate: 60 }), getSiteInfo()]);
+  const [data, info] = await Promise.all([apiOrNull<{ level: any; total: number; developers: any[]; cities?: { slug: string; name: string; count: number }[] }>(`/api/public/landing/level/${slug}`, { revalidate: 60 }), getSiteInfo()]);
   if (!data) notFound();
   return (
     <>
@@ -88,6 +88,12 @@ export default async function LevelPage({ params }: { params: Promise<{ slug: st
           <ul>{c.good.map((g) => <li key={g}>{g}</li>)}</ul>
           <h2>Questions</h2>
           <div className="faq" style={{ margin: 0 }}>{c.faq.map((f) => <details key={f.q}><summary>{f.q}</summary><div className="answer">{f.a}</div></details>)}</div>
+          {(data.cities?.length ?? 0) > 0 && (
+            <>
+              <h2>{data.level.label} developers by city</h2>
+              <div className="chips">{data.cities!.map((x) => <Link key={x.slug} href={`/hire/level/${slug}/${x.slug}`} className="chip">{data.level.label} developers in {x.name} ({x.count})</Link>)}</div>
+            </>
+          )}
           <h2>Hire by technology</h2>
           <div className="chips">{info.landingSkills.map((s) => <Link key={s.slug} href={`/hire/${s.slug}`} className="chip">{skillLinkLabel(s.name)}</Link>)}</div>
         </div>

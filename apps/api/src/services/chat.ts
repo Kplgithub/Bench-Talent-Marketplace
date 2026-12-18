@@ -9,8 +9,15 @@ import { badRequest, forbidden, HttpError, notFound } from '../lib/errors';
 import { sendLater } from '../lib/email';
 import { recordEvent } from './events';
 import { getNotificationSettings, notifyLater, phoneOfCompany, phoneOfUser } from './notify';
+import { markGroupRead, notifyCompany, notifyUser } from './notifications';
+import { checkBooking, freeSlots, interviewSchema } from './interviews';
 
 let io: Server | null = null;
+
+/** Sends a live event to every open tab of one user. */
+export function emitToUser(userId: string, event: string, payload: unknown) {
+  io?.to(`user:${userId}`).emit(event, payload);
+}
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -89,6 +96,7 @@ export async function getMessages(user: SessionUser, threadId: string) {
   ]);
   const col = user.role === 'client' ? 'client_last_read_at' : 'company_last_read_at';
   await q(`UPDATE threads SET ${col}=now() WHERE id=$1`, [threadId]);
+  markGroupRead(user.id, `thread:${threadId}`).catch(() => undefined);
   io?.to(`thread:${threadId}`).emit('seen', { threadId, side: sideOf(user), at: new Date().toISOString() });
   return {
     thread: {
@@ -105,8 +113,13 @@ export async function getMessages(user: SessionUser, threadId: string) {
 
 /** Where the shortlist stands: is the developer hired, did the client say no, and what happened to the held amount. */
 async function dealOf(t: any) {
-  const r = await one(`SELECT status, outcome, outcome_at, hold_status, amount_paise FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2`, [t.client_user_id, t.developer_id]);
-  return { unlocked: r?.status === 'approved', outcome: (r?.outcome ?? null) as null | 'hired' | 'not_hired' | 'hired_elsewhere', outcomeAt: r?.outcome_at ?? null, holdStatus: r?.hold_status ?? 'none', heldPaise: r?.amount_paise ?? 0 };
+  const r = await one(`SELECT status, outcome, outcome_at, hold_status, amount_paise, replacement_id FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2`, [t.client_user_id, t.developer_id]);
+  const { guaranteeForDeal } = await import('./guarantee');
+  return {
+    unlocked: r?.status === 'approved', outcome: (r?.outcome ?? null) as null | 'hired' | 'not_hired' | 'hired_elsewhere', outcomeAt: r?.outcome_at ?? null, holdStatus: r?.hold_status ?? 'none', heldPaise: r?.amount_paise ?? 0,
+    replacementOffer: !!r?.replacement_id,
+    guarantee: await guaranteeForDeal(t.client_user_id, t.developer_id),
+  };
 }
 
 export const OFFER_JSON = `json_build_object('id', o.id, 'status', o.status, 'startDate', o.start_date, 'durationMonths', o.duration_months, 'engagement', o.engagement, 'ratePaise', o.rate_paise, 'rateUnit', o.rate_unit, 'note', o.note, 'responseNote', o.response_note, 'createdAt', o.created_at, 'respondedAt', o.responded_at)`;
@@ -128,8 +141,6 @@ export async function openThread(user: SessionUser, developerId: string) {
   return t;
 }
 
-const interviewSchema = z.object({ scheduledAt: z.string().datetime({ offset: true }), meetingLink: z.string().url().max(500), note: z.string().trim().max(500).optional() });
-
 export async function postMessage(user: SessionUser, threadId: string, input: { body?: string; interview?: unknown }) {
   const t = await threadFor(user, threadId);
   if (t.status === 'closed') throw badRequest('This chat is closed.');
@@ -137,12 +148,13 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
   let kind: 'text' | 'interview' = 'text';
   let body = (input.body ?? '').toString().trim();
   let interview: any = null;
+  let booking: Awaited<ReturnType<typeof checkBooking>> | null = null;
   if (input.interview) {
     if (user.role !== 'client') throw forbidden('Interviews are scheduled by the client.');
     const iv = interviewSchema.parse(input.interview);
-    if (!/^https:\/\//i.test(iv.meetingLink)) throw badRequest('The meeting link must start with https://');
+    booking = await checkBooking(t.developer_id, iv);
     kind = 'interview';
-    interview = { scheduledAt: iv.scheduledAt, meetingLink: iv.meetingLink, note: iv.note ? maskContactDetails(iv.note) : undefined };
+    interview = { scheduledAt: new Date(booking.start).toISOString(), durationMinutes: booking.minutes, meetingLink: iv.meetingLink.trim(), note: iv.note ? maskContactDetails(iv.note) : undefined, status: 'booked' };
     body = body || 'Interview scheduled';
   } else {
     if (!body) throw badRequest('Write a message first.');
@@ -160,6 +172,15 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
       `INSERT INTO messages(thread_id, sender_user_id, sender_side, kind, body, interview) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [threadId, user.id, side, kind, body, interview ? JSON.stringify(interview) : null],
     );
+    if (booking) {
+      const iv = await c.query(
+        `INSERT INTO interviews(thread_id, developer_id, message_id, booked_by, starts_at, ends_at, meeting_link, from_slot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [threadId, t.developer_id, r.rows[0].id, user.id, new Date(booking.start).toISOString(), new Date(booking.end).toISOString(), interview.meetingLink, booking.fromSlot],
+      ).catch((e: any) => { throw e?.code === '23505' ? badRequest('This time was just booked by someone else. Please pick another slot.', 'slot_taken') : e; });
+      interview.id = iv.rows[0].id;
+      await c.query('UPDATE messages SET interview=$2 WHERE id=$1', [r.rows[0].id, JSON.stringify(interview)]);
+      r.rows[0].interview = interview;
+    }
     await c.query(
       `UPDATE threads SET last_message_at=now(), ${side === 'client' ? 'client_messages=client_messages+1, client_last_read_at=now()' : 'company_messages=company_messages+1, company_last_read_at=now()'} WHERE id=$1`,
       [threadId],
@@ -172,7 +193,27 @@ export async function postMessage(user: SessionUser, threadId: string, input: { 
   io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId });
   if (kind === 'interview') recordEvent(t.company_id, 'interview', t.developer_id, user.id);
   await notifyOtherSide(t, side, user.name, kind === 'interview' ? 'Interview scheduled' : body);
+  bellForMessage(t, side, user.name, kind === 'interview' ? 'Interview scheduled' : body);
   return shaped;
+}
+
+/**
+ * Bell (and browser push) for the other side of a chat. One entry per chat: new messages update it until it is read.
+ * The preview is the saved text, so blocked contact details never reach a notification. A client who has not been
+ * approved yet does not see the company person's name, same as in the chat.
+ */
+function bellForMessage(t: any, senderSide: 'client' | 'company', senderName: string, preview: string) {
+  (async () => {
+    const dev = await one('SELECT name FROM developers WHERE id=$1', [t.developer_id]);
+    const about = dev?.name ? `About ${dev.name}: ` : '';
+    const text = preview.length > 120 ? `${preview.slice(0, 117)}...` : preview;
+    if (senderSide === 'client') {
+      notifyCompany(t.company_id, { kind: 'chat_message', title: `New message from ${senderName}`, body: `${about}${text}`, url: `/company/inbox/${t.id}`, groupKey: `thread:${t.id}` });
+    } else {
+      const approved = await one(`SELECT 1 FROM detail_requests WHERE client_user_id=$1 AND developer_id=$2 AND status='approved'`, [t.client_user_id, t.developer_id]);
+      notifyUser(t.client_user_id, { kind: 'chat_message', title: `New message from ${approved ? senderName : 'the company'}`, body: `${about}${text}`, url: `/client/chats/${t.id}`, groupKey: `thread:${t.id}` });
+    }
+  })().catch((e) => console.error('[bell] chat', e));
 }
 
 /**
@@ -230,6 +271,7 @@ async function postSystemMessage(t: any, user: SessionUser, kind: 'offer' | 'sys
   await emitMessage(t, shaped);
   io?.to(`user:${t.client_user_id}`).emit('thread-activity', { threadId: t.id });
   io?.to(`company:${t.company_id}`).emit('thread-activity', { threadId: t.id });
+  bellForMessage(t, side, user.name, body);
   return shaped;
 }
 
@@ -318,6 +360,37 @@ async function notifyOtherSide(t: any, senderSide: 'client' | 'company', senderN
   }
 }
 
+/* ------------------------------------------------------------------------ */
+/* Interview calendar: free slots for the developer, and cancelling a booking */
+/* ------------------------------------------------------------------------ */
+
+export async function threadSlots(user: SessionUser, threadId: string) {
+  const t = await threadFor(user, threadId);
+  return freeSlots(t.developer_id);
+}
+
+/** Either side can cancel an upcoming interview. The slot is free again and both sides see the card change. */
+export async function cancelInterview(user: SessionUser, interviewId: string) {
+  const iv = await one('SELECT * FROM interviews WHERE id=$1', [interviewId]);
+  if (!iv) throw notFound('Interview not found.');
+  const t = await threadFor(user, iv.thread_id);
+  if (iv.status !== 'booked') throw badRequest('This interview is already cancelled.');
+  if (new Date(iv.ends_at).getTime() < Date.now()) throw badRequest('This interview has already happened.');
+  await q(`UPDATE interviews SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1`, [iv.id, user.id]);
+  const m = iv.message_id
+    ? await one(`UPDATE messages SET interview = interview || jsonb_build_object('status','cancelled','cancelledBy',$2::text) WHERE id=$1 RETURNING *, (SELECT name FROM users WHERE id=sender_user_id) AS sender_name`, [iv.message_id, sideOf(user)])
+    : null;
+  if (m) {
+    const shaped = shapeMessage(m);
+    io?.to(`user:${t.client_user_id}`).emit('interview-update', { threadId: t.id, messageId: m.id, interview: shaped.interview });
+    io?.to(`company:${t.company_id}`).emit('interview-update', { threadId: t.id, messageId: m.id, interview: shaped.interview });
+  }
+  const who = sideOf(user) === 'client' ? 'the client' : 'the company';
+  await postNotice(t, user.id, `The interview was cancelled by ${who}. The time slot is free again.`);
+  await notifyOtherSide(t, sideOf(user), user.name, 'Interview cancelled');
+  return { messageId: m?.id ?? null, interview: m?.interview ?? null };
+}
+
 /** Chats stay open for good once the company has paid, so they cannot be closed. */
 export async function closeThread(user: SessionUser, threadId: string) {
   await threadFor(user, threadId);
@@ -370,6 +443,7 @@ export function attachSocket(server: HttpServer) {
         const t = await threadFor(user, String(threadId));
         const col = user.role === 'client' ? 'client_last_read_at' : 'company_last_read_at';
         await q(`UPDATE threads SET ${col}=now() WHERE id=$1`, [t.id]);
+        markGroupRead(user.id, `thread:${t.id}`).catch(() => undefined);
         socket.to(`thread:${threadId}`).emit('seen', { threadId, side: sideOf(user), at: new Date().toISOString() });
       } catch { /* ignore */ }
     });

@@ -8,6 +8,7 @@ import { del, errorMessage, post } from '@/lib/client';
 import { checkCompanyEmail, checkWorkEmail } from '@benchhire/shared';
 import { Icon } from '@/components/ui';
 import { BRAND } from '@/lib/brand';
+import { firstVisitId } from '@/lib/visit';
 
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_not_configured: 'Social login is not set up yet. Use your email and password.',
@@ -200,7 +201,7 @@ export function ClientSignupForm() {
     const data = Object.fromEntries(new FormData(e.currentTarget).entries());
     setBusy(true); setError(null);
     try {
-      const r = await post('/api/auth/signup/client', data);
+      const r = await post('/api/auth/signup/client', { ...data, visitId: firstVisitId() });
       after(r.user);
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
@@ -239,7 +240,7 @@ export function CompanySignupForm() {
     const data = Object.fromEntries(new FormData(e.currentTarget).entries());
     setBusy(true); setError(null);
     try {
-      const r = await post('/api/auth/signup/company', data);
+      const r = await post('/api/auth/signup/company', { ...data, visitId: firstVisitId() });
       after(r.user);
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
