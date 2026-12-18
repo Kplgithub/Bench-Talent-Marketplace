@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   // The admin panel has its own address (admin.localhost, or 127.0.0.1 in tests); let it load dev scripts too.
   allowedDevOrigins: ['admin.localhost', '*.localhost', '127.0.0.1', ...(process.env.ADMIN_HOST ? [process.env.ADMIN_HOST] : [])],
   transpilePackages: ['@benchhire/shared'],
-  env: { NEXT_PUBLIC_BRAND_NAME: process.env.NEXT_PUBLIC_BRAND_NAME || process.env.BRAND_NAME || 'BenchHire' },
+  env: { NEXT_PUBLIC_BRAND_NAME: process.env.NEXT_PUBLIC_BRAND_NAME || process.env.BRAND_NAME || 'Unbench' },
   // In development the browser talks to the API through the Next.js server, so cookies stay first-party.
   // In production Nginx routes /api and /socket.io to the API directly.
   async rewrites() {

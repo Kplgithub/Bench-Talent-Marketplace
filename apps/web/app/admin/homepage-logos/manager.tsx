@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { del, errorMessage, put, req, upload } from '@/lib/client';
+import { BRAND } from '@/lib/brand';
 
 interface Logo { id: string; name: string; link: string | null; position: number; visible: boolean; url: string }
 
@@ -60,7 +61,7 @@ export function LogoManager({ heading, defaultHeading, logos }: { heading: strin
       </form>
 
       {logos.length === 0
-        ? <p className="muted">No logos added yet. The homepage shows the companies listed on BenchHire.</p>
+        ? <p className="muted">No logos added yet. The homepage shows the companies listed on {BRAND}.</p>
         : logos.map((l) => (
           <form key={l.id} className="card hl-row" onSubmit={(e) => save(e, l.id)} data-testid="homepage-logo">
             <div className="hl-preview"><img src={`${l.url}?v=${stamp}`} alt={l.name} /></div>

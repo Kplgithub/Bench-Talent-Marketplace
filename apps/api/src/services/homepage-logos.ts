@@ -1,7 +1,8 @@
 import { q } from '../lib/db';
 import { getSetting } from '../lib/settings';
+import { BRAND_NAME } from '@benchhire/shared';
 
-export const DEFAULT_LOGO_WALL_HEADING = 'Some of the companies on BenchHire';
+export const DEFAULT_LOGO_WALL_HEADING = `Some of the companies on ${BRAND_NAME}`;
 
 export async function logoWallHeading() {
   const s = await getSetting<{ heading?: string }>('logo_wall', {});

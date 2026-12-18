@@ -4,12 +4,13 @@ import { formatDate } from '@/lib/format';
 import { AskForReview, RequestRemoval } from './actions';
 import { ReviewSites } from './review-sites';
 import '@/components/deal.css';
+import { BRAND } from '@/lib/brand';
 
 export default async function CompanyReviewsPage() {
   const [data, ask, sites] = await Promise.all([api<any>('/api/company/reviews'), api<any>('/api/company/review-requests'), api<any>('/api/company/review-sources')]);
   return (
     <>
-      <div className="page-head"><div><h1>Reviews</h1><p>Reviews from other sites (below) and reviews from clients on BenchHire both count. Ask any client you have chatted with for a review, or a client can post one directly. Every new review goes live after a quick check by our team.</p></div></div>
+      <div className="page-head"><div><h1>Reviews</h1><p>Reviews from other sites (below) and reviews from clients on {BRAND} both count. Ask any client you have chatted with for a review, or a client can post one directly. Every new review goes live after a quick check by our team.</p></div></div>
       <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', maxWidth: 420 }}>
         <div className="stat"><div className="value">{data.reviewCount > 0 ? data.ratingAvg.toFixed(1) : 'New'}</div><div className="label">Average rating</div></div>
         <div className="stat"><div className="value">{data.reviewCount}</div><div className="label">Published reviews</div></div>

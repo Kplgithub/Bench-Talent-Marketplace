@@ -7,6 +7,7 @@ import { req } from '@/lib/client';
 import { errorMessage, post } from '@/lib/client';
 import { checkCompanyEmail, checkWorkEmail } from '@benchhire/shared';
 import { Icon } from '@/components/ui';
+import { BRAND } from '@/lib/brand';
 
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_not_configured: 'Social login is not set up yet. Use your email and password.',
@@ -141,7 +142,7 @@ export function LoginForm() {
         <SocialLogin role="client" next={next} />
         <p className="auth-forgot"><Link href="/forgot-password">Forgot your password?</Link></p>
         <div className="auth-alt">
-          <span>New to BenchHire?</span>
+          <span>New to {BRAND}?</span>
           <div className="auth-alt-btns">
             <Link href={`/signup/client${next ? `?next=${encodeURIComponent(next)}` : ''}`} className="btn btn-outline">I want to hire</Link>
             <Link href="/signup/company" className="btn btn-outline">I have a bench</Link>
