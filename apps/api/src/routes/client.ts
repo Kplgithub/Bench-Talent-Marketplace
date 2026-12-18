@@ -343,12 +343,13 @@ clientRouter.post('/reviews', async (req, res) => {
 
 clientRouter.get('/review-requests', async (req, res) => {
   const rows = await q(
-    `SELECT rr.id, rr.company_id, rr.created_at, c.name AS company_name, c.slug, d.name AS developer_name
+    `SELECT rr.id, rr.company_id, rr.created_at, rr.kind, c.name AS company_name, c.slug, d.name AS developer_name,
+            (SELECT dr.outcome_at FROM detail_requests dr WHERE dr.client_user_id=rr.client_user_id AND dr.developer_id=rr.developer_id AND dr.outcome='hired') AS hired_at
        FROM review_requests rr JOIN companies c ON c.id=rr.company_id JOIN developers d ON d.id=rr.developer_id
       WHERE rr.client_user_id=$1 AND rr.status='open' ORDER BY rr.created_at DESC`,
     [req.user!.id],
   );
-  res.json({ requests: rows.map((r) => ({ id: r.id, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, createdAt: r.created_at })) });
+  res.json({ requests: rows.map((r) => ({ id: r.id, kind: r.kind, companyName: r.company_name, companySlug: r.slug, developerName: r.developer_name, hiredAt: r.hired_at, createdAt: r.created_at })) });
 });
 
 /** Answering a request saves the review as pending: like every review, it goes live after the admin approves it. */

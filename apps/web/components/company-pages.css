@@ -134,3 +134,13 @@
 .rs-form .rs-url, .rs-form-actions { grid-column: 1 / -1; }
 .rs-form-actions { display: flex; gap: 8px; }
 @media (min-width: 760px) { .rs-form { grid-template-columns: minmax(0, 1fr) 110px 110px; margin-left: 40px; } .rs-form .rs-url { grid-column: auto; } }
+
+/* Trust check: what our team verified (GST, CIN, documents). Numbers are never shown. */
+.co-side { display: grid; gap: 16px; }
+.co-trust h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.co-trust-status { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 4px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--line); color: var(--muted); }
+.co-trust-status.is-verified { background: var(--green-soft); color: var(--green); }
+.co-trust-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.co-trust-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); font-size: 0.92rem; }
+.co-trust-list li svg { color: var(--green); flex: none; margin-top: 3px; }
+.co-verified-badge { text-decoration: none; }
