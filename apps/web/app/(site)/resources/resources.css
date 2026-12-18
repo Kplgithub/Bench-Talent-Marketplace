@@ -13,7 +13,7 @@
 .rs-cards { display: grid; gap: 20px; }
 .rs-card { display: grid; gap: 18px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px; box-shadow: var(--shadow-sm); }
 .rs-alt .rs-card { background: var(--ivory); }
-.rs-card-cover { display: block; border-radius: 10px; overflow: hidden; background: var(--skeleton); border: 1px solid var(--line); max-width: 220px; }
+.rs-card-cover { display: block; align-self: start; border-radius: 10px; overflow: hidden; background: var(--skeleton); border: 1px solid var(--line); max-width: 220px; }
 .rs-card-cover img, .rs-cover img { display: block; width: 100%; height: auto; aspect-ratio: 600 / 849; object-fit: cover; }
 .rs-card-body { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .rs-card h2, .rs-card h3 { font-size: 1.45rem; margin: 6px 0 8px; }
@@ -27,7 +27,7 @@
 
 .rs-detail { display: grid; gap: 28px; align-items: start; }
 .rs-main { display: grid; gap: 24px; }
-.rs-cover { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); max-width: 300px; background: var(--skeleton); }
+.rs-cover { align-self: start; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); max-width: 300px; background: var(--skeleton); }
 .rs-main h2 { font-size: 1.5rem; margin-bottom: 14px; }
 .rs-main h3 { font-size: 1.1rem; margin: 8px 0 6px; }
 .rs-main p { color: var(--muted); margin: 0 0 10px; }
