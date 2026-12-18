@@ -578,6 +578,8 @@ test('bell: shortlist, chat and review events notify the right side; blocked mes
   // Company asks for a review -> client; client writes it -> company; admin approves -> company.
   assert.equal((await call(`/api/chat/threads/${t.body.threadId}/messages`, { cookie: company, method: 'POST', body: JSON.stringify({ body: 'Yes, she is free from the 1st.' }) })).status, 201);
   const rahul = await one(`SELECT id FROM users WHERE email='rahul@client.example.com'`);
+  // An earlier test may have left a review from this client for this company; one review per client per company.
+  await q(`DELETE FROM reviews WHERE client_user_id=$1 AND company_id=(SELECT company_id FROM developers WHERE id=$2)`, [rahul!.id, devId]);
   assert.equal((await call('/api/company/review-requests', { cookie: company, method: 'POST', body: JSON.stringify({ developerId: devId, clientUserId: rahul!.id }) })).status, 201);
   await wait();
   const cl2 = await kinds('rahul@client.example.com');
