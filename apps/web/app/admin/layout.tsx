@@ -31,6 +31,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     can('seo') && { href: '/admin/seo', label: 'SEO', icon: 'globe', group: 'Website' },
     can('skills') && { href: '/admin/skills', label: 'Skills & synonyms', icon: 'tag', group: 'Website' },
     can('content') && { href: '/admin/messages', label: 'Contact messages', icon: 'inbox', group: 'Website' },
+    can('content') && { href: '/admin/resource-leads', label: 'Resource leads', icon: 'mail', group: 'Website' },
     can('emails') && { href: '/admin/emails', label: 'Email templates', icon: 'mail', group: 'Settings' },
     can('settings') && { href: '/admin/settings', label: 'Settings', icon: 'gear', group: 'Settings' },
     can('admins') && { href: '/admin/admins', label: 'Admin users', icon: 'key', group: 'Settings' },

@@ -17,6 +17,7 @@ import { createSlotOrder } from '../services/billing';
 import { putSetting, DEFAULT_BILLING } from '../lib/settings';
 import { createUnlockOrder } from '../services/unlock';
 import { BLOG_CATEGORIES, BLOG_POSTS } from './seed-blog';
+import { STARTER_POSTS } from './seed-blog-starter';
 import { cleanHtml, htmlToText, readingMinutes, refreshBlogSearch } from '../services/blog';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@example.com';
@@ -267,6 +268,37 @@ async function seedDemo() {
   console.log(`[seed] demo clients: ${clients.map((c) => c.email).join(', ')} (password ${DEMO_PASSWORD})`);
 }
 
+/** Blog categories and the first real articles. Runs on every seed; never touches a post that already exists. */
+async function seedStarterBlog() {
+  const admin = await one('SELECT id FROM users WHERE email=$1', [ADMIN_EMAIL]);
+  const catIds: Record<string, number> = {};
+  for (const c of BLOG_CATEGORIES) {
+    const r = await one(`INSERT INTO blog_categories(name, slug, description, sort_order) VALUES ($1,$2,$3,$4) ON CONFLICT (slug) DO UPDATE SET slug=EXCLUDED.slug RETURNING id`, [c.name, c.slug, c.description, c.sort]);
+    catIds[c.slug] = r!.id;
+  }
+  for (const p of STARTER_POSTS) {
+    const html = cleanHtml(p.body);
+    const text = htmlToText(html);
+    const row = await one(
+      `INSERT INTO blog_posts(title, slug, excerpt, body_html, body_text, category_id, tags, author_user_id, author_name, status, published_at, reading_minutes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'published', now() - ($10 || ' days')::interval, $11) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [p.title, slugify(p.title), p.excerpt, html, text, catIds[p.category], p.tags, admin?.id ?? null, p.author, String(p.daysAgo), readingMinutes(text)],
+    );
+    if (row) await refreshBlogSearch(row.id);
+  }
+  // The old demo article still said half the slot fee comes back; that is no longer how billing works.
+  const OLD = 'half the slot fee is refunded automatically';
+  const stale = await q<{ id: string; body_html: string }>(`SELECT id, body_html FROM blog_posts WHERE body_html LIKE '%' || $1 || '%'`, [OLD]);
+  const fresh = BLOG_POSTS.find((p) => p.body.includes('Listing a developer is free'));
+  for (const s of stale) {
+    if (!fresh) break;
+    const html = s.body_html.replace(/<p>Listing a developer takes one slot[^<]*<\/p>/, cleanHtml(fresh.body.slice(fresh.body.lastIndexOf('<p>Listing a developer is free'))));
+    const text = htmlToText(html);
+    await q('UPDATE blog_posts SET body_html=$2, body_text=$3 WHERE id=$1', [s.id, html, text]);
+    await refreshBlogSearch(s.id);
+  }
+}
+
 async function seedBlog() {
   const admin = await one('SELECT id, name FROM users WHERE email=$1', [ADMIN_EMAIL]);
   const catIds: Record<string, number> = {};
@@ -311,6 +343,7 @@ async function seedBlog() {
 export async function seedAll(demo = process.env.SEED_DEMO !== 'false') {
   await migrate();
   await seedReference();
+  await seedStarterBlog();
   if (demo) await seedDemo();
 }
 

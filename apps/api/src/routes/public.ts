@@ -1,7 +1,11 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { checkWorkEmail, EXPERIENCE_LEVELS } from '@benchhire/shared';
+import { checkWorkEmail, EXPERIENCE_LEVELS, findResource } from '@benchhire/shared';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config';
 import { one, q } from '../lib/db';
 import { badRequest, notFound } from '../lib/errors';
 import { getContent, getSiteSettings } from '../services/content';
@@ -337,6 +341,58 @@ publicRouter.post('/contact', async (req, res) => {
   const subject = CONTACT_TOPICS[b.topic];
   await q('INSERT INTO contact_messages(name, email, company, role, topic, subject, message) VALUES ($1,$2,$3,$4,$5,$6,$7)', [b.name, b.email.toLowerCase(), b.company, b.role, b.topic, subject, b.message]);
   res.status(201).json({ ok: true });
+});
+
+/* ---------------- Free resources (email to download) ---------------- */
+
+// apps/api/assets/resources, from both src/routes (dev) and dist/routes (build).
+const RESOURCE_DIR = path.join(__dirname, '..', '..', 'assets', 'resources');
+
+function resourceSig(leadId: string, slug: string) {
+  return crypto.createHmac('sha256', config.jwtSecret).update(`resource:${slug}:${leadId}`).digest('hex').slice(0, 32);
+}
+
+publicRouter.post('/resources/:slug/lead', async (req, res) => {
+  const r = findResource(req.params.slug);
+  if (!r) throw notFound();
+  const b = z
+    .object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().trim().max(200),
+      company: z.string().trim().min(2).max(150),
+      role: z.enum(['client', 'company', 'other']),
+      sourcePath: z.string().max(300).optional(),
+      website: z.string().optional(), // hidden field; people never fill it
+    })
+    .parse(req.body);
+  if (b.website) return res.status(201).json({ ok: true, downloadUrl: `/resources/${r.slug}` });
+  const check = checkWorkEmail(b.email);
+  if (!check.ok) throw badRequest(check.message, 'email');
+  const lead = await one<{ id: string }>(
+    `INSERT INTO resource_leads(resource_slug, name, email, company, role, source_path) VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (resource_slug, email) DO UPDATE SET name=EXCLUDED.name, company=EXCLUDED.company, role=EXCLUDED.role, last_seen_at=now()
+     RETURNING id`,
+    [r.slug, b.name, b.email.toLowerCase(), b.company, b.role, b.sourcePath ?? null],
+  );
+  res.status(201).json({ ok: true, downloadUrl: `/api/public/resources/${r.slug}/file?lead=${lead!.id}&sig=${resourceSig(lead!.id, r.slug)}` });
+});
+
+publicRouter.get('/resources/:slug/file', async (req, res) => {
+  const r = findResource(req.params.slug);
+  const lead = String(req.query.lead ?? '');
+  const sig = String(req.query.sig ?? '');
+  if (!r || !/^[0-9a-f-]{36}$/i.test(lead) || sig.length !== 32) throw notFound();
+  const want = resourceSig(lead, r.slug);
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) throw notFound();
+  const row = await one('UPDATE resource_leads SET downloads = downloads + 1, last_seen_at = now() WHERE id=$1 AND resource_slug=$2 RETURNING id', [lead, r.slug]);
+  if (!row) throw notFound();
+  const file = path.join(RESOURCE_DIR, r.file);
+  if (!fs.existsSync(file)) throw notFound();
+  res.setHeader('content-type', 'application/pdf');
+  res.setHeader('content-disposition', `attachment; filename="${r.downloadName}"`);
+  res.setHeader('cache-control', 'private, no-store');
+  res.setHeader('x-robots-tag', 'noindex');
+  fs.createReadStream(file).pipe(res);
 });
 
 const CONTACT_TOPICS = { hire: 'Hiring a developer', list: 'Listing our bench', account: 'Account or billing help', partnership: 'Partnership', other: 'Something else' } as const;

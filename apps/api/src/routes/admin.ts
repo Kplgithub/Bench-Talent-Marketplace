@@ -779,6 +779,27 @@ adminRouter.get('/contact-messages', requireAdmin('content'), async (_req, res) 
   res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, company: m.company, role: m.role, topic: m.topic, subject: m.subject, message: m.message, createdAt: m.created_at })) });
 });
 
+/* ---------------- Free resource leads ---------------- */
+
+const LEAD_SQL = `SELECT id, resource_slug, name, email, company, role, source_path, downloads, created_at, last_seen_at FROM resource_leads`;
+const shapeLead = (l: any) => ({ id: l.id, resource: l.resource_slug, name: l.name, email: l.email, company: l.company, role: l.role, sourcePath: l.source_path, downloads: l.downloads, createdAt: l.created_at, lastSeenAt: l.last_seen_at });
+
+adminRouter.get('/resource-leads', requireAdmin('content'), async (req, res) => {
+  const resource = typeof req.query.resource === 'string' && req.query.resource ? req.query.resource : null;
+  const [rows, counts] = await Promise.all([
+    q(`${LEAD_SQL} WHERE ($1::text IS NULL OR resource_slug=$1) ORDER BY created_at DESC LIMIT 500`, [resource]),
+    q(`SELECT resource_slug, COUNT(*)::int AS leads, COALESCE(SUM(downloads),0)::int AS downloads, COUNT(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week FROM resource_leads GROUP BY resource_slug`),
+  ]);
+  res.json({ leads: rows.map(shapeLead), counts: counts.map((c) => ({ resource: c.resource_slug, leads: c.leads, downloads: c.downloads, week: c.week })) });
+});
+
+adminRouter.get('/resource-leads/export.csv', requireAdmin('content'), async (_req, res) => {
+  const rows = (await q(`${LEAD_SQL} ORDER BY created_at DESC`)).map(shapeLead);
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="resource-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(toCsv(rows, ['createdAt', 'resource', 'name', 'email', 'company', 'role', 'downloads', 'lastSeenAt', 'sourcePath']));
+});
+
 /* ---------------- Screening requests ---------------- */
 
 adminRouter.get('/screenings', requireAdmin('companies'), async (_req, res) => {

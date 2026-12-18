@@ -77,7 +77,7 @@ export function Footer({ info }: { info: SiteInfo }) {
               {footer.columns.map((col) => (
                 <div key={col.title}>
                   <h2>{col.title}</h2>
-                  <ul>{withRefund(col).filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
+                  <ul>{withResources(withRefund(col)).filter((l) => l.href !== '/pricing').map((l) => <li key={l.href}><Link href={l.href}>{l.label}</Link></li>)}</ul>
                 </div>
               ))}
             </div>
@@ -105,6 +105,13 @@ export function Footer({ info }: { info: SiteInfo }) {
       </div>
     </footer>
   );
+}
+
+/** Footer text saved in Admin before Free resources existed has no link to it; add it after Blog. */
+function withResources(links: { label: string; href: string }[]) {
+  const i = links.findIndex((l) => l.href === '/blog');
+  if (i < 0 || links.some((l) => l.href === '/resources')) return links;
+  return [...links.slice(0, i + 1), { label: 'Free resources', href: '/resources' }, ...links.slice(i + 1)];
 }
 
 /** Footer text saved in Admin before the Refund Policy existed has no link to it; add it to the Legal column. */
