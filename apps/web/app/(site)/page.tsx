@@ -366,7 +366,7 @@ export default async function HomePage() {
       <section className="section alt">
         <div className="container">
           <SectionHead title={c.reviews.title} text={c.reviews.subtitle} />
-          <Suspense fallback={<div className="h-reviews"><span className="skeleton text h-reviews-skel" aria-hidden="true" /><div className="rv-grid"><ReviewCardSkeleton /><ReviewCardSkeleton /><ReviewCardSkeleton /></div></div>}>
+          <Suspense fallback={<div className="h-reviews-loading"><span className="skeleton text h-reviews-skel" aria-hidden="true" /><div className="rv-grid"><ReviewCardSkeleton /><ReviewCardSkeleton /><ReviewCardSkeleton /></div></div>}>
             <Reviews empty={c.reviews.empty} />
           </Suspense>
         </div>
@@ -423,7 +423,7 @@ async function TopCompanies() {
 async function Reviews({ empty }: { empty: string }) {
   const home = await getHome();
   const stats = home.reviewStats;
-  if (home.reviews.length === 0) return <p className="muted" style={{ textAlign: 'center' }}>{empty}</p>;
+  if (home.reviews.length === 0) return <div className="h-reviews"><p className="muted h-reviews-empty" style={{ textAlign: 'center' }}>{empty}</p></div>;
   return (
     <div className="h-reviews">
       {stats && stats.count > 0 && (

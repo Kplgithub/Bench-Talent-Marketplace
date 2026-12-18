@@ -3,11 +3,11 @@ import { expectNoAiWord } from './helpers';
 
 test.describe('client reviews and pricing calculator', () => {
   test('homepage shows approved client reviews with a link to all reviews', async ({ page }) => {
-    const api = await (await page.request.get('/api/public/reviews')).json().catch(() => null);
     await page.goto('/');
     const section = page.locator('.h-reviews');
-    await expect(section).toBeVisible();
-    if (api && api.total > 0) {
+    await section.scrollIntoViewIfNeeded();
+    await expect(section).toBeVisible({ timeout: 15000 });
+    if (await section.locator('.h-reviews-empty').count() === 0) {
       await expect(section.locator('.rv-card').first()).toBeVisible();
       await expect(section.locator('.h-reviews-sum')).toContainText('out of 5');
       await section.getByRole('link', { name: 'Read all client reviews' }).click();

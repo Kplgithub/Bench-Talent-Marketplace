@@ -255,6 +255,24 @@ function directoryCompany(c: any, reviews: ReturnType<typeof buildBreakdown>) {
 }
 
 /** Type-ahead for company search: from 3 letters, the best matching approved companies with their rating. */
+/**
+ * A client's shortlist shared by link. Shows the same limited fields a visitor sees in search:
+ * no client name or company, no developer company, no contact details.
+ */
+publicRouter.get('/shared-shortlist/:token', async (req, res) => {
+  const token = String(req.params.token);
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) throw notFound('This link does not work any more.');
+  const share = await one('SELECT client_user_id FROM shortlist_shares WHERE token=$1', [token]);
+  if (!share) throw notFound('This link does not work any more.');
+  const rows = await q(
+    `SELECT d.* FROM shortlists s JOIN developers d ON d.id=s.developer_id JOIN companies c ON c.id=d.company_id
+      WHERE s.client_user_id=$1 AND ${VISIBLE_DEV_SQL} ORDER BY s.created_at DESC LIMIT 50`,
+    [share.client_user_id],
+  );
+  res.set('x-robots-tag', 'noindex, nofollow');
+  res.json({ developers: rows.map((d) => serializeDeveloper('visitor', d, null, { isOwner: false })) });
+});
+
 publicRouter.get('/companies/suggest', async (req, res) => {
   const term = String(req.query.q ?? '').trim().slice(0, 80);
   if (term.length < 3) return res.json({ companies: [] });
