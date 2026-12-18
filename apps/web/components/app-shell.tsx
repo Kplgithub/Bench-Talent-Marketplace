@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { post } from '@/lib/client';
 import { Wordmark } from './header';
+import { NotificationBell } from './notification-bell';
 
 import { AdminIcon } from './admin/icons';
 
@@ -72,8 +73,9 @@ export function AppShell({ brand, logoUrl, who, sub, nav, children, variant, sit
       <header className="site-header">
         <div className="container bar">
           <Wordmark name={brand} logoUrl={logoUrl} />
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <Link href="/" className="btn btn-ghost btn-sm">Website</Link>
+          <div className="app-top-actions">
+            <NotificationBell />
+            <Link href="/" className="btn btn-ghost btn-sm app-site-link">Website</Link>
             <button className="btn btn-outline btn-sm" onClick={logout}>Log out</button>
           </div>
         </div>

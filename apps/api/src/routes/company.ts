@@ -21,6 +21,7 @@ import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
 import { createDeveloperFeaturedOrder, createFeaturedOrder, createVerificationOrder } from '../services/billing';
+import { notifyUser } from '../services/notifications';
 import { config } from '../config';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/auth';
@@ -593,6 +594,7 @@ companyRouter.post('/review-requests', async (req, res) => {
   const client = await one('SELECT name, email FROM users WHERE id=$1', [b.clientUserId]);
   const co = await loadCompany(id);
   if (client) sendLater('review_request', client.email, { name: client.name, companyName: co.name, developerName: dev.name, reviewUrl: `${config.publicSiteUrl}/client/reviews` });
+  notifyUser(b.clientUserId, { kind: 'review_request', title: `${co.name} asked for a review`, body: `How was working with ${dev.name}? It takes a minute.`, url: '/client/reviews' });
   res.status(201).json({ ok: true });
 });
 

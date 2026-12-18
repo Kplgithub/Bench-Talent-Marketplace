@@ -21,6 +21,7 @@ import { blogAdminRouter } from './blog-admin';
 import { deleteFile, getFile, MIME, newKey, putFile, sniff } from '../lib/storage';
 import { DEFAULT_NOTIFICATIONS, getNotificationSettings, notifyProvider } from '../services/notify';
 import { toCsv } from '../services/blog';
+import { notifyCompany } from '../services/notifications';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin());
@@ -398,8 +399,10 @@ adminRouter.get('/reviews', requireAdmin('reviews'), async (req, res) => {
 
 adminRouter.post('/reviews/:id/status', requireAdmin('reviews'), async (req, res) => {
   const { status } = z.object({ status: z.enum(['approved', 'removed', 'pending']) }).parse(req.body);
-  const r = await one('UPDATE reviews SET status=$2, removal_requested_at=NULL WHERE id=$1 RETURNING company_id', [req.params.id, status]);
+  const before = await one('SELECT status FROM reviews WHERE id=$1', [req.params.id]);
+  const r = await one('UPDATE reviews SET status=$2, removal_requested_at=NULL WHERE id=$1 RETURNING company_id, rating', [req.params.id, status]);
   if (!r) throw notFound();
+  if (status === 'approved' && before?.status !== 'approved') notifyCompany(r.company_id, { kind: 'review_live', title: `Your ${r.rating}-star review is live`, body: 'It now shows on your company page.', url: '/company/reviews' });
   await q('UPDATE review_reports SET resolved=true WHERE review_id=$1', [req.params.id]);
   await recomputeCompany(r.company_id);
   res.json({ ok: true });
