@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { req } from '@/lib/client';
-import { errorMessage, post } from '@/lib/client';
+import { del, errorMessage, post } from '@/lib/client';
 import { checkCompanyEmail, checkWorkEmail } from '@benchhire/shared';
 import { Icon } from '@/components/ui';
 import { BRAND } from '@/lib/brand';
@@ -16,11 +16,12 @@ const OAUTH_ERRORS: Record<string, string> = {
   oauth_failed: 'Login with that account did not work. Please try again.',
   unknown_provider: 'Unknown login provider.',
   company_needs_details: 'Companies need to sign up with the company form first.',
+  oauth_personal_email: 'That account uses a personal email such as Gmail. Use the Google or LinkedIn account of your work email, or sign up with your work email below.',
   suspended: 'This account is suspended. Contact support.',
 };
 
 /** Google and LinkedIn buttons. Shown only when the server has keys for that provider. */
-export function SocialLogin({ role, next, label = 'Or continue with' }: { role: 'client' | 'company'; next?: string | null; label?: string }) {
+export function SocialLogin({ role, next, label = 'Or continue with' }: { role: 'client' | 'company' | 'any'; next?: string | null; label?: string }) {
   const [av, setAv] = useState<{ google: boolean; linkedin: boolean } | null>(null);
   useEffect(() => { req('/api/auth/providers').then(setAv).catch(() => setAv(null)); }, []);
   if (!av || (!av.google && !av.linkedin)) return null;
@@ -36,6 +37,40 @@ export function SocialLogin({ role, next, label = 'Or continue with' }: { role: 
   );
 }
 
+type SocialPending = { provider: 'google' | 'linkedin'; email: string; name: string };
+const PROVIDER_NAME = { google: 'Google', linkedin: 'LinkedIn' } as const;
+
+/** A verified Google or LinkedIn account waiting for its sign-up form to be finished (null when there is none). */
+function useSocialPending() {
+  const [pending, setPending] = useState<SocialPending | null>(null);
+  useEffect(() => { req('/api/auth/social').then((r) => setPending(r.pending)).catch(() => setPending(null)); }, []);
+  async function cancel() { await del('/api/auth/social').catch(() => undefined); setPending(null); }
+  return { pending, cancel };
+}
+
+/** Shown on the sign-up forms in place of email and password when a social account is waiting. */
+function SocialPendingBox({ pending, cancel }: { pending: SocialPending; cancel: () => void }) {
+  return (
+    <div className="social-pending">
+      <p><strong>Signed in with {PROVIDER_NAME[pending.provider]}</strong> as <span className="social-email">{pending.email}</span>. Fill in the details below to finish. No password needed.</p>
+      <input type="hidden" name="email" value={pending.email} />
+      <button type="button" className="link-btn" onClick={cancel}>Use a different email</button>
+    </div>
+  );
+}
+
+/** Note on the "Create your account" page after a new person signed in with Google or LinkedIn from the login page. */
+export function SocialChooseNote() {
+  const { pending } = useSocialPending();
+  if (!pending) return null;
+  return <div className="social-pending" style={{ maxWidth: 560, margin: '0 auto 24px' }}><p><strong>Signed in with {PROVIDER_NAME[pending.provider]}</strong> as <span className="social-email">{pending.email}</span>. There is no account for this email yet. Pick the account that fits you to finish.</p></div>;
+}
+
+function UrlError() {
+  const sp = useSearchParams();
+  const e = sp.get('error');
+  return e && OAUTH_ERRORS[e] ? <div className="form-error">{OAUTH_ERRORS[e]}</div> : null;
+}
 
 type Panel = { image: string; pos: string; title: string; points: string[]; alt?: string };
 
@@ -139,7 +174,7 @@ export function LoginForm() {
         <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" className="input" autoComplete="email" required placeholder="name@yourcompany.com" /></div>
         <PasswordField autoComplete="current-password" />
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Logging in...' : 'Log in'}</button>
-        <SocialLogin role="client" next={next} />
+        <SocialLogin role="any" next={next} />
         <p className="auth-forgot"><Link href="/forgot-password">Forgot your password?</Link></p>
         <div className="auth-alt">
           <span>New to {BRAND}?</span>
@@ -155,6 +190,8 @@ export function LoginForm() {
 
 export function ClientSignupForm() {
   const after = useAfterAuth();
+  const sp = useSearchParams();
+  const { pending, cancel } = useSocialPending();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState('');
@@ -172,13 +209,14 @@ export function ClientSignupForm() {
       <form onSubmit={submit} className="card auth-card">
         <h1>Create a client account</h1>
         <p className="muted">Free. Search developers, shortlist, and ask the company to share full details.</p>
-        {error && <div className="form-error">{error}</div>}
-        <div className="field"><label htmlFor="name">Your name</label><input id="name" name="name" className="input" autoComplete="name" required minLength={2} /></div>
+        {error ? <div className="form-error">{error}</div> : <UrlError />}
+        {pending && <SocialPendingBox pending={pending} cancel={cancel} />}
+        <div className="field"><label htmlFor="name">Your name</label><input key={pending?.email ?? 'name'} id="name" name="name" className="input" autoComplete="name" required minLength={2} defaultValue={pending?.name ?? ''} /></div>
         <div className="field"><label htmlFor="companyName">Company name</label><input id="companyName" name="companyName" className="input" autoComplete="organization" required minLength={2} value={company} onChange={(e) => setCompany(e.target.value)} /></div>
-        <EmailField companyName={company} />
-        <PasswordField autoComplete="new-password" hint="At least 8 characters." />
+        {!pending && <EmailField companyName={company} />}
+        {!pending && <PasswordField autoComplete="new-password" hint="At least 8 characters." />}
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button>
-        <SocialLogin role="client" label="Or sign up with" />
+        {!pending && <SocialLogin role="client" next={sp.get('next')} label="Or sign up with" />}
         <Legal />
         <div className="auth-alt">
           <span>Already have an account?</span>
@@ -191,6 +229,8 @@ export function ClientSignupForm() {
 
 export function CompanySignupForm() {
   const after = useAfterAuth();
+  const sp = useSearchParams();
+  const { pending, cancel } = useSocialPending();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState('');
@@ -208,12 +248,14 @@ export function CompanySignupForm() {
       <form onSubmit={submit} className="card auth-card">
         <h1>Create a company account</h1>
         <p className="muted">List the developers on your bench. Our team reviews every company before it goes live.</p>
-        {error && <div className="form-error">{error}</div>}
+        {error ? <div className="form-error">{error}</div> : <UrlError />}
+        {pending && <SocialPendingBox pending={pending} cancel={cancel} />}
         <div className="field"><label htmlFor="companyName">Company name</label><input id="companyName" name="companyName" className="input" autoComplete="organization" required minLength={2} value={company} onChange={(e) => setCompany(e.target.value)} /></div>
-        <div className="field"><label htmlFor="contactPerson">Contact person</label><input id="contactPerson" name="contactPerson" className="input" autoComplete="name" required minLength={2} /></div>
-        <EmailField companyName={company} />
-        <PasswordField autoComplete="new-password" hint="At least 8 characters." />
+        <div className="field"><label htmlFor="contactPerson">Contact person</label><input key={pending?.email ?? 'contact'} id="contactPerson" name="contactPerson" className="input" autoComplete="name" required minLength={2} defaultValue={pending?.name ?? ''} /></div>
+        {!pending && <EmailField companyName={company} />}
+        {!pending && <PasswordField autoComplete="new-password" hint="At least 8 characters." />}
         <button className="btn btn-copper btn-block" disabled={busy}>{busy ? 'Creating account...' : 'Create company account'}</button>
+        {!pending && <SocialLogin role="company" next={sp.get('next')} label="Or sign up with" />}
         <Legal />
         <div className="auth-alt">
           <span>Already have an account?</span>
