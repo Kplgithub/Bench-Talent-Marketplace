@@ -154,7 +154,7 @@ test('mobile: company sets interview times, client books a slot in the chat (tes
   await expect(hours.locator('input[type=checkbox]').first()).toBeChecked();
   await hours.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  await hours.screenshot({ path: `${DIR}/20-company-interview-times-mobile.png` });
+  await hours.screenshot({ path: `${DIR}/30-company-interview-times-mobile.png` });
 
   const ctx = await browser.newContext({ ...test.info().project.use, timezoneId: 'Asia/Kolkata' });
   const client = await ctx.newPage();
@@ -168,12 +168,12 @@ test('mobile: company sets interview times, client books a slot in the chat (tes
   await modal.getByRole('button', { name: 'Create link' }).click();
   expect(await client.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await expectNoAiWord(client);
-  await modal.screenshot({ path: `${DIR}/21-client-book-interview-mobile.png` });
+  await modal.screenshot({ path: `${DIR}/31-client-book-interview-mobile.png` });
   await modal.getByRole('button', { name: 'Book interview' }).click();
   const card = client.locator('.interview-card').last();
   await expect(card).toContainText('Interview scheduled');
   await expect(card).toContainText('45 min');
   await card.scrollIntoViewIfNeeded();
-  await client.screenshot({ path: `${DIR}/22-client-interview-card-mobile.png` });
+  await client.screenshot({ path: `${DIR}/32-client-interview-card-mobile.png` });
   await ctx.close();
 });
