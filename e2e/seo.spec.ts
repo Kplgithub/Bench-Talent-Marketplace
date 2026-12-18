@@ -105,7 +105,7 @@ test.describe('SEO', () => {
 
   test('robots.txt blocks only private areas and points to the sitemap', async ({ page }) => {
     const txt = await (await page.request.get('/robots.txt')).text();
-    for (const p of ['/client', '/company', '/admin', '/api/']) expect(txt).toContain(`Disallow: ${p}`);
+    for (const p of ['/client', '/company', '/api/']) expect(txt).toContain(`Disallow: ${p}`);
     for (const p of ['/signup', '/login', '/developers/']) expect(txt).not.toContain(`Disallow: ${p}`);
     expect(txt).toMatch(/Sitemap: .*\/sitemap\.xml/);
   });

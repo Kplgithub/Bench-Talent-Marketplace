@@ -5,7 +5,7 @@ import { one, q, tx } from '../lib/db';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { getBilling } from '../lib/settings';
 import { sendLater } from '../lib/email';
-import { serializeDeveloper } from '../services/developers';
+import { devForPublicProfile, serializeDeveloper } from '../services/developers';
 import { cancelDetailRequest, requestStatus, revealedDevelopers, sendDetailRequest } from '../services/requests';
 import { createClientHireOrder, createScreeningOrder } from '../services/billing';
 import { razorpay } from '../services/razorpay';
@@ -19,9 +19,17 @@ import { openThread } from '../services/chat';
 
 export const clientRouter = Router();
 
-/** Full developer profile: client login required. Company contact details are never included. */
+/**
+ * Developer profile. Visitors get a limited profile (no company, work history, education or projects).
+ * Signed-in clients get the full profile; projects and the company stay hidden until the company approves.
+ */
 clientRouter.get('/developers/:id', async (req, res) => {
-  if (!req.user) return res.status(401).json({ error: 'Sign in as a client to see the full profile.', code: 'login_required' });
+  if (!req.user) {
+    const v = await one(`SELECT d.*, c.status AS company_status FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id=$1`, [req.params.id]);
+    if (!v || v.status !== 'listed' || v.company_status !== 'approved') throw notFound('This developer is no longer listed.');
+    const vc = await one('SELECT rating_avg, review_count, verified FROM companies WHERE id=$1', [v.company_id]);
+    return res.json({ developer: devForPublicProfile(v, vc), detailStatus: 'none', shortlisted: false, threadId: null, screening: null, hireCharge: null, visitor: true });
+  }
   const d = await one(`SELECT d.*, c.status AS company_status FROM developers d JOIN companies c ON c.id=d.company_id WHERE d.id=$1`, [req.params.id]);
   if (!d || d.status === 'removed') throw notFound('This developer is no longer listed.');
   if (req.user.role === 'company') {

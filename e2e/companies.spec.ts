@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoAiWord, login } from './helpers';
+import { expectNoAiWord, login, ADMIN } from './helpers';
 
 test.describe.serial('companies pages and review sites', () => {
   test('directory shows combined reviews, no bench count, and the per-platform panel', async ({ page }) => {
@@ -56,7 +56,7 @@ test.describe.serial('companies pages and review sites', () => {
     const ctx = await browser.newContext();
     const admin = await ctx.newPage();
     await login(admin, 'admin', '/admin/review-sites');
-    await admin.goto('/admin/review-sites');
+    await admin.goto(ADMIN + '/admin/review-sites');
     const card = admin.locator('article', { hasText: 'G2' }).filter({ hasText: 'Nimbus Softworks' });
     await card.getByRole('button', { name: 'Verify' }).click();
     await expect(admin.locator('article', { hasText: 'G2' }).filter({ hasText: 'Nimbus Softworks' })).toHaveCount(0);
@@ -72,7 +72,7 @@ test.describe.serial('companies pages and review sites', () => {
 
   test('admin can reject with a reason the company sees', async ({ page, browser }) => {
     await login(page, 'admin', '/admin/review-sites');
-    await page.goto('/admin/review-sites');
+    await page.goto(ADMIN + '/admin/review-sites');
     const card = page.locator('article', { hasText: 'Trustpilot' });
     await card.getByRole('button', { name: 'Reject' }).click();
     await card.getByLabel('Reason').fill('Count on the page is 9, not 12.');

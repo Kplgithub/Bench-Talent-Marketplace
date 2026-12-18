@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { ApiError, api, currentUser } from '@/lib/api';
 import { formatExperience, formatINR, levelLabel } from '@/lib/format';
 import { availabilityText } from '@/components/cards';
@@ -16,14 +16,13 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
   try {
     data = await api(`/api/client/developers/${id}`);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) data = null;
-    else if (e instanceof ApiError && (e.status === 404 || e.status === 403)) notFound();
+    if (e instanceof ApiError && (e.status === 404 || e.status === 403)) notFound();
     else throw e;
   }
 
-  if (!data) redirect(`/login?next=/developers/${id}`);
-
   const d = data.developer;
+  const visitor = !!data.visitor;
+  const loginHref = `/login?next=/developers/${id}`;
   const isOwner = user?.role === 'company';
   const company = d.company;
   const revealed = company?.name !== undefined;
@@ -31,7 +30,7 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
   return (
     <div className="container" style={{ padding: '32px 20px 60px' }}>
       <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Find developers', href: '/search' }, { label: d.name }]} />
-      <div className="split" style={{ alignItems: 'flex-start', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)' }}>
+      <div className="split dev-profile-split">
         <div>
           <div className="card" style={{ marginBottom: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -55,15 +54,30 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
             {d.status !== 'listed' && <div className="notice" style={{ marginTop: 16, marginBottom: 0 }}>This developer is no longer listed.</div>}
           </div>
 
-          <Section title="Projects" items={d.projects} empty="No projects added yet." render={(p: any) => (
-            <li><div className="t">{p.name}</div><div className="s">{p.description}</div>{p.technologies?.length > 0 && <div className="chips" style={{ marginTop: 6 }}>{p.technologies.map((t: string) => <span key={t} className="chip soft">{t}</span>)}</div>}</li>
-          )} />
-          <Section title="Work experience" items={d.workExperience} empty="No work history added yet." render={(w: any) => (
-            <li><div className="t">{w.role || 'Developer'} at {w.employer}</div><div className="s">{[w.from, w.to].filter(Boolean).join(' – ')}</div></li>
-          )} />
-          <Section title="Education" items={d.education} empty="No education added yet." render={(e: any) => (
-            <li><div className="t">{e.degree}</div><div className="s">{[e.institute, e.year].filter(Boolean).join(' · ')}</div></li>
-          )} />
+          {visitor || d.projectsHidden ? (
+            <Locked title="Projects" count={visitor ? d.counts?.projects : d.projectCount}
+              note={visitor ? 'Project details are hidden. Sign in to see the full profile.' : 'Project details stay hidden until the company approves your request.'}
+              action={visitor ? { href: loginHref, label: 'Sign in to see more' } : undefined} />
+          ) : (
+            <Section title="Projects" items={d.projects} empty="No projects added yet." render={(p: any) => (
+              <li><div className="t">{p.name}</div><div className="s">{p.description}</div>{p.technologies?.length > 0 && <div className="chips" style={{ marginTop: 6 }}>{p.technologies.map((t: string) => <span key={t} className="chip soft">{t}</span>)}</div>}</li>
+            )} />
+          )}
+          {visitor ? (
+            <>
+              <Locked title="Work experience" count={d.counts?.workExperience} note="Work history is shown after you sign in." action={{ href: loginHref, label: 'Sign in to see more' }} />
+              <Locked title="Education" count={d.counts?.education} note="Education is shown after you sign in." action={{ href: loginHref, label: 'Sign in to see more' }} />
+            </>
+          ) : (
+            <>
+              <Section title="Work experience" items={d.workExperience} empty="No work history added yet." render={(w: any) => (
+                <li><div className="t">{w.role || 'Developer'}{w.employerHidden ? <span className="muted" style={{ fontWeight: 400 }}> · company hidden until approval</span> : ` at ${w.employer}`}</div><div className="s">{[w.from, w.to].filter(Boolean).join(' – ')}</div></li>
+              )} />
+              <Section title="Education" items={d.education} empty="No education added yet." render={(e: any) => (
+                <li><div className="t">{e.degree}</div><div className="s">{[e.institute, e.year].filter(Boolean).join(' · ')}</div></li>
+              )} />
+            </>
+          )}
         </div>
 
         <aside>
@@ -80,11 +94,21 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
           {company && !revealed && (
             <div className="card" style={{ marginBottom: 16 }}>
               <p className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700, margin: '0 0 8px' }}>Employed by</p>
-              <p style={{ margin: 0, fontWeight: 600 }}>Company details are shown after the company approves your request.</p>
+              <div className="lock-lines" aria-hidden="true"><span style={{ width: '70%', height: 18 }} /><span style={{ width: '45%' }} /></div>
+              <p style={{ margin: '10px 0 0', fontWeight: 600 }}>{visitor ? 'The company name is hidden. Sign in and shortlist to request it.' : 'Company details are shown after the company approves your request.'}</p>
               <div style={{ margin: '8px 0 0' }}><Stars value={company.ratingAvg ?? 0} count={company.reviewCount ?? 0} />{company.verified && <span className="badge badge-ink" style={{ marginLeft: 8 }}><Icon name="shield" size={12} /> Verified</span>}</div>
             </div>
           )}
-          {!isOwner && user?.role === 'client' && (
+          {visitor && (
+            <div className="card">
+              <div style={{ display: 'grid', gap: 10 }}>
+                <Link className="btn btn-copper btn-block" href={loginHref}><Icon name="list" size={16} /> Shortlist this developer</Link>
+                <Link className="btn btn-outline btn-block" href={loginHref}><Icon name="lock" size={16} /> Sign in to see the full profile</Link>
+              </div>
+              <p className="tiny muted" style={{ margin: '12px 0 0' }}>Shortlisting is free. Sign in or create a client account first; we bring you back to this profile.</p>
+            </div>
+          )}
+          {!visitor && !isOwner && user?.role === 'client' && (
             <ProfileActions developerId={d.id} shortlisted={!!data.shortlisted} threadId={data.threadId} listed={d.status === 'listed'} hireCharge={data.hireCharge} detailStatus={data.detailStatus ?? 'none'} screening={data.screening ?? null} />
           )}
           {isOwner && (
@@ -98,11 +122,30 @@ export default async function DeveloperPage({ params }: { params: Promise<{ id: 
   );
 }
 
+/** A section the viewer may not read yet: grey placeholder lines instead of the real entries. */
+function Locked({ title, count, note, action }: { title: string; count?: number; note: string; action?: { href: string; label: string } }) {
+  const rows = Math.min(Math.max(count ?? 2, 1), 3);
+  return (
+    <section className="card locked-sec" style={{ marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+        <h2 style={{ fontSize: '1.3rem', margin: 0 }}>{title}</h2>
+        {count ? <span className="tiny muted">{count} added</span> : null}
+      </div>
+      <div className="lock-lines" aria-hidden="true">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="lock-row"><span style={{ width: `${62 - i * 9}%`, height: 16 }} /><span style={{ width: '92%' }} /><span style={{ width: '74%' }} /></div>
+        ))}
+      </div>
+      <p className="small muted" style={{ margin: '12px 0 0', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Icon name="lock" size={14} /> {note}{action && <> <Link href={action.href} style={{ fontWeight: 600 }}>{action.label}</Link></>}</p>
+    </section>
+  );
+}
+
 function Section({ title, items, empty, render }: { title: string; items: any[]; empty: string; render: (x: any) => React.ReactNode }) {
   return (
     <section className="card" style={{ marginBottom: 20 }}>
       <h2 style={{ fontSize: '1.3rem' }}>{title}</h2>
-      {items?.length ? <ul className="timeline">{items.map((x, i) => <span key={i} style={{ display: 'contents' }}>{render(x)}</span>)}</ul> : <p className="muted" style={{ margin: 0 }}>{empty}</p>}
+      {items?.length ? <ul className="dev-timeline">{items.map((x, i) => <span key={i} style={{ display: 'contents' }}>{render(x)}</span>)}</ul> : <p className="muted" style={{ margin: 0 }}>{empty}</p>}
     </section>
   );
 }
