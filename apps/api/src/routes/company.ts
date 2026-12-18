@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { checkWorkEmail, domainMatchesCompany, emailDomain, linkMatchesPlatform, REVIEW_PLATFORM_KEYS, reviewPlatform } from '@benchhire/shared';
 import { recomputeReviewTotals, serializeSource, SOURCE_STALE_DAYS } from '../services/review-sources';
+import { checkSource } from '../services/review-fetch';
 import { unzipSync, strFromU8 } from 'fflate';
 import { companyIdOf, requireRole } from '../lib/auth';
 import { one, q, tx } from '../lib/db';
@@ -116,8 +117,9 @@ companyRouter.get('/review-sources', async (req, res) => {
 
 const sourceSchema = z.object({
   url: z.string().trim().min(8).max(500),
-  reviewCount: z.number().int().min(1, 'Enter how many reviews you have there.').max(100000),
-  rating: z.number().min(1).max(5),
+  // Filled in automatically from the platform; a company may still type them.
+  reviewCount: z.number().int().min(0).max(100000).optional().nullable(),
+  rating: z.number().min(0).max(5).optional().nullable(),
 });
 
 companyRouter.put('/review-sources/:platform', async (req, res) => {
@@ -125,15 +127,18 @@ companyRouter.put('/review-sources/:platform', async (req, res) => {
   const platform = z.enum(REVIEW_PLATFORM_KEYS).parse(req.params.platform);
   const b = sourceSchema.parse(req.body);
   if (!linkMatchesPlatform(platform, b.url)) throw badRequest(`The link must be your ${reviewPlatform(platform)!.name} profile page (${reviewPlatform(platform)!.hosts[0]}).`);
-  const rating = Math.round(b.rating * 10) / 10;
+  const rating = Math.round((b.rating ?? 0) * 10) / 10;
   // Any change goes back to the admin for a fresh check; the old verified numbers stop counting until then.
   await q(
     `INSERT INTO company_review_sources(company_id, platform, url, review_count, rating) VALUES ($1,$2,$3,$4,$5)
      ON CONFLICT (company_id, platform) DO UPDATE SET url=EXCLUDED.url, review_count=EXCLUDED.review_count, rating=EXCLUDED.rating,
-       status='pending', admin_note=NULL, submitted_at=now(), verified_at=NULL, verified_by=NULL`,
-    [id, platform, b.url, b.reviewCount, rating],
+       status='pending', admin_note=NULL, submitted_at=now(), verified_at=NULL, verified_by=NULL, auto_checked_at=NULL, auto_status=NULL, auto_error=NULL`,
+    [id, platform, b.url, b.reviewCount ?? 0, rating],
   );
   await recomputeReviewTotals(id);
+  const saved = await one('SELECT id FROM company_review_sources WHERE company_id=$1 AND platform=$2', [id, platform]);
+  // Read the real count from the platform straight away (falls back to the admin check if it cannot).
+  if (saved) await checkSource(saved.id).catch(() => null);
   const row = await one('SELECT * FROM company_review_sources WHERE company_id=$1 AND platform=$2', [id, platform]);
   res.json({ source: serializeSource(row) });
 });

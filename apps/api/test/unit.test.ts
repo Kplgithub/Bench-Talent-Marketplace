@@ -60,3 +60,16 @@ test('formatting helpers', () => {
   assert.equal(slugify('C#'), 'csharp');
   assert.equal(slugify('.NET'), 'net');
 });
+
+test('review counts are read from the rating data a profile page publishes', async () => {
+  const { parseRatingFromHtml } = await import('../src/services/review-fetch');
+  const ld = `<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"X","aggregateRating":{"@type":"AggregateRating","ratingValue":"4.8","reviewCount":"1,234","bestRating":"5"}}</script></head></html>`;
+  assert.deepEqual(parseRatingFromHtml(ld), { count: 1234, rating: 4.8 });
+  const graph = `<script type="application/ld+json">{"@graph":[{"@type":"WebPage"},{"@type":"LocalBusiness","aggregateRating":{"ratingValue":9.2,"ratingCount":57,"bestRating":10}}]}</script>`;
+  assert.deepEqual(parseRatingFromHtml(graph), { count: 57, rating: 4.6 });
+  const micro = `<div itemscope itemtype="https://schema.org/AggregateRating"><meta itemprop="ratingValue" content="4.9"><span itemprop="reviewCount">38</span></div>`;
+  assert.deepEqual(parseRatingFromHtml(micro), { count: 38, rating: 4.9 });
+  assert.equal(parseRatingFromHtml('<html><body>4.9 stars from 38 reviews</body></html>'), null);
+  const related = `<script type="application/ld+json">{"@type":"Organization","name":"Own","aggregateRating":{"ratingValue":5,"reviewCount":3},"subOrganization":[{"@type":"Organization","name":"Other","aggregateRating":{"ratingValue":4.7,"reviewCount":90}}]}</script>`;
+  assert.deepEqual(parseRatingFromHtml(related), { count: 3, rating: 5 });
+});
