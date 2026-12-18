@@ -17,7 +17,7 @@ export default async function EditDeveloperPage({ params, searchParams }: { para
       {data.developer.profileScore && <ScoreCard s={data.developer.profileScore} />}
       {data.developer.status === 'listed' && <FeatureDeveloper id={data.developer.id} pricePaise={billing.featured.pricePaise} days={billing.featured.days} until={data.developer.featuredUntil} canBuy={me.company.status === 'approved'} />}
       {data.developer.status !== 'removed' && <DeveloperVerification id={data.developer.id} verification={data.developer.verification} skillTest={data.developer.skillTest} />}
-      <IntroVideo key={`iv-${data.developer.updatedAt}`} id={data.developer.id} video={data.developer.introVideo} />
+      <IntroVideo id={data.developer.id} video={data.developer.introVideo} />
       <DeveloperForm key={data.developer.updatedAt} initial={data.developer} skillNames={skills.map((s) => s.name)} approved={me.company.status === 'approved'} />
     </>
   );
