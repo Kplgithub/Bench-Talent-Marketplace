@@ -53,6 +53,7 @@ adminRouter.get('/dashboard', async (_req, res) => {
             (SELECT COUNT(*) FROM blog_posts WHERE status='published') AS blog_posts,
             (SELECT COUNT(*) FROM blog_views WHERE created_at > now() - interval '7 days') AS blog_views_7d,
             (SELECT COUNT(*) FROM requirements WHERE status='open') AS open_requirements,
+            (SELECT COUNT(*) FROM requirement_leads WHERE status='new') AS new_leads,
             (SELECT COUNT(*) FROM offers WHERE status='accepted') AS offers_accepted`,
   );
   const recent = await q(`SELECT u.id, u.name, u.email, u.role, u.created_at, c.name AS company_name, c.status AS company_status FROM users u LEFT JOIN companies c ON c.owner_user_id=u.id WHERE u.role<>'admin' ORDER BY u.created_at DESC LIMIT 10`);
@@ -780,6 +781,25 @@ adminRouter.post('/billing/run-jobs', requireAdmin('billing'), async (_req, res)
 adminRouter.get('/contact-messages', requireAdmin('content'), async (_req, res) => {
   const rows = await q('SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200');
   res.json({ messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, company: m.company, role: m.role, topic: m.topic, subject: m.subject, message: m.message, createdAt: m.created_at })) });
+});
+
+/* ---------------- Requirement leads (posted without an account) ---------------- */
+
+adminRouter.get('/leads', requireAdmin('clients'), async (req, res) => {
+  const status = z.enum(['all', 'new', 'contacted', 'converted', 'closed']).catch('all').parse(req.query.status ?? 'all');
+  const rows = await q(`SELECT l.*, (SELECT id FROM users u WHERE u.email=l.email LIMIT 1) AS user_id FROM requirement_leads l ${status === 'all' ? '' : 'WHERE l.status=$1'} ORDER BY l.created_at DESC LIMIT 300`, status === 'all' ? [] : [status]);
+  const counts = await one(`SELECT COUNT(*) FILTER (WHERE status='new') AS new, COUNT(*) AS total FROM requirement_leads`);
+  res.json({
+    counts: { new: Number(counts?.new ?? 0), total: Number(counts?.total ?? 0) },
+    leads: rows.map((l) => ({ id: l.id, token: l.token, name: l.name, email: l.email, companyName: l.company_name, skills: l.skills, minYears: l.min_years, budgetPaise: l.budget_paise, budgetUnit: l.budget_unit, engagement: l.engagement, city: l.city, notes: l.notes, matchCount: l.match_count, alerts: l.alerts, status: l.status, adminNote: l.admin_note, hasAccount: !!l.user_id, createdAt: l.created_at })),
+  });
+});
+
+adminRouter.post('/leads/:id', requireAdmin('clients'), async (req, res) => {
+  const b = z.object({ status: z.enum(['new', 'contacted', 'converted', 'closed']), adminNote: z.string().trim().max(2000).optional().nullable() }).parse(req.body);
+  const r = await one('UPDATE requirement_leads SET status=$2, admin_note=COALESCE($3, admin_note), updated_at=now() WHERE id=$1 RETURNING id', [req.params.id, b.status, b.adminNote ?? null]);
+  if (!r) throw notFound();
+  res.json({ ok: true });
 });
 
 /* ---------------- Screening requests ---------------- */
