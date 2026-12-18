@@ -114,7 +114,13 @@ test('shortlist emails the company without client details; the company pays (hel
   const sl = await call(`/api/client/shortlist/${karan!.id}`, { cookie: client, method: 'POST' });
   assert.equal(sl.status, 201);
   assert.equal(sl.body.detailStatus, 'pending');
-  const mail = await one(`SELECT subject, body_text FROM email_log WHERE to_email='amit@kestrel.example.com' AND template_key='details_requested' ORDER BY created_at DESC LIMIT 1`);
+  // The email is sent after the response (fire and forget), so wait for it to be logged.
+  let mail: any = null;
+  for (let i = 0; i < 50 && !mail; i++) {
+    mail = await one(`SELECT subject, body_text FROM email_log WHERE to_email='amit@kestrel.example.com' AND template_key='details_requested' ORDER BY created_at DESC LIMIT 1`);
+    if (!mail) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(mail, 'the company gets the shortlist email');
   assert.match(mail!.subject, /Karan Patel was shortlisted/);
   assert.ok(!mail!.body_text.includes('Fatima'), 'the email does not name the client');
   const list = await call('/api/company/requests', { cookie: kestrelCookie });
