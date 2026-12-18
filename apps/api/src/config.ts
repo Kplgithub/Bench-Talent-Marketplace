@@ -22,6 +22,8 @@ export const config = {
   /** Admin session lives in its own host-only cookie on the admin address, never shared with the website. */
   adminCookieName: 'bh_admin',
   cookieDomain: process.env.COOKIE_DOMAIN || undefined,
+  /** Secure cookies need HTTPS. Default on in production; set COOKIE_SECURE=false while a server runs on plain http. */
+  cookieSecure: env('COOKIE_SECURE', isProd ? 'true' : 'false') === 'true',
   publicSiteUrl: env('PUBLIC_SITE_URL', 'http://localhost:3000'),
   corsOrigins: env('CORS_ORIGINS', 'http://localhost:3000').split(',').map((s) => s.trim()),
   mail: {
