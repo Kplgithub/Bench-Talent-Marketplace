@@ -10,6 +10,7 @@
     "build": "npm run build -w @benchhire/shared && npm run build -w @benchhire/api && npm run build -w @benchhire/web",
     "migrate": "npm run migrate -w @benchhire/api",
     "seed": "npm run seed -w @benchhire/api",
+    "seed:test-accounts": "npm run seed:test-accounts -w @benchhire/api",
     "seed:reset": "npm run seed:reset -w @benchhire/api",
     "test": "npm run test -w @benchhire/api",
     "typecheck": "npm run typecheck -w @benchhire/api && npm run typecheck -w @benchhire/web"

@@ -49,6 +49,7 @@ Useful commands:
 npm test                 # API unit + integration tests (needs the database)
 npm run typecheck        # both apps
 npm run seed:reset       # drop everything and seed again
+npm run seed:test-accounts # one full test client + one full test company (logins printed at the end)
 npm run jobs -w @benchhire/api   # run the month-end refund job once by hand
 PW_CHANNEL=chrome npx playwright test   # end-to-end tests against the running site
 ```

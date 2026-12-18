@@ -288,6 +288,7 @@ export const SEO_PAGES = [
   { path: '/how-it-works', title: null, description: null },
   { path: '/about', title: null, description: null },
   { path: '/contact', title: null, description: null },
+  { path: '/refund-policy', title: null, description: null },
 ];
 
 /* The full dictionary the seed loads. */
