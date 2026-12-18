@@ -227,7 +227,7 @@ export async function seedTestAccounts() {
     { by: uid, side: 'client', at: daysAgo(8.7), body: 'Hi Sanjay, we are rebuilding our D2C storefront in Next.js and need a senior React developer for 6 months. Aman\'s storefront project looks very close to what we need. Is he free from next week?' },
     { by: ownerId, side: 'company', at: daysAgo(8.6), body: 'Hello Aditi, thanks for reaching out. Yes, Aman has just wrapped up his last project and can start on Monday. He led the storefront rebuild you saw and knows server rendering and Core Web Vitals well.' },
     { by: uid, side: 'client', at: daysAgo(8.5), body: 'Great. Our team works 10 am to 7 pm IST and uses Jira and GitHub. Could we do a 45-minute technical round with our tech lead?' },
-    { by: uid, side: 'client', at: daysAgo(8.4), body: '', interview: { scheduledAt: daysAgo(6).toISOString(), meetingLink: 'https://meet.example.com/brightcart-aman', note: 'Technical round with Karthik (tech lead): React, Next.js, performance' } },
+    { by: uid, side: 'client', at: daysAgo(8.4), body: '', interview: { scheduledAt: daysAgo(6).toISOString(), meetingLink: 'https://meet.google.com/brt-aman-int', note: 'Technical round with Karthik (tech lead): React, Next.js, performance' } },
     { by: ownerId, side: 'company', at: daysAgo(8.3), body: 'Confirmed, Aman will join. He is comfortable with Jira and GitHub and those hours.' },
     { by: uid, side: 'client', at: daysAgo(5.8), body: 'The interview went well, our lead was impressed. Sending the offer for 6 months now.' },
   ]);
@@ -340,6 +340,7 @@ export async function seedTestAccounts() {
   );
   await q(`INSERT INTO company_events(company_id, developer_id, kind, actor_user_id, created_at) VALUES ($1,$2,'interview',$3,$4), ($1,$2,'offer',$3,$5), ($1,$6,'hired',$3,$7)`, [cid, dev.aman, uid, daysAgo(8.4), daysAgo(5.7), dev.yash, daysAgo(36)]);
 
+  await q(`UPDATE developers SET interview_hours='{"days":[1,2,3,4,5],"from":"10:00","to":"17:00","slotMinutes":45,"timeZone":"Asia/Kolkata"}' WHERE company_id=$1 AND status='listed'`, [cid]);
   await recomputeReviewTotals(cid).catch(() => undefined);
   await recomputeCompany(cid);
 

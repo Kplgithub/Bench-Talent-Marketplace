@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../lib/auth';
-import { closeThread, getMessages, listOffers, listThreads, openThread, postMessage, reportThread, respondOffer, sendOffer } from '../services/chat';
+import { cancelInterview, threadSlots, closeThread, getMessages, listOffers, listThreads, openThread, postMessage, reportThread, respondOffer, sendOffer } from '../services/chat';
 
 export const chatRouter = Router();
 chatRouter.use(requireRole('client', 'company'));
@@ -34,6 +34,16 @@ chatRouter.post('/threads/:id/report', async (req, res) => {
   const { reason } = z.object({ reason: z.string().trim().min(5).max(500) }).parse(req.body);
   await reportThread(requireAuth(req), req.params.id, reason);
   res.json({ ok: true });
+});
+
+/* ---------------- Interview calendar ---------------- */
+
+chatRouter.get('/threads/:id/slots', async (req, res) => {
+  res.json(await threadSlots(requireAuth(req), req.params.id));
+});
+
+chatRouter.post('/interviews/:id/cancel', async (req, res) => {
+  res.json(await cancelInterview(requireAuth(req), z.uuid().parse(req.params.id)));
 });
 
 /* ---------------- Offers ---------------- */
