@@ -5,3 +5,4 @@ export * from './contact-mask';
 export * from './email';
 export * from './review-platforms';
 export * from './trust-ids';
+export * from './gst';

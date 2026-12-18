@@ -5,6 +5,7 @@ import { StatusBadge } from '@/components/ui';
 import { ActionButton } from '@/components/admin/actions';
 import { InvoiceLink } from '@/app/company/billing/buy';
 import { BillingSettingsForm } from './settings-form';
+import { InvoiceSettingsForm } from './invoice-settings-form';
 
 export default async function AdminBilling() {
   const d = await api<any>('/api/admin/billing');
@@ -12,6 +13,7 @@ export default async function AdminBilling() {
     <>
       <div className="page-head"><div><h1>Plans & payments</h1><p>One price for every developer, per month. Change it here and every company sees the new price at once.</p></div><ActionButton path="/api/admin/billing/run-jobs" label="Run month-end check now" /></div>
       <BillingSettingsForm settings={d.settings} />
+      <InvoiceSettingsForm settings={d.invoiceSettings} />
 
       <section className="card" style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: '1.2rem' }}>Slots by company</h2>

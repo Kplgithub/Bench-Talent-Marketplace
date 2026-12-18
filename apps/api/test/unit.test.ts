@@ -88,3 +88,18 @@ test('GST and CIN numbers are checked', () => {
   assert.ok(!isValidCin('U72200MH2015PTC12345'));
   assert.equal(normalizeRegNumber(' u72200-mh2015 ptc123456 '), 'U72200MH2015PTC123456');
 });
+
+test('GST invoice maths and words', async () => {
+  const { gstBreakup, amountInWords } = await import('../src/services/invoice');
+  const { gstinStateCode } = await import('@benchhire/shared');
+  assert.deepEqual(gstBreakup(99900, 17982, '27', '27'), { gstPercent: 18, supply: 'intra', cgstPaise: 8991, sgstPaise: 8991, igstPaise: 0 });
+  assert.deepEqual(gstBreakup(99900, 17982, '27', '29'), { gstPercent: 18, supply: 'inter', cgstPaise: 0, sgstPaise: 0, igstPaise: 17982 });
+  assert.equal(gstBreakup(1001, 181, '07', '07').cgstPaise + gstBreakup(1001, 181, '07', '07').sgstPaise, 181, 'odd paise are not lost');
+  assert.equal(gstBreakup(99900, 17982, '27', '').supply, 'intra', 'buyer state unknown = seller state');
+  assert.equal(gstBreakup(99900, 17982, '', '29').supply, 'inter', 'seller state not set = IGST');
+  assert.equal(amountInWords(117882), 'Rupees One Thousand One Hundred Seventy Eight and Eighty Two Paise Only');
+  assert.equal(amountInWords(589882), 'Rupees Five Thousand Eight Hundred Ninety Eight and Eighty Two Paise Only');
+  assert.equal(amountInWords(1250000000), 'Rupees One Crore Twenty Five Lakh Only');
+  assert.equal(gstinStateCode('27ABCDE1234F1Z5'), '27');
+  assert.equal(gstinStateCode('27ABCDE1234F1Z'), null);
+});
