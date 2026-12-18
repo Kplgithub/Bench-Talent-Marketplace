@@ -221,7 +221,7 @@ export async function listDeveloper(companyId: string, developerId: string) {
   if (!dev) throw notFound('Developer not found.');
   if (dev.status === 'removed') throw badRequest('This developer was removed.');
   if (dev.status === 'hired') throw badRequest('This developer is marked as hired.');
-  await q(`UPDATE developers SET status='listed', updated_at=now() WHERE id=$1`, [developerId]);
+  await q(`UPDATE developers SET status='listed', listed_at = CASE WHEN status='listed' THEN listed_at ELSE now() END, updated_at=now() WHERE id=$1`, [developerId]);
   await recomputeCompany(companyId);
 }
 
