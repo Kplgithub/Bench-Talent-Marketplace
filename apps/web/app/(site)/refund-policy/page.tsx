@@ -37,7 +37,7 @@ function isHeading(b: string) {
 }
 
 export default async function RefundPolicyPage() {
-  const legal = await api<any>('/api/public/content/legal', { revalidate: 300 });
+  const legal = await api<any>('/api/public/content/legal', { revalidate: 60 });
   const doc: { title: string; body: string } = legal.refund;
   const blocks = doc.body.split(/\n{2,}/);
   // Group each heading with the paragraphs under it so every part gets its own anchor.

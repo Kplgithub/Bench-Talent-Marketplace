@@ -7,3 +7,4 @@ export * from './review-platforms';
 export * from './trust-ids';
 export * from './gst';
 export * from './team';
+export * from './places';

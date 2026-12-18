@@ -14,6 +14,9 @@ import { publicLogoWall } from '../services/homepage-logos';
 import { monoLogo } from '../services/logo-mono';
 import { createLead, leadByToken, matchesFor, setAlerts, shapeLeadPublic, shapeMatches } from '../services/leads';
 import { recordVisit, validVisitId } from '../services/site-analytics';
+import { citiesForLevel, citiesForSkill, findPlace, LEVELS, levelCitySummary, skillCityIndexable, skillStateIndexable, indexablePlaces, placeDirectory, placeSummary, skillPlaceSummary, type LevelSlug } from '../services/places';
+import { landingFor } from '../services/skill-copy';
+import { cityBySlug, citiesInState, stateBySlug } from '@benchhire/shared';
 
 export const publicRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -27,6 +30,7 @@ publicRouter.get('/site', async (req, res) => {
     footer,
     landingSkills: skills.filter((s) => s.has_landing).map((s) => ({ name: s.name, slug: s.slug })),
     popularSkills: skills.filter((s) => s.is_popular).map((s) => ({ name: s.name, slug: s.slug })),
+    topCities: (await placeDirectory()).cities.filter((c) => c.companies > 0).sort((a, b) => b.developers - a.developers || b.companies - a.companies).slice(0, 12).map((c) => ({ name: c.name, slug: c.slug })),
     pricing: {
       pricePerDeveloperPaise: billing.pricePerDeveloperPaise, refundPercent: billing.refundPercent, listingDays: billing.listingDays, gstPercent: billing.gstPercent, maxSlotsPerPurchase: billing.maxSlotsPerPurchase,
       hireFeePaise: billing.clientHireChargeEnabled ? Math.max(0, billing.clientHireChargePaise) : 0,
@@ -165,18 +169,85 @@ publicRouter.get('/skills', async (_req, res) => {
   res.json(skills.map((s) => ({ id: s.id, name: s.name, slug: s.slug, isPopular: s.is_popular, hasLanding: s.has_landing })));
 });
 
+/** Every skill has a page. Skills without written copy use the shared copy; see indexable. */
 publicRouter.get('/landing/skill/:slug', async (req, res) => {
-  const s = await one('SELECT * FROM skills WHERE slug=$1 AND has_landing', [req.params.slug]);
+  const s = await one('SELECT * FROM skills WHERE slug=$1', [req.params.slug]);
   if (!s) throw notFound();
   const parsed = await parseQuery(`${s.name} developer`);
   const { results, total } = await searchDevelopers(parsed, { limit: 12, skillSlug: s.slug });
   const related = (await allSkills()).filter((x) => x.has_landing && x.slug !== s.slug).slice(0, 12);
   res.json({
     skill: { name: s.name, slug: s.slug },
-    landing: s.landing,
+    landing: landingFor(s),
+    indexable: s.has_landing || total > 0,
     total,
     developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false, matchPercent: r.match })),
     related: related.map((x) => ({ name: x.name, slug: x.slug })),
+    cities: await citiesForSkill(s.id),
+  });
+});
+
+/** "Hire <skill> developers in <city or state>". Indexable only when the place has enough listed developers with the skill. */
+publicRouter.get('/landing/skill/:slug/:place', async (req, res) => {
+  const place = findPlace(req.params.place);
+  const s = place ? await one('SELECT * FROM skills WHERE slug=$1', [req.params.slug]) : null;
+  if (!s || !place) throw notFound();
+  const sum = await skillPlaceSummary(s.id, place);
+  const parsed = await parseQuery(`${s.name} developer`);
+  const { results } = sum.companyIds.length ? await searchDevelopers(parsed, { limit: 12, skillSlug: s.slug, companyIds: sum.companyIds }) : { results: [] };
+  const L = landingFor(s);
+  const { companyIds: _ids, ...rest } = sum;
+  const P = place.kind === 'city'
+    ? { kind: 'city' as const, slug: place.city.slug, name: place.city.name, note: place.city.note, areas: place.city.areas, work: place.city.work, state: place.city.state ? { slug: place.city.state, name: stateBySlug(place.city.state)!.name } : null }
+    : { kind: 'state' as const, slug: place.state.slug, name: place.state.name, note: place.state.note, areas: [] as string[], work: [] as string[], state: null };
+  res.json({
+    skill: { name: s.name, slug: s.slug, tagline: L.tagline, lookFor: L.sections?.[1]?.bullets ?? [] },
+    place: P,
+    indexable: place.kind === 'city' ? skillCityIndexable(s.has_landing, sum.developerCount) : skillStateIndexable(s.has_landing, sum.developerCount, sum.spread),
+    ...rest,
+    developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })),
+  });
+});
+
+/** "Senior developers in Pune". Indexable when the city has a listed developer at that level. */
+publicRouter.get('/landing/level/:slug/:city', async (req, res) => {
+  const city = cityBySlug(req.params.city);
+  const level = req.params.slug as LevelSlug;
+  if (!city || !(level in LEVELS)) throw notFound();
+  const sum = await levelCitySummary(level, city);
+  const parsed = await parseQuery('');
+  const { results } = sum.companyIds.length ? await searchDevelopers({ ...parsed, minYears: null }, { limit: 12, level, companyIds: sum.companyIds }) : { results: [] };
+  const { companyIds: _ids, ...rest } = sum;
+  res.json({
+    level: { slug: level, ...LEVELS[level] },
+    city: { slug: city.slug, name: city.name, note: city.note, areas: city.areas, work: city.work, state: city.state ? { slug: city.state, name: stateBySlug(city.state)!.name } : null },
+    indexable: sum.developerCount > 0,
+    ...rest,
+    developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })),
+  });
+});
+
+/* ---------------- City and state pages ---------------- */
+
+publicRouter.get('/places', async (_req, res) => {
+  res.json(await placeDirectory());
+});
+
+publicRouter.get('/landing/place/:slug', async (req, res) => {
+  const place = findPlace(req.params.slug);
+  if (!place) throw notFound();
+  const sum = await placeSummary(place);
+  const parsed = await parseQuery('');
+  const { results } = sum.companyIds.length ? await searchDevelopers(parsed, { limit: 6, companyIds: sum.companyIds }) : { results: [] };
+  const { companyIds: _ids, ...rest } = sum;
+  const base = place.kind === 'city'
+    ? { kind: 'city' as const, slug: place.city.slug, name: place.city.name, note: place.city.note, areas: place.city.areas, work: place.city.work, aliases: place.city.aliases, state: place.city.state ? { slug: place.city.state, name: stateBySlug(place.city.state)!.name } : null }
+    : { kind: 'state' as const, slug: place.state.slug, name: place.state.name, note: place.state.note, areas: [], work: [], aliases: [], state: null, cityCount: citiesInState(place.state.slug).length };
+  res.json({
+    place: base,
+    indexable: sum.companyCount > 0,
+    ...rest,
+    developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })),
   });
 });
 
@@ -185,7 +256,7 @@ publicRouter.get('/landing/level/:slug', async (req, res) => {
   if (!level) throw notFound();
   const parsed = await parseQuery('');
   const { results, total } = await searchDevelopers({ ...parsed, minYears: null }, { limit: 12, level: level.slug });
-  res.json({ level, total, developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })) });
+  res.json({ level, total, developers: results.map((r) => serializeDeveloper('visitor', r.d, null, { isOwner: false })), cities: await citiesForLevel(level.slug as LevelSlug) });
 });
 
 /* ---------------- Search ---------------- */
@@ -472,9 +543,9 @@ publicRouter.get('/seo/redirects', async (_req, res) => {
 
 publicRouter.get('/seo/sitemap', async (_req, res) => {
   const [skills, companies, pages] = await Promise.all([
-    q(`SELECT slug FROM skills WHERE has_landing`),
+    indexablePlaces(),
     q(`SELECT slug, created_at FROM companies WHERE status='approved'`),
     q(`SELECT path FROM seo_pages WHERE in_sitemap = false OR noindex = true`),
   ]);
-  res.json({ skills: skills.map((s) => s.slug), companies: companies.map((c) => c.slug), excluded: pages.map((p) => p.path) });
+  res.json({ skills: skills.skills, places: skills.places, skillCities: skills.skillCities, skillStates: skills.skillStates, levelCities: skills.levelCities, companies: companies.map((c) => c.slug), excluded: pages.map((p) => p.path) });
 });
