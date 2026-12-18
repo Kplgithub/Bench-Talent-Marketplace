@@ -9,6 +9,7 @@ import { createApp } from '../src/app';
 import { pool, one, q } from '../src/lib/db';
 import { processDueSlots } from '../src/services/billing';
 import { resetAndSeed } from '../src/db/seed';
+import { sendSearchAlerts } from '../src/services/alerts';
 
 let server: http.Server;
 let base: string;
@@ -509,4 +510,74 @@ test('support chat: a visitor and a client write to support, the admin replies, 
   assert.equal((await call('/api/support', { cookie: vc })).body.conversation.status, 'closed');
   await call('/api/support/messages', { cookie: vc, method: 'POST', body: JSON.stringify({ body: 'One more thing' }) });
   assert.equal((await call('/api/support', { cookie: vc })).body.conversation.status, 'open');
+});
+
+test('shortlist share link shows only visitor fields, and the client can replace or stop it', async () => {
+  const rahul = await login('rahul@client.example.com');
+  assert.equal((await call('/api/client/share-link', { cookie: rahul })).body.link, null);
+  const made = await call('/api/client/share-link', { cookie: rahul, method: 'POST' });
+  assert.equal(made.status, 201);
+  const token = made.body.link.url.split('/').pop();
+  assert.match(made.body.link.url, /\/shared\/shortlist\/[A-Za-z0-9_-]{20,}$/);
+  const pub = await call(`/api/public/shared-shortlist/${token}`);
+  assert.equal(pub.status, 200);
+  assert.ok(pub.body.developers.length >= 1);
+  for (const d of pub.body.developers) assert.deepEqual(Object.keys(d).sort(), ['availability', 'expMonths', 'featured', 'id', 'name', 'rates', 'skills', 'verified']);
+  const text = JSON.stringify(pub.body);
+  for (const secret of ['Rahul', 'Bansal', 'rahul@client', 'Nimbus', 'nimbus.example']) assert.ok(!text.includes(secret), `leaks ${secret}`);
+  // A new link turns the old one off; stopping turns every link off.
+  const again = await call('/api/client/share-link', { cookie: rahul, method: 'POST' });
+  const token2 = again.body.link.url.split('/').pop();
+  assert.notEqual(token2, token);
+  assert.equal((await call(`/api/public/shared-shortlist/${token}`)).status, 404);
+  assert.equal((await call(`/api/public/shared-shortlist/${token2}`)).status, 200);
+  assert.equal((await call('/api/client/share-link', { cookie: rahul, method: 'DELETE' })).status, 200);
+  assert.equal((await call(`/api/public/shared-shortlist/${token2}`)).status, 404);
+  assert.equal((await call('/api/public/shared-shortlist/not-a-real-token-at-all')).status, 404);
+  // Companies cannot make share links.
+  const priya = await login('priya@nimbus.example.com');
+  assert.equal((await call('/api/client/share-link', { cookie: priya, method: 'POST' })).status, 403);
+});
+
+test('company dashboard shows profile views, shortlists and search matches for the last 30 days', async () => {
+  const priya = await login('priya@nimbus.example.com');
+  const before = (await call('/api/company/me', { cookie: priya })).body.stats30;
+  assert.ok(before, 'stats30 is returned');
+  for (const k of ['profileViews', 'searchMatches', 'shortlisted', 'shortlistedTotal']) assert.equal(typeof before[k], 'number');
+  const fatima = await login('fatima@client.example.com');
+  const pooja = await one(`SELECT d.id, d.role_title FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='priya@nimbus.example.com' AND d.status='listed'
+                             AND NOT EXISTS (SELECT 1 FROM shortlists s JOIN users u ON u.id=s.client_user_id WHERE s.developer_id=d.id AND u.email='fatima@client.example.com') LIMIT 1`);
+  assert.ok(pooja, 'a listed Nimbus developer');
+  assert.equal((await call(`/api/client/shortlist/${pooja!.id}`, { cookie: fatima, method: 'POST' })).status, 201);
+  await call(`/api/client/developers/${pooja!.id}`, { cookie: fatima });
+  await call(`/api/public/search?q=${encodeURIComponent(pooja!.role_title)}`);
+  await new Promise((r) => setTimeout(r, 300)); // events are written in the background
+  const after = (await call('/api/company/me', { cookie: priya })).body.stats30;
+  assert.equal(after.shortlisted, before.shortlisted + 1);
+  assert.equal(after.shortlistedTotal, before.shortlistedTotal + 1);
+  assert.ok(after.profileViews > before.profileViews, 'profile view counted');
+  assert.ok(after.searchMatches > before.searchMatches, 'search appearance counted');
+});
+
+test('saved search alert emails a client when a newly listed developer matches', async () => {
+  const fatima = await login('fatima@client.example.com');
+  const s = await call('/api/client/searches', { cookie: fatima, method: 'POST', body: JSON.stringify({ query: 'Angular developer', alert: true }) });
+  assert.equal(s.status, 201);
+  await sendSearchAlerts(); // nothing new yet
+  const priya = await login('priya@nimbus.example.com');
+  const dev = await one(`SELECT d.id FROM developers d JOIN companies c ON c.id=d.company_id WHERE c.work_email='priya@nimbus.example.com' AND 'Angular' = ANY(SELECT name FROM skills WHERE id = ANY(d.skill_ids)) LIMIT 1`);
+  assert.ok(dev, 'an Angular developer at Nimbus');
+  await q(`UPDATE developers SET status='hidden' WHERE id=$1`, [dev!.id]);
+  const n0 = Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n);
+  assert.equal((await call(`/api/company/developers/${dev!.id}/list`, { cookie: priya, method: 'POST' })).status, 200);
+  const r = await sendSearchAlerts();
+  assert.ok(r.sent >= 1);
+  await new Promise((res) => setTimeout(res, 300));
+  const n1 = Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n);
+  assert.equal(n1, n0 + 1, 'one alert email sent');
+  // Running again sends nothing new for the same developer.
+  await sendSearchAlerts();
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n), n1);
+  await call(`/api/client/searches/${s.body.id}`, { cookie: fatima, method: 'DELETE' });
 });

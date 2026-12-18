@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../lib/auth';
@@ -122,6 +123,28 @@ clientRouter.post('/shortlist/:developerId', async (req, res) => {
 clientRouter.delete('/shortlist/:developerId', async (req, res) => {
   await q('DELETE FROM shortlists WHERE client_user_id=$1 AND developer_id=$2', [req.user!.id, req.params.developerId]);
   await cancelDetailRequest(req.user!.id, String(req.params.developerId));
+  res.json({ ok: true });
+});
+
+/* ---------------- Shortlist share link (for the client's team) ---------------- */
+
+const shareUrl = (token: string) => `${config.publicSiteUrl}/shared/shortlist/${token}`;
+
+clientRouter.get('/share-link', async (req, res) => {
+  const r = await one('SELECT token, created_at FROM shortlist_shares WHERE client_user_id=$1', [req.user!.id]);
+  res.json({ link: r ? { url: shareUrl(r.token), createdAt: r.created_at } : null });
+});
+
+/** Creates the link, or replaces it with a new one (the old link stops working). */
+clientRouter.post('/share-link', async (req, res) => {
+  const token = crypto.randomBytes(18).toString('base64url');
+  const r = await one(`INSERT INTO shortlist_shares(client_user_id, token) VALUES ($1,$2)
+                       ON CONFLICT (client_user_id) DO UPDATE SET token=EXCLUDED.token, created_at=now() RETURNING token, created_at`, [req.user!.id, token]);
+  res.status(201).json({ link: { url: shareUrl(r!.token), createdAt: r!.created_at } });
+});
+
+clientRouter.delete('/share-link', async (req, res) => {
+  await q('DELETE FROM shortlist_shares WHERE client_user_id=$1', [req.user!.id]);
   res.json({ ok: true });
 });
 
