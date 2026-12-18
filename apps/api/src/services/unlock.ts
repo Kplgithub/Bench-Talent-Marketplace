@@ -4,7 +4,7 @@ import { config } from '../config';
 import { one, q, tx } from '../lib/db';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { getBilling } from '../lib/settings';
-import { sendLater } from '../lib/email';
+import { sendLater, type Attachment } from '../lib/email';
 import { razorpay } from './razorpay';
 import { recordEvent } from './events';
 
@@ -69,7 +69,7 @@ export async function applyUnlock(c: PoolClient, requestId: string, orderId: str
 }
 
 /** After the payment is saved: emails both sides and records the event. */
-export async function afterUnlock(requestId: string, invoiceNumber: string | null) {
+export async function afterUnlock(requestId: string, invoiceNumber: string | null, invoicePdf?: Promise<Attachment[] | undefined>) {
   const r = await one(
     `SELECT r.*, d.name AS developer_name, t.id AS thread_id, c.name AS company_name, ou.name AS owner_name, ou.email AS owner_email, cu.name AS client_name, cu.email AS client_email
        FROM detail_requests r JOIN developers d ON d.id=r.developer_id JOIN companies c ON c.id=r.company_id JOIN users ou ON ou.id=c.owner_user_id
@@ -80,7 +80,7 @@ export async function afterUnlock(requestId: string, invoiceNumber: string | nul
   if (!r) return;
   recordEvent(r.company_id, 'chat_started', r.developer_id, r.client_user_id);
   if (r.amount_paise > 0) {
-    sendLater('unlock_paid', r.owner_email, { name: r.owner_name, developerName: r.developer_name, amount: formatINR(r.amount_paise), invoiceNumber: invoiceNumber ?? '', threadUrl: `${config.publicSiteUrl}/company/inbox/${r.thread_id}` });
+    sendLater('unlock_paid', r.owner_email, { name: r.owner_name, developerName: r.developer_name, amount: formatINR(r.amount_paise), invoiceNumber: invoiceNumber ?? '', threadUrl: `${config.publicSiteUrl}/company/inbox/${r.thread_id}` }, invoicePdf);
   }
   sendLater('details_approved', r.client_email, { name: r.client_name, companyName: r.company_name, developerName: r.developer_name, shortlistUrl: `${config.publicSiteUrl}/client/chats/${r.thread_id}` });
 }

@@ -17,6 +17,7 @@ import { toggleAlert } from '../services/alerts';
 import { resolveSkill } from '../services/skills';
 import { openThread } from '../services/chat';
 import { clientNotHiring, completeHire, hireQuote } from '../services/unlock';
+import { emailInvoice, loadInvoice, parseBillingDetails, sendPdf } from '../services/invoice';
 
 export const clientRouter = Router();
 
@@ -398,4 +399,42 @@ clientRouter.post('/screening/:developerId/order', async (req, res) => {
     order: { id: o.id, razorpayOrderId: o.razorpay_order_id, amountPaise: o.amount_paise, currency: o.currency },
     checkout: { keyId: razorpay.keyId, mock: razorpay.mock, name: u?.name, email: u?.email },
   });
+});
+
+/* ---------------- Invoices (hire fee, screening) ---------------- */
+
+clientRouter.get('/invoices', async (req, res) => {
+  const uid = req.user!.id;
+  const [rows, d] = await Promise.all([
+    q(`SELECT i.id, i.number, i.amount_paise, i.issued_at, o.purpose FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.client_user_id=$1 AND i.company_id IS NULL ORDER BY i.issued_at DESC LIMIT 100`, [uid]),
+    one('SELECT gstin, billing_address, billing_state FROM clients WHERE user_id=$1', [uid]),
+  ]);
+  res.json({
+    invoices: rows.map((i) => ({ id: i.id, number: i.number, amountPaise: i.amount_paise, issuedAt: i.issued_at, purpose: i.purpose })),
+    billingDetails: { gstin: d?.gstin ?? '', billingAddress: d?.billing_address ?? '', billingState: d?.billing_state ?? '' },
+  });
+});
+
+clientRouter.get('/invoices/:id', async (req, res) => {
+  res.json({ invoice: await loadInvoice(String(req.params.id), { clientUserId: req.user!.id }) });
+});
+
+clientRouter.get('/invoices/:id/pdf', async (req, res) => {
+  await sendPdf(res, await loadInvoice(String(req.params.id), { clientUserId: req.user!.id }), req.query.view === '1');
+});
+
+clientRouter.post('/invoices/:id/email', async (req, res) => {
+  const v = await loadInvoice(String(req.params.id), { clientUserId: req.user!.id });
+  await emailInvoice(v, req.user!.email, req.user!.name);
+  res.json({ ok: true, sentTo: req.user!.email });
+});
+
+clientRouter.put('/billing-details', async (req, res) => {
+  const d = parseBillingDetails(req.body);
+  await q(
+    `INSERT INTO clients(user_id, gstin, billing_address, billing_state) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (user_id) DO UPDATE SET gstin=EXCLUDED.gstin, billing_address=EXCLUDED.billing_address, billing_state=EXCLUDED.billing_state`,
+    [req.user!.id, d.gstin, d.billingAddress, d.billingState],
+  );
+  res.json(d);
 });

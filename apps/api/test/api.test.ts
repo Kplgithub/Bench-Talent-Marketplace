@@ -460,3 +460,75 @@ test('admins sign in only through the admin sign-in', async () => {
   assert.ok(admin.cookie?.startsWith('bh_admin='));
   assert.equal((await call('/api/admin/dashboard', { cookie: admin.cookie })).status, 200);
 });
+
+test('every payment gets a GST invoice: CGST + SGST in the same state, IGST otherwise; PDF download and email with the PDF attached', async () => {
+  const admin = (await call('/api/auth/admin-login', { method: 'POST', body: JSON.stringify({ email: 'admin@example.com', password: 'Admin@12345' }) })).cookie!;
+  const settings = (await call('/api/admin/billing', { cookie: admin })).body.settings;
+  assert.equal((await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ ...settings, gstPercent: 18 }) })).status, 200);
+  assert.equal((await call('/api/admin/billing/invoice-settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ legalName: 'Unbench Technologies Pvt Ltd', gstin: 'XX123', sacCode: '998599' }) })).status, 400, 'bad GSTIN refused');
+  const saved = await call('/api/admin/billing/invoice-settings', { cookie: admin, method: 'PUT', body: JSON.stringify({ legalName: 'Unbench Technologies Pvt Ltd', gstin: '27aaacu1234f1z5', address: 'Pune', sacCode: '998599' }) });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.stateCode, '27', 'state comes from the GSTIN');
+
+  // Company in Maharashtra too -> CGST + SGST.
+  const company = await login('amit@kestrel.example.com');
+  assert.equal((await call('/api/company/billing/details', { cookie: company, method: 'PUT', body: JSON.stringify({ gstin: 'BAD' }) })).status, 400);
+  const det = await call('/api/company/billing/details', { cookie: company, method: 'PUT', body: JSON.stringify({ gstin: '27ABCDE1234F1Z5', billingAddress: 'Baner, Pune', billingState: '29' }) });
+  assert.equal(det.body.billingState, '27', 'GSTIN state wins over the picked state');
+  const order = await call('/api/company/billing/orders', { cookie: company, method: 'POST', body: JSON.stringify({ slots: 1 }) });
+  await pay(company, order.body.order);
+  const inv = await one(`SELECT id, number, amount_paise FROM invoices WHERE order_id=$1`, [order.body.order.id]);
+  const v = (await call(`/api/company/billing/invoices/${inv!.id}`, { cookie: company })).body.invoice;
+  assert.equal(v.supply, 'intra');
+  assert.equal(v.gstPercent, 18);
+  assert.equal(v.cgstPaise + v.sgstPaise, v.taxPaise);
+  assert.equal(v.subtotalPaise + v.taxPaise, v.amountPaise);
+  assert.equal(v.billedTo.gstin, '27ABCDE1234F1Z5');
+  assert.equal(v.seller.name, 'Unbench Technologies Pvt Ltd');
+  assert.equal(v.sacCode, '998599');
+
+  const pdf = await fetch(`${base}/api/company/billing/invoices/${inv!.id}/pdf`, { headers: { cookie: company } });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(pdf.headers.get('content-disposition') ?? '', new RegExp(`${inv!.number}\\.pdf`));
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  // Another company cannot open it.
+  const other = await login('priya@nimbus.example.com');
+  assert.equal((await fetch(`${base}/api/company/billing/invoices/${inv!.id}/pdf`, { headers: { cookie: other } })).status, 404);
+
+  // The payment email carries the PDF; "Email me" sends it again.
+  await new Promise((r) => setTimeout(r, 500));
+  const paidMail = await one(`SELECT attachments FROM email_log WHERE template_key='payment_received' AND to_email='amit@kestrel.example.com' ORDER BY created_at DESC LIMIT 1`);
+  assert.deepEqual(paidMail!.attachments, [`${inv!.number}.pdf`]);
+  const em = await call(`/api/company/billing/invoices/${inv!.id}/email`, { cookie: company, method: 'POST' });
+  assert.equal(em.status, 200);
+  const again = await one(`SELECT subject, attachments FROM email_log WHERE template_key='invoice_issued' ORDER BY created_at DESC LIMIT 1`);
+  assert.match(again!.subject, new RegExp(inv!.number));
+  assert.deepEqual(again!.attachments, [`${inv!.number}.pdf`]);
+
+  // Client in another state -> IGST; hire fee invoice is in the client's account and emailed.
+  const pick = await one(
+    `SELECT d.name, u.email FROM developers d JOIN companies c ON c.id=d.company_id JOIN users u ON u.id=c.owner_user_id
+      WHERE d.status='listed' AND c.status='approved' AND NOT EXISTS (SELECT 1 FROM detail_requests r WHERE r.developer_id=d.id) ORDER BY d.name LIMIT 1`,
+  );
+  const a = await shortlistAndUnlock('rahul@client.example.com', pick!.email, pick!.name);
+  assert.equal((await call('/api/client/billing-details', { cookie: a.client, method: 'PUT', body: JSON.stringify({ billingState: '29', billingAddress: 'Bengaluru' }) })).status, 200);
+  const unlockInv = await one(`SELECT i.data FROM invoices i JOIN detail_requests r ON r.unlock_order_id=i.order_id WHERE r.id=$1`, [a.requestId]);
+  assert.ok(unlockInv!.data.seller, 'the held shortlist payment has a GST invoice too');
+  const o = await call(`/api/client/hire/${a.devId}/order`, { cookie: a.client, method: 'POST' });
+  await pay(a.client, o.body.order);
+  const list = await call('/api/client/invoices', { cookie: a.client });
+  const hireInv = list.body.invoices.find((i: any) => i.purpose === 'client_hire');
+  assert.ok(hireInv, 'hire fee invoice listed for the client');
+  const hv = (await call(`/api/client/invoices/${hireInv.id}`, { cookie: a.client })).body.invoice;
+  assert.equal(hv.supply, 'inter');
+  assert.equal(hv.igstPaise, hv.taxPaise);
+  assert.ok(hv.taxPaise > 0);
+  assert.equal((await fetch(`${base}/api/client/invoices/${hireInv.id}/pdf`, { headers: { cookie: a.client } })).status, 200);
+  assert.equal((await fetch(`${base}/api/client/invoices/${inv!.id}/pdf`, { headers: { cookie: a.client } })).status, 404, 'a client cannot open a company invoice');
+  await new Promise((r) => setTimeout(r, 500));
+  const clientMail = await one(`SELECT attachments FROM email_log WHERE template_key='invoice_issued' AND to_email='rahul@client.example.com' ORDER BY created_at DESC LIMIT 1`);
+  assert.deepEqual(clientMail!.attachments, [`${hireInv.number}.pdf`]);
+
+  await call('/api/admin/billing/settings', { cookie: admin, method: 'PUT', body: JSON.stringify(settings) });
+});

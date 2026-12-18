@@ -21,6 +21,7 @@ import { getBilling } from '../lib/settings';
 import { razorpay } from '../services/razorpay';
 import { companyAnalytics, recordEvent } from '../services/events';
 import { createDeveloperFeaturedOrder, createFeaturedOrder, createVerificationOrder } from '../services/billing';
+import { emailInvoice, loadInvoice, parseBillingDetails, sendPdf } from '../services/invoice';
 import { config } from '../config';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/auth';
@@ -489,6 +490,7 @@ companyRouter.get('/billing', async (req, res) => {
     refunds: refunds.map((r) => ({ id: r.id, amountPaise: r.amount_paise, percent: r.percent, status: r.status, reason: r.reason, createdAt: r.created_at, processedAt: r.processed_at, developerName: r.developer_name, startsAt: r.starts_at, endsAt: r.ends_at })),
     holds: holds.map((h) => ({ id: h.id, amountPaise: h.amount_paise, holdStatus: h.hold_status, outcome: h.outcome, unlockedAt: h.unlocked_at, outcomeAt: h.outcome_at, developerName: h.developer_name })),
     ledger: ledger.map((l) => ({ kind: l.kind, amountPaise: l.amount_paise, note: l.note, createdAt: l.created_at })),
+    billingDetails: { gstin: c.gstin ?? '', billingAddress: c.billing_address ?? '', billingState: c.billing_state ?? '' },
     paymentsMock: razorpay.mock,
     verificationPricePaise: b.verificationPricePaise ?? 0,
     featured: { pricePaise: b.featuredPricePaise, days: b.featuredDays, until: c.featured_until ?? null, active: !!(c.featured_until && new Date(c.featured_until).getTime() > Date.now()) },
@@ -507,10 +509,25 @@ companyRouter.post('/billing/orders', async (req, res) => {
 });
 
 companyRouter.get('/billing/invoices/:id', async (req, res) => {
-  const id = companyIdOf(req);
-  const inv = await one(`SELECT i.*, o.slots, o.razorpay_payment_id, o.paid_at FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1 AND i.company_id=$2`, [req.params.id, id]);
-  if (!inv) throw notFound('Invoice not found.');
-  res.json({ invoice: { id: inv.id, number: inv.number, amountPaise: inv.amount_paise, issuedAt: inv.issued_at, paidAt: inv.paid_at, paymentId: inv.razorpay_payment_id, ...inv.data } });
+  res.json({ invoice: await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) }) });
+});
+
+companyRouter.get('/billing/invoices/:id/pdf', async (req, res) => {
+  await sendPdf(res, await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) }), req.query.view === '1');
+});
+
+/** "Email me": sends the PDF to the signed-in user's email. */
+companyRouter.post('/billing/invoices/:id/email', async (req, res) => {
+  const v = await loadInvoice(String(req.params.id), { companyId: companyIdOf(req) });
+  await emailInvoice(v, req.user!.email, req.user!.name);
+  res.json({ ok: true, sentTo: req.user!.email });
+});
+
+/** Buyer GST details printed on new invoices. */
+companyRouter.put('/billing/details', async (req, res) => {
+  const d = parseBillingDetails(req.body);
+  await q('UPDATE companies SET gstin=$2, billing_address=$3, billing_state=$4 WHERE id=$1', [companyIdOf(req), d.gstin, d.billingAddress, d.billingState]);
+  res.json(d);
 });
 
 /* ---------------- Reviews received ---------------- */
