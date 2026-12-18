@@ -11,7 +11,7 @@ export default async function ClientReviewsPage() {
   return (
     <>
       <div className="page-head"><div><h1>My reviews</h1><p>Review any company you have chatted with, or answer a company&apos;s review request. Every review goes live after a quick check by our team.</p></div></div>
-      {open.requests.length > 0 && <div className="stack" style={{ marginBottom: 20 }}>{open.requests.map((r: any) => <ReviewRequestForm key={r.id} id={r.id} companyName={r.companyName} developerName={r.developerName} />)}</div>}
+      {open.requests.length > 0 && <div className="stack" style={{ marginBottom: 20 }}>{open.requests.map((r: any) => <ReviewRequestForm key={r.id} id={r.id} companyName={r.companyName} developerName={r.developerName} checkin={r.kind === 'checkin'} />)}</div>}
       {can.companies.filter((c: any) => !asked.has(c.name)).length > 0 && (
         <section style={{ marginBottom: 20 }}>
           <h2 style={{ fontSize: '1.2rem' }}>Write a review</h2>

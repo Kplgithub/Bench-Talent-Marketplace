@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { ApiError, api } from '@/lib/api';
 import { formatDate, formatExperience, formatINR } from '@/lib/format';
 import { Icon, Stars, StatusBadge } from '@/components/ui';
-import { ProposalActions, ToggleRequirement } from './actions';
+import { ProposalActions, RequirementAlerts, ToggleRequirement } from './actions';
 
 export default async function RequirementPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
@@ -18,6 +18,7 @@ export default async function RequirementPage({ params, searchParams }: { params
         <div><h1>{r.title}</h1><p><StatusBadge status={r.status === 'open' ? 'active' : 'closed'} /> Posted {formatDate(r.createdAt)} · {data.proposals.length} proposal{data.proposals.length === 1 ? '' : 's'}</p></div>
         <div className="actions"><Link href="/client/requirements" className="btn btn-ghost">All requirements</Link><ToggleRequirement id={r.id} open={r.status === 'open'} /></div>
       </div>
+      {r.status === 'open' && <div style={{ margin: '0 0 14px' }}><RequirementAlerts id={r.id} on={r.alerts} /></div>}
       {sp.posted && <div className="form-success">Posted. Companies with matching developers have been emailed. Proposals show up here.</div>}
       <div className="split" style={{ alignItems: 'flex-start', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)' }}>
         <div>
