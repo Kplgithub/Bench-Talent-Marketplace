@@ -604,3 +604,88 @@ test('saved search alert emails a client when a newly listed developer matches',
   assert.equal(Number((await one(`SELECT COUNT(*) AS n FROM email_log WHERE template_key='search_alert' AND to_email='fatima@client.example.com'`))!.n), n1);
   await call(`/api/client/searches/${s.body.id}`, { cookie: fatima, method: 'DELETE' });
 });
+
+test('Google sign-in: existing accounts log in, new people finish the sign-up form without a password, admins and personal emails are refused', async () => {
+  process.env.GOOGLE_CLIENT_ID = 'test-id';
+  process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
+  const realFetch = globalThis.fetch;
+  let profile: Record<string, unknown> = {};
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'tok' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url.startsWith('https://openidconnect.googleapis.com/')) return new Response(JSON.stringify(profile), { status: 200, headers: { 'content-type': 'application/json' } });
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const raw = (path: string, init: RequestInit = {}) => realFetch(base + path, { redirect: 'manual', ...init });
+  async function signIn(role: string, p: Record<string, unknown>) {
+    profile = p;
+    const start = await raw(`/api/auth/oauth/google/start?role=${role}`);
+    assert.equal(start.status, 302);
+    const to = new URL(start.headers.get('location')!);
+    assert.equal(to.host, 'accounts.google.com');
+    assert.ok(to.searchParams.get('redirect_uri')!.endsWith('/api/auth/oauth/google/callback'));
+    const cb = await raw(`/api/auth/oauth/google/callback?code=abc&state=${to.searchParams.get('state')}`);
+    assert.equal(cb.status, 302);
+    const cookies = cb.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+    return { location: new URL(cb.headers.get('location')!), cookie: cookies.join('; ') };
+  }
+  try {
+    assert.deepEqual((await call('/api/auth/providers')).body, { google: true, linkedin: false });
+
+    // Existing company account with the same email: signed straight in.
+    const existing = await signIn('any', { sub: 'g-priya', email: 'priya@nimbus.example.com', email_verified: true, name: 'Priya' });
+    assert.equal(existing.location.pathname, '/company');
+    assert.ok(existing.cookie.includes('bh_session='));
+    assert.equal((await call('/api/auth/me', { cookie: existing.cookie })).body.user.email, 'priya@nimbus.example.com');
+
+    // Admins never sign in with Google.
+    const adm = await signIn('any', { sub: 'g-admin', email: 'admin@example.com', email_verified: true, name: 'Admin' });
+    assert.equal(adm.location.searchParams.get('error'), 'oauth_failed');
+    assert.ok(!adm.cookie.includes('bh_session='));
+
+    // Personal email: refused, nothing created.
+    const gmail = await signIn('client', { sub: 'g-gmail', email: 'someone@gmail.com', email_verified: true, name: 'Someone' });
+    assert.equal(gmail.location.pathname, '/signup/client');
+    assert.equal(gmail.location.searchParams.get('error'), 'oauth_personal_email');
+    assert.equal(gmail.cookie, '');
+    assert.equal(await one(`SELECT id FROM users WHERE email='someone@gmail.com'`), null);
+
+    // Unverified email: refused.
+    const unverified = await signIn('client', { sub: 'g-unv', email: 'x@lumenworks.com', email_verified: false, name: 'X' });
+    assert.equal(unverified.location.searchParams.get('error'), 'oauth_no_email');
+
+    // New person from the login page: sent to the account chooser, then finishes the company form.
+    const fresh = await signIn('any', { sub: 'g-neha', email: 'neha@lumenworks.com', email_verified: true, name: 'Neha Rao' });
+    assert.equal(fresh.location.pathname, '/signup');
+    assert.ok(fresh.cookie.includes('bh_social='));
+    assert.deepEqual((await call('/api/auth/social', { cookie: fresh.cookie })).body.pending, { provider: 'google', email: 'neha@lumenworks.com', name: 'Neha Rao' });
+    assert.equal((await call('/api/auth/social')).body.pending, null);
+    // The email always comes from Google, whatever the form sends; the company name must still match it.
+    const wrongName = await call('/api/auth/signup/company', { method: 'POST', cookie: fresh.cookie, body: JSON.stringify({ companyName: 'Other Corp', contactPerson: 'Neha Rao', email: 'boss@othercorp.com' }) });
+    assert.equal(wrongName.status, 400);
+    const made = await call('/api/auth/signup/company', { method: 'POST', cookie: fresh.cookie, body: JSON.stringify({ companyName: 'Lumenworks', contactPerson: 'Neha Rao', email: 'boss@othercorp.com' }) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.user.email, 'neha@lumenworks.com');
+    const row = await one(`SELECT role, password_hash, auth_provider, provider_id FROM users WHERE email='neha@lumenworks.com'`);
+    assert.deepEqual(row, { role: 'company', password_hash: null, auth_provider: 'google', provider_id: 'g-neha' });
+    // Password login tells them to use Google instead.
+    const pw = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'neha@lumenworks.com', password: 'whatever1' }) });
+    assert.equal(pw.status, 401);
+    assert.match(String(pw.body.error), /Google/);
+    // Next time Google signs them straight in.
+    const again = await signIn('client', { sub: 'g-neha', email: 'neha@lumenworks.com', email_verified: true, name: 'Neha Rao' });
+    assert.equal(again.location.pathname, '/company');
+
+    // Without a Google account waiting, sign-up still needs a password.
+    const noPw = await call('/api/auth/signup/client', { method: 'POST', body: JSON.stringify({ name: 'Ravi', companyName: 'Lumenworks', email: 'ravi@lumenworks.com' }) });
+    assert.equal(noPw.status, 400);
+
+    // A forged or reused state is refused.
+    const bad = await raw('/api/auth/oauth/google/callback?code=abc&state=nope');
+    assert.equal(new URL(bad.headers.get('location')!).searchParams.get('error'), 'oauth_state');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+  }
+});
