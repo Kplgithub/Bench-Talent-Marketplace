@@ -23,7 +23,7 @@ test('admin adds, hides and deletes a homepage logo; homepage shows it with the 
   const bad = await page.request.post(ADMIN + '/api/admin/homepage-logos', { multipart: { name: 'Bad', file: { name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') } } });
   expect(bad.status()).toBe(400);
 
-  await page.fill('#hl-heading', 'Companies that trust BenchHire');
+  await page.fill('#hl-heading', 'Companies that trust Unbench');
   await page.getByRole('button', { name: 'Save heading' }).click();
   await expect(page.getByText('Heading saved.')).toBeVisible();
 
@@ -36,7 +36,7 @@ test('admin adds, hides and deletes a homepage logo; homepage shows it with the 
   await expect(row).toBeVisible();
 
   await onHome(page, async () => {
-    await expect(page.locator('.h-wall-title')).toHaveText('Companies that trust BenchHire', { timeout: 1000 });
+    await expect(page.locator('.h-wall-title')).toHaveText('Companies that trust Unbench', { timeout: 1000 });
     const logo = page.locator('.h-wall img[alt="Test Logo Co"]');
     await logo.scrollIntoViewIfNeeded({ timeout: 1000 });
     await expect.poll(() => logo.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth), { timeout: 3000 }).toBeGreaterThan(0);
@@ -59,5 +59,5 @@ test('admin adds, hides and deletes a homepage logo; homepage shows it with the 
   await page.fill('#hl-heading', '');
   await page.getByRole('button', { name: 'Save heading' }).click();
   await expect(page.getByText('Heading saved.')).toBeVisible();
-  expect((await (await page.request.get(ADMIN + '/api/admin/homepage-logos')).json()).heading).toBe('Some of the companies on BenchHire');
+  expect((await (await page.request.get(ADMIN + '/api/admin/homepage-logos')).json()).heading).toBe('Some of the companies on Unbench');
 });

@@ -1,4 +1,4 @@
-# BenchHire
+# Unbench
 
 A two-sided marketplace that turns idle bench developers at IT companies into hired developers. IT companies list their bench developers; clients search by skill or job description, chat with the company, schedule interviews and hire.
 

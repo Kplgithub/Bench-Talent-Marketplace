@@ -96,8 +96,8 @@ Pehle `SEED_ADMIN_EMAIL` aur `SEED_ADMIN_PASSWORD` apne hisaab se badal lijiye (
 ```bash
 cd ~/bench-talent-marketplace
 cat > .env <<EOF
-BRAND_NAME=BenchHire
-NEXT_PUBLIC_BRAND_NAME=BenchHire
+BRAND_NAME=Unbench
+NEXT_PUBLIC_BRAND_NAME=Unbench
 
 NODE_ENV=production
 API_PORT=4000
@@ -116,7 +116,7 @@ NEXT_PUBLIC_SITE_URL=http://168.144.21.227.nip.io
 ADMIN_HOST=
 
 SMTP_URL=
-MAIL_FROM="BenchHire <no-reply@example.com>"
+MAIL_FROM="Unbench <no-reply@example.com>"
 
 S3_BUCKET=
 S3_REGION=ap-south-1
@@ -151,7 +151,7 @@ Har key ka matlab:
 
 | Key | Kya dalna hai | Khali chhod sakte hain? |
 | --- | --- | --- |
-| `BRAND_NAME`, `NEXT_PUBLIC_BRAND_NAME` | Site ka naam | Nahi (BenchHire rehne dijiye) |
+| `BRAND_NAME`, `NEXT_PUBLIC_BRAND_NAME` | Site ka naam | Nahi (Unbench rehne dijiye) |
 | `NODE_ENV` | `production` | Nahi |
 | `API_PORT` | 4000 | Nahi |
 | `DATABASE_URL` | Step 2 ka user/password | Nahi |

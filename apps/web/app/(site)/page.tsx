@@ -84,7 +84,7 @@ export default async function HomePage() {
       {((home.logoWall?.logos.length ?? 0) > 0 || (home.wallCompanies?.length ?? 0) > 0) && (
         <section className="h-sec h-sec-tight">
           <div className="container">
-            <h2 className="h-wall-title">{home.logoWall?.heading ?? 'Some of the companies on BenchHire'}</h2>
+            <h2 className="h-wall-title">{home.logoWall?.heading ?? `Some of the companies on ${BRAND}`}</h2>
             <CompanySlider companies={home.wallCompanies ?? []} logos={home.logoWall?.logos ?? []} />
           </div>
         </section>

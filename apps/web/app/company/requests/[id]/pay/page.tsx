@@ -5,6 +5,7 @@ import { apiOrNull } from '@/lib/api';
 import { Icon } from '@/components/ui';
 import { formatINR } from '@/lib/format';
 import { PayButton } from './pay-button';
+import { BRAND } from '@/lib/brand';
 
 export const metadata = { title: 'Unlock the chat' };
 
@@ -23,13 +24,13 @@ export default async function UnlockPayPage({ params }: { params: Promise<{ id: 
         <section className="card pay-hold">
           <span className="pay-badge"><Icon name="shield" size={16} /> Your amount is held, not spent</span>
           <h2 style={{ fontSize: '1.2rem' }}>A client has only shortlisted {r.developerName} so far</h2>
-          <p>That is why the chat is locked. When you pay, the full amount stays on hold with BenchHire and shows in your <Link href="/company/billing">Billing</Link> page. What happens next depends on the client:</p>
+          <p>That is why the chat is locked. When you pay, the full amount stays on hold with {BRAND} and shows in your <Link href="/company/billing">Billing</Link> page. What happens next depends on the client:</p>
           <ol className="pay-steps">
             <li><span className="n">1</span><div><strong>You pay and the chat opens.</strong><br /><span className="muted">You see the client&apos;s name and company, and both of you can chat. The chat stays open for good.</span></div></li>
-            <li><span className="n ok"><Icon name="check" size={14} /></span><div><strong>The client hires {r.developerName}:</strong> the held amount goes to BenchHire as our fee. It is not refunded after a hire.</div></li>
+            <li><span className="n ok"><Icon name="check" size={14} /></span><div><strong>The client hires {r.developerName}:</strong> the held amount goes to {BRAND} as our fee. It is not refunded after a hire.</div></li>
             <li><span className="n back"><Icon name="arrow" size={14} /></span><div><strong>The client does not hire:</strong> the full amount comes back to you, to the same account or card you paid from.</div></li>
           </ol>
-          <p className="small muted" style={{ marginBottom: 0 }}>Sharing phone numbers, emails or links in the chat is not allowed and can get the account suspended. Please keep the conversation on BenchHire.</p>
+          <p className="small muted" style={{ marginBottom: 0 }}>Sharing phone numbers, emails or links in the chat is not allowed and can get the account suspended. Please keep the conversation on {BRAND}.</p>
         </section>
         <aside className="card pay-box">
           <h2 style={{ fontSize: '1.2rem' }}>Amount to hold</h2>
