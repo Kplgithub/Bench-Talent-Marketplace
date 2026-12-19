@@ -27,7 +27,9 @@ test.describe('post a requirement without an account', () => {
     await expect(page.locator('.prq-done h2')).toContainText(/developers? match/);
     const cards = page.locator('.prq-done .fd-card');
     await expect(cards.first()).toBeVisible();
-    await expect(cards.first()).toContainText('Company shown after approval');
+    // The card never names the employing company.
+    const cardText = await cards.first().innerText();
+    for (const company of ['Nimbus Softworks', 'Kestrel Digital', 'Codevista', 'Webkraft', 'Impetus']) expect(cardText).not.toContain(company);
     await expect(page.locator('.prq-done')).toContainText('neha@acmefin.com');
     await expectNoAiWord(page);
 

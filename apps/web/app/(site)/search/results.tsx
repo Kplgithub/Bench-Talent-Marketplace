@@ -19,57 +19,40 @@ const shortDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 /**
- * One developer as a card. The avatar ring shows the match score, skills show years as bars,
- * and the company stays hidden. The whole card opens the profile.
+ * One developer as a compact row (the earlier look). Skills show years in the chip,
+ * the company stays hidden, and the whole row opens the profile.
  */
 export function DevRow({ d, label, showMatch = true }: { d: DevSummary; label?: string; showMatch?: boolean }) {
   const match = showMatch && d.matchPercent !== undefined ? d.matchPercent : null;
-  const top = d.skills.slice(0, 3);
-  const extra = d.skills.slice(3, 7);
-  const maxYears = Math.max(1, ...top.map((s) => s.years || 0));
   const flag = label ?? (d.featured ? 'Featured' : null);
+  const start = d.availability ? (d.availability.availableNow ? 'Now' : shortDate(d.availability.availableFrom)) : 'Ask';
   return (
     <Link href={`/developers/${d.id}`} className={`dev-card fd-card ${label ? 'is-best' : ''}`}>
-      <div className="fd-c-head">
-        <span className={`fd-ring ${match !== null ? 'has-match' : ''}`} style={match !== null ? { ['--m' as string]: `${match}%` } : undefined} aria-hidden="true">
-          <span className="fd-avatar">{initials(d.name)}</span>
-        </span>
-        <div className="fd-c-id">
+      <span className="fd-avatar" aria-hidden="true">{initials(d.name)}</span>
+      <div className="fd-main">
+        <div className="fd-title">
+          <span className="fd-c-name">{d.name}</span>
+          {d.verified && <span className="fd-verified" title="Verified"><Icon name="shield" size={11} /> Verified</span>}
           {flag && <span className="fd-flag">{flag}</span>}
-          <p className="fd-c-name">{d.name}{d.verified && <span className="fd-verified" title="Verified"><Icon name="shield" size={12} /> Verified</span>}</p>
-          <p className="fd-c-role">{d.roleTitle ?? `${levelLabel(d.expMonths)} developer`}</p>
         </div>
-        {match !== null && <span className="fd-c-match" aria-label={`${match}% match`}><b>{match}%</b><small>match</small></span>}
+        <div className="fd-c-role">{d.roleTitle ?? `${levelLabel(d.expMonths)} developer`}</div>
+        {d.skills.length > 0 && (
+          <div className="fd-skills">
+            {d.skills.slice(0, 6).map((s) => <span key={s.name}>{s.name}{s.years ? <em>{s.years}y</em> : null}</span>)}
+            {d.skills.length > 6 && <span>+{d.skills.length - 6}</span>}
+          </div>
+        )}
       </div>
-
-      {top.length > 0 && (
-        <ul className="fd-bars" aria-label="Main skills">
-          {top.map((s) => (
-            <li key={s.name}>
-              <span className="fd-bar-name">{s.name}</span>
-              <span className="fd-bar" aria-hidden="true"><i style={{ width: `${Math.max(14, Math.round(((s.years || 0) / maxYears) * 100))}%` }} /></span>
-              <span className="fd-bar-yrs">{s.years ? `${s.years} yr` : 'new'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {extra.length > 0 && (
-        <div className="fd-skills">
-          {extra.map((s) => <span key={s.name}>{s.name}</span>)}
-          {d.skills.length > 7 && <span>+{d.skills.length - 7}</span>}
-        </div>
-      )}
-
-      <dl className="fd-stats">
-        <div><dt><Icon name="briefcase" size={13} /> Experience</dt><dd>{formatExperience(d.expMonths)}</dd></div>
-        <div><dt><Icon name="card" size={13} /> Rate</dt><dd>{d.rates?.monthlyPaise ? <>{formatINR(d.rates.monthlyPaise)}<small>/mo</small></> : 'On request'}</dd></div>
-        <div><dt><Icon name="clock" size={13} /> Start</dt><dd className={d.availability?.availableNow ? 'avail now' : 'avail'}>{d.availability ? (d.availability.availableNow ? 'Now' : shortDate(d.availability.availableFrom)) : 'Ask'}</dd></div>
+      <dl className="fd-facts">
+        <div><dt>Experience</dt><dd>{formatExperience(d.expMonths)}</dd></div>
+        <div><dt>Rate</dt><dd>{d.rates?.monthlyPaise ? <>{formatINR(d.rates.monthlyPaise)}<small>/mo</small></> : 'On request'}</dd></div>
+        <div><dt>Start</dt><dd className={d.availability?.availableNow ? 'avail now' : 'avail'}>{start}</dd></div>
       </dl>
-
-      <div className="fd-c-foot">
-        <span className="fd-c-lock"><Icon name="lock" size={13} /> Company shown after approval</span>
+      <div className="fd-side">
+        {match !== null && <span className="fd-c-match" style={{ ['--m' as string]: `${match}%` }} aria-label={`${match}% match`}><b>{match}%</b><small>match</small></span>}
         <span className="fd-open">View profile <Icon name="arrow" size={14} /></span>
       </div>
+      <span className="fd-open fd-open-m" aria-hidden="true">View profile <Icon name="arrow" size={14} /></span>
     </Link>
   );
 }
